@@ -309,6 +309,7 @@ export interface UpdateCheckResult {
   downloadUrl?: string | null;
   assetName?: string | null;
   packageKind: string;
+  canSelfUpdate: boolean;
   error?: string | null;
 }
 

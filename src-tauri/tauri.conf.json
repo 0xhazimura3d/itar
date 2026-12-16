@@ -29,6 +29,7 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "createUpdaterArtifacts": true,
     "category": "Video",
     "shortDescription": "Lightweight template-driven desktop video editor",
     "longDescription": "Itar is a native desktop video editor for 9:16 vertical and 16:9 widescreen videos with millisecond waveform timelines, Arabic/English kinetic captions, visual brand templates, and FFmpeg MP4 export.",
@@ -56,6 +57,14 @@
       "nsis": {
         "installMode": "currentUser"
       }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDAxNzU5OTBEQkY2MjVFMzkKUldRNVhtSy9EWmwxQVFlRDFpajBabENlaVJiek5wa3I5UzdrRFlVVit5STVqTHgyTWxlaXdLNkMK",
+      "endpoints": [
+        "https://github.com/0xhazimura3d/itar/releases/latest/download/latest.json"
+      ]
     }
   }
 }

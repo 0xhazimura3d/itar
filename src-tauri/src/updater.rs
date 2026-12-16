@@ -15,6 +15,7 @@ pub struct UpdateCheckResult {
     pub download_url: Option<String>,
     pub asset_name: Option<String>,
     pub package_kind: String,
+    pub can_self_update: bool,
     pub error: Option<String>,
 }
 
@@ -145,9 +146,22 @@ fn pick_best_asset<'a>(
     (None, "release")
 }
 
+fn supports_native_self_update() -> bool {
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    {
+        return true;
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        // On Linux, Tauri's in-place updater supports AppImage; .deb/.rpm use package managers
+        std::env::var_os("APPIMAGE").is_some()
+    }
+}
+
 pub async fn check_for_updates() -> UpdateCheckResult {
     let current = current_app_version().to_string();
     let preferred = detect_preferred_package_kind();
+    let can_self_update = supports_native_self_update();
 
     let Some(repo) = configured_github_repo() else {
         return UpdateCheckResult {
@@ -161,6 +175,7 @@ pub async fn check_for_updates() -> UpdateCheckResult {
             download_url: None,
             asset_name: None,
             package_kind: preferred.to_string(),
+            can_self_update,
             error: None,
         };
     };
@@ -184,6 +199,7 @@ pub async fn check_for_updates() -> UpdateCheckResult {
                 download_url: None,
                 asset_name: None,
                 package_kind: preferred.to_string(),
+            can_self_update,
                 error: Some(format!("HTTP client init failed: {e}")),
             };
         }
@@ -208,6 +224,7 @@ pub async fn check_for_updates() -> UpdateCheckResult {
                 download_url: None,
                 asset_name: None,
                 package_kind: preferred.to_string(),
+            can_self_update,
                 error: Some(format!("Could not reach GitHub Releases: {e}")),
             };
         }
@@ -225,6 +242,7 @@ pub async fn check_for_updates() -> UpdateCheckResult {
             download_url: None,
             asset_name: None,
             package_kind: preferred.to_string(),
+            can_self_update,
             error: None,
         };
     }
@@ -241,6 +259,7 @@ pub async fn check_for_updates() -> UpdateCheckResult {
             download_url: None,
             asset_name: None,
             package_kind: preferred.to_string(),
+            can_self_update,
             error: Some(format!("GitHub API returned HTTP {}", resp.status().as_u16())),
         };
     }
@@ -259,6 +278,7 @@ pub async fn check_for_updates() -> UpdateCheckResult {
                 download_url: None,
                 asset_name: None,
                 package_kind: preferred.to_string(),
+            can_self_update,
                 error: Some(format!("Invalid release payload: {e}")),
             };
         }
@@ -276,6 +296,7 @@ pub async fn check_for_updates() -> UpdateCheckResult {
             download_url: None,
             asset_name: None,
             package_kind: preferred.to_string(),
+            can_self_update,
             error: None,
         };
     }
@@ -305,6 +326,7 @@ pub async fn check_for_updates() -> UpdateCheckResult {
             .or(Some(release.html_url)),
         asset_name: best_asset.map(|a| a.name.clone()),
         package_kind: matched_kind.to_string(),
+        can_self_update,
         error: None,
     }
 }

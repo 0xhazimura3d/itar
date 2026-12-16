@@ -99,6 +99,8 @@ jobs:
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Signs AppImage & Windows NSIS updater artifacts and generates latest.json
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           # Bake GitHub owner/repo into the binary so startup update checks work automatically
           ITAR_GITHUB_REPO: ${{ github.repository }}
           # Avoid FUSE dependency inside container runners when building AppImage

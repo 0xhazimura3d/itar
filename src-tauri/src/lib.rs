@@ -345,8 +345,14 @@ pub fn run() {
         export_manager,
     };
 
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_process::init());
+
+    #[cfg(desktop)]
+    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+
+    builder
         .manage(app_state)
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::Destroyed = event {

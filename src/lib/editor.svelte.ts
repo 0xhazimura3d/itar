@@ -1,3 +1,5 @@
+import { relaunch } from "@tauri-apps/plugin-process";
+import { check as checkNativeUpdater, type Update } from "@tauri-apps/plugin-updater";
 import { api, joinPath, mediaUrl, setMediaServerToken } from "./api";
 import {
   bootstrapScenesFromCaptions,
@@ -161,13 +163,18 @@ class EditorStore {
   dependencies = $state<DependencyStatus | null>(null);
   dependencyBannerDismissed = $state(false);
 
-  // Startup & manual update checking
+  // Startup & manual update checking (hybrid Tauri signed updater + GitHub Releases fallback)
   appVersion = $state("0.1.0");
   updateInfo = $state<UpdateCheckResult | null>(null);
+  nativeUpdate = $state<Update | null>(null);
   checkingUpdates = $state(false);
   updateModalOpen = $state(false);
   updateBannerDismissed = $state(false);
   skippedUpdateVersion = $state(loadSkippedUpdate());
+  updateInstallState = $state<"idle" | "downloading" | "installing" | "restarting" | "error">("idle");
+  updateDownloadedBytes = $state(0);
+  updateTotalBytes = $state(0);
+  updateInstallError = $state<string | null>(null);
 
   hasPendingUpdate = $derived(
     Boolean(
@@ -350,18 +357,41 @@ class EditorStore {
       const res = await api.checkForUpdates();
       this.appVersion = res.currentVersion || this.appVersion;
       this.updateInfo = res;
-      if (res.status === "available") {
+      this.nativeUpdate = null;
+
+      // On Windows (.exe), macOS, and Linux AppImage, also query Tauri's signed updater manifest
+      if (res.canSelfUpdate) {
+        try {
+          const upd = await checkNativeUpdater();
+          if (upd) {
+            this.nativeUpdate = upd;
+            this.updateInfo = {
+              ...res,
+              status: "available",
+              latestVersion: upd.version.replace(/^[vV]/, ""),
+              releaseNotes: res.releaseNotes || upd.body || null,
+              publishedAt: res.publishedAt || upd.date || null,
+              error: null
+            };
+          }
+        } catch {
+          // Graceful fallback to GitHub Releases download if latest.json isn't published yet
+        }
+      }
+
+      const finalStatus = this.updateInfo?.status;
+      if (finalStatus === "available") {
         if (!silent) {
           this.updateBannerDismissed = false;
           this.updateModalOpen = true;
         }
       } else if (!silent) {
-        if (res.status === "up-to-date") {
+        if (finalStatus === "up-to-date") {
           this.statusMessage = `Itar v${this.appVersion} is up to date`;
-        } else if (res.status === "unconfigured") {
+        } else if (finalStatus === "unconfigured") {
           this.statusMessage = `Itar v${this.appVersion} (dev build — publish via GitHub Releases to enable update checks)`;
-        } else if (res.error) {
-          this.statusMessage = `Update check failed: ${res.error}`;
+        } else if (this.updateInfo?.error) {
+          this.statusMessage = `Update check failed: ${this.updateInfo.error}`;
         }
       }
     } catch (e) {
@@ -370,6 +400,40 @@ class EditorStore {
       }
     } finally {
       this.checkingUpdates = false;
+    }
+  }
+
+  async installNativeUpdate() {
+    if (!this.nativeUpdate) return;
+    if (this.exportProgress.running) {
+      this.updateInstallState = "error";
+      this.updateInstallError = "Please finish or cancel the active MP4 export before updating.";
+      return;
+    }
+    this.updateInstallState = "downloading";
+    this.updateDownloadedBytes = 0;
+    this.updateTotalBytes = 0;
+    this.updateInstallError = null;
+    try {
+      if (this.dirty && this.episode && this.storyboard) {
+        await this.saveNow();
+      }
+      await this.nativeUpdate.downloadAndInstall((event) => {
+        if (event.event === "Started") {
+          this.updateTotalBytes = event.data.contentLength ?? 0;
+          this.updateDownloadedBytes = 0;
+          this.updateInstallState = "downloading";
+        } else if (event.event === "Progress") {
+          this.updateDownloadedBytes += event.data.chunkLength;
+        } else if (event.event === "Finished") {
+          this.updateInstallState = "installing";
+        }
+      });
+      this.updateInstallState = "restarting";
+      await relaunch();
+    } catch (e) {
+      this.updateInstallState = "error";
+      this.updateInstallError = String(e);
     }
   }
 
