@@ -27,6 +27,7 @@ struct AppState {
     server_token: String,
     media_server_state: Arc<MediaServerState>,
     export_manager: Arc<ExportManager>,
+    exported_dirs: RwLock<Vec<PathBuf>>,
 }
 
 #[tauri::command]
@@ -145,8 +146,17 @@ async fn cmd_open_folder(state: State<'_, AppState>, path: String) -> Result<(),
     if !target.exists() {
         return Err("Folder does not exist".to_string());
     }
-    if !state.media_server_state.is_path_allowed(&target).await {
-        return Err("Refusing to open path outside workspace".to_string());
+    let in_workspace = state.media_server_state.is_path_allowed(&target).await;
+    let in_exported = {
+        let canon_target = std::fs::canonicalize(&target).unwrap_or_else(|_| target.clone());
+        let dirs = state.exported_dirs.read().await;
+        dirs.iter().any(|d| {
+            let canon_d = std::fs::canonicalize(d).unwrap_or_else(|_| d.clone());
+            canon_target.starts_with(&canon_d)
+        })
+    };
+    if !in_workspace && !in_exported {
+        return Err("Refusing to open path outside workspace or export destinations".to_string());
     }
 
     #[cfg(target_os = "windows")]
@@ -279,6 +289,13 @@ async fn cmd_start_export(
     state: State<'_, AppState>,
     request: ExportStartRequest,
 ) -> Result<String, String> {
+    if let Some(parent) = PathBuf::from(&request.output_path).parent() {
+        let mut dirs = state.exported_dirs.write().await;
+        let p = parent.to_path_buf();
+        if !dirs.contains(&p) {
+            dirs.push(p);
+        }
+    }
     state.export_manager.start_job(request).await
 }
 
@@ -343,6 +360,7 @@ pub fn run() {
         server_token,
         media_server_state,
         export_manager,
+        exported_dirs: RwLock::new(Vec::new()),
     };
 
     let builder = tauri::Builder::default()

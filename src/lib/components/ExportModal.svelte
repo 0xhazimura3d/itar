@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { CheckCircle2, Download, FolderOpen, Loader2, X, XCircle } from "lucide-svelte";
+  import { open } from "@tauri-apps/plugin-dialog";
+  import { CheckCircle2, Download, FolderOpen, Loader2, RotateCcw, X, XCircle } from "lucide-svelte";
   import { api, joinPath, postExportFrame, videoFrameUrl } from "../api";
   import { editor } from "../editor.svelte";
   import {
@@ -9,13 +10,41 @@
   } from "../renderer/canvasRenderer";
   import { MediaCache } from "../renderer/mediaCache";
 
+  const LAST_EXPORT_DIR_KEY = "itar:last-export-dir-v1";
+
+  function loadSavedExportDir(): string {
+    if (typeof window === "undefined") return "";
+    try {
+      return window.localStorage.getItem(LAST_EXPORT_DIR_KEY)?.trim() || "";
+    } catch {
+      return "";
+    }
+  }
+
+  function persistExportDir(dir: string) {
+    if (typeof window === "undefined") return;
+    try {
+      if (dir) window.localStorage.setItem(LAST_EXPORT_DIR_KEY, dir);
+      else window.localStorage.removeItem(LAST_EXPORT_DIR_KEY);
+    } catch {
+      // ignore
+    }
+  }
+
   let quality = $state<"draft" | "looks" | "delivery">("looks");
   let customFilename = $state("");
+  let customOutputDir = $state(loadSavedExportDir());
   let cancelRequested = $state(false);
   let lastSizeMb = $state<number | null>(null);
+  let wasOpen = false;
+
+  let defaultExportDir = $derived(
+    editor.episode ? joinPath(editor.episode.episodeDir, "07_exports") : ""
+  );
+  let effectiveOutputDir = $derived(customOutputDir.trim() || defaultExportDir);
 
   $effect(() => {
-    if (editor.exportModalOpen && editor.storyboard && !editor.exportProgress.running) {
+    if (editor.exportModalOpen && !wasOpen && editor.storyboard && !editor.exportProgress.running) {
       customFilename = `${editor.storyboard.slug}_${editor.storyboard.format}_${quality}.mp4`;
       lastSizeMb = null;
       editor.exportProgress = {
@@ -27,7 +56,38 @@
         etaSec: 0
       };
     }
+    wasOpen = editor.exportModalOpen;
   });
+
+  function selectQuality(next: "draft" | "looks" | "delivery") {
+    quality = next;
+    if (editor.storyboard && !editor.exportProgress.running) {
+      customFilename = `${editor.storyboard.slug}_${editor.storyboard.format}_${next}.mp4`;
+    }
+  }
+
+  async function pickOutputFolder() {
+    if (editor.exportProgress.running) return;
+    try {
+      const selected = await open({
+        directory: true,
+        multiple: false,
+        defaultPath: effectiveOutputDir || undefined,
+        title: "Choose Export Destination Folder"
+      });
+      if (typeof selected === "string" && selected) {
+        customOutputDir = selected;
+        persistExportDir(selected);
+      }
+    } catch (e) {
+      editor.errorMessage = `Folder picker failed: ${e}`;
+    }
+  }
+
+  function resetToProjectFolder() {
+    customOutputDir = "";
+    persistExportDir("");
+  }
 
   async function startRender() {
     if (!editor.storyboard || !editor.episode || !editor.workspace) return;
@@ -53,7 +113,8 @@
       "_"
     );
     const finalName = safeName.endsWith(".mp4") ? safeName : `${safeName}.mp4`;
-    const outputPath = joinPath(editor.episode.episodeDir, "07_exports", finalName);
+    const targetDir = effectiveOutputDir || joinPath(editor.episode.episodeDir, "07_exports");
+    const outputPath = joinPath(targetDir, finalName);
 
     // Collect SFX cues for FFmpeg audio mixer
     const sfxCues: Array<{ path: string; startSec: number; volume: number }> = [];
@@ -264,7 +325,7 @@
                 class="p-2.5 rounded-lg border text-left transition cursor-pointer disabled:opacity-50 {quality === q.id
                   ? 'bg-amber-400/15 border-amber-400 text-amber-100'
                   : 'bg-zinc-900 border-white/10 text-zinc-400 hover:border-white/25'}"
-                onclick={() => (quality = q.id as any)}
+                onclick={() => selectQuality(q.id as "draft" | "looks" | "delivery")}
               >
                 <div class="font-semibold text-xs">{q.title}</div>
                 <div class="text-[10px] opacity-75 mt-0.5">{q.desc}</div>
@@ -273,16 +334,53 @@
           </div>
         </div>
 
-        <!-- Output Filename -->
-        <div class="space-y-1">
-          <label class="text-zinc-400 block" for="exp-name">Output Filename (saved in 07_exports/)</label>
-          <input
-            id="exp-name"
-            type="text"
-            disabled={editor.exportProgress.running}
-            class="w-full bg-zinc-900 border border-white/15 rounded-md px-3 py-2 text-xs text-white mono-num outline-none focus:border-amber-400 disabled:opacity-50"
-            bind:value={customFilename}
-          />
+        <!-- Save Location & Output Filename -->
+        <div class="space-y-3">
+          <div class="space-y-1">
+            <div class="flex items-center justify-between">
+              <span class="text-zinc-400">Save Location</span>
+              {#if customOutputDir}
+                <button
+                  type="button"
+                  disabled={editor.exportProgress.running}
+                  class="text-[11px] text-zinc-400 hover:text-amber-300 flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                  onclick={resetToProjectFolder}
+                  title="Reset to project 07_exports/ folder"
+                >
+                  <RotateCcw class="w-3 h-3" />
+                  <span>Use Project Folder</span>
+                </button>
+              {/if}
+            </div>
+            <div class="flex items-center gap-2">
+              <div
+                class="flex-1 min-w-0 bg-zinc-900 border border-white/15 rounded-md px-3 py-2 text-xs text-zinc-200 mono-num truncate"
+                title={effectiveOutputDir}
+              >
+                {effectiveOutputDir || "Default project folder"}
+              </div>
+              <button
+                type="button"
+                disabled={editor.exportProgress.running}
+                class="px-3 py-2 rounded-md bg-white/8 hover:bg-white/14 border border-white/12 text-zinc-100 text-xs font-medium flex items-center gap-1.5 shrink-0 cursor-pointer transition disabled:opacity-40"
+                onclick={pickOutputFolder}
+              >
+                <FolderOpen class="w-3.5 h-3.5 text-amber-400" />
+                <span>Browse...</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="space-y-1">
+            <label class="text-zinc-400 block" for="exp-name">Output Filename</label>
+            <input
+              id="exp-name"
+              type="text"
+              disabled={editor.exportProgress.running}
+              class="w-full bg-zinc-900 border border-white/15 rounded-md px-3 py-2 text-xs text-white mono-num outline-none focus:border-amber-400 disabled:opacity-50"
+              bind:value={customFilename}
+            />
+          </div>
         </div>
 
         <!-- Summary Specs -->
