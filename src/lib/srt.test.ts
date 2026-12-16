@@ -1,0 +1,56 @@
+import { describe, expect, test } from "bun:test";
+import {
+  bootstrapScenesFromCaptions,
+  formatTimecodeMs,
+  parseSrt,
+  parseTimecodeMs,
+  srtToCaptions
+} from "./srt";
+
+describe("SRT & Millisecond Timecode Utils", () => {
+  test("formats and parses millisecond timecodes accurately", () => {
+    expect(formatTimecodeMs(0)).toBe("00:00.000");
+    expect(formatTimecodeMs(12.345)).toBe("00:12.345");
+    expect(formatTimecodeMs(65.007)).toBe("01:05.007");
+    expect(parseTimecodeMs("01:05.007")).toBe(65.007);
+    expect(parseTimecodeMs("12.345")).toBe(12.345);
+  });
+
+  test("parses Arabic RTL SRT and splits into kinetic beats", () => {
+    const sample = `1
+00:00:00,000 --> 00:00:03,025
+الله سبحانه وتعالى حينما حكى ما يفعله الأحبار والرهبان
+
+2
+00:00:03,025 --> 00:00:06,500
+لأنهم استُحفظوا كتاب الله فحرفوه`;
+
+    const raw = parseSrt(sample);
+    expect(raw.length).toBe(2);
+    expect(raw[0].start).toBe(0);
+    expect(raw[0].end).toBe(3.025);
+
+    const beats = srtToCaptions(raw, 4);
+    expect(beats.length).toBeGreaterThanOrEqual(3);
+    expect(beats[0].words?.length).toBeGreaterThan(0);
+    expect(beats[beats.length - 1].end).toBe(6.5);
+  });
+
+  test("preserves locked scenes when re-bootstrapping from captions", () => {
+    const captions = srtToCaptions(
+      parseSrt(`1\n00:00:00,000 --> 00:00:04,000\nسطر أول للتجربة\n\n2\n00:00:04,000 --> 00:00:08,000\nسطر ثاني للتجربة`),
+      5
+    );
+    const lockedScene = {
+      id: "locked-01",
+      type: "media-slot" as const,
+      start: 0,
+      end: 4,
+      locked: true,
+      mediaFile: "hero.mp4"
+    };
+    const { scenes } = bootstrapScenesFromCaptions(captions, [lockedScene], undefined, 8);
+    expect(scenes.some((s) => s.id === "locked-01" && s.mediaFile === "hero.mp4")).toBe(true);
+    expect(scenes.length).toBe(2);
+  });
+});

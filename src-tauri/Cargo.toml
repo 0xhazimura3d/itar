@@ -1,0 +1,24 @@
+[package]
+name = "itar"
+version = "0.1.0"
+description = "إطار (Itar) — Lightweight template-driven desktop video editor"
+authors = ["Itar"]
+edition = "2021"
+
+[lib]
+name = "itar_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = { version = "2", default-features = false, features = ["xdg-portal"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+dirs = "6"
+percent-encoding = "2"
+chrono = "0.4"
+reqwest = { version = "0.13", features = ["json"] }

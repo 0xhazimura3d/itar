@@ -1,0 +1,1115 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import {
+    Copy,
+    Film,
+    Image as ImageIcon,
+    Lock,
+    Magnet,
+    Maximize2,
+    Merge,
+    Music,
+    Plus,
+    Scissors,
+    Trash2,
+    Type,
+    Unlock,
+    ZoomIn,
+    ZoomOut
+  } from "lucide-svelte";
+  import { editor } from "../editor.svelte";
+  import { isVideoFilename } from "../renderer/mediaCache";
+  import { formatTimecodeMs, roundMs } from "../srt";
+  import type { CaptionBeat, SceneItem, SceneType } from "../types";
+
+  const HEADER_WIDTH = 112;
+  const RULER_HEIGHT = 28;
+
+  let scrollEl: HTMLDivElement | undefined = $state();
+  let rulerCanvas: HTMLCanvasElement | undefined = $state();
+  let waveCanvas: HTMLCanvasElement | undefined = $state();
+
+  let scrollLeft = $state(0);
+  let viewportWidth = $state(900);
+
+  // Drag state for scrubbing, trimming scenes, or shifting captions
+  type DragAction =
+    | { kind: "scrub" }
+    | {
+        kind: "scene-edge";
+        sceneId: string;
+        edge: "left" | "right";
+        neighborId: string | null;
+        origStart: number;
+        origEnd: number;
+        origNeighborStart: number;
+        origNeighborEnd: number;
+        startX: number;
+      }
+    | {
+        kind: "scene-move";
+        sceneId: string;
+        origStart: number;
+        origEnd: number;
+        startX: number;
+        moved: boolean;
+      }
+    | {
+        kind: "caption-edge";
+        capId: string;
+        edge: "left" | "right";
+        origStart: number;
+        origEnd: number;
+        startX: number;
+      }
+    | {
+        kind: "caption-move";
+        capId: string;
+        origStart: number;
+        origEnd: number;
+        startX: number;
+        moved: boolean;
+      };
+
+  let activeDrag = $state<DragAction | null>(null);
+  let dragHud = $state<{ x: number; y: number; text: string } | null>(null);
+  let dropTargetSceneId = $state<string | null>(null);
+  let showAddMenu = $state(false);
+  let addBtnEl: HTMLButtonElement | undefined = $state();
+  let addMenuPos = $state({ left: 16, bottom: 300 });
+
+  function toggleAddMenu() {
+    if (showAddMenu) {
+      showAddMenu = false;
+      return;
+    }
+    if (addBtnEl) {
+      const rect = addBtnEl.getBoundingClientRect();
+      addMenuPos = {
+        left: Math.max(8, Math.min(window.innerWidth - 224, rect.left)),
+        bottom: Math.max(12, window.innerHeight - rect.top + 6)
+      };
+    }
+    showAddMenu = true;
+  }
+
+  let totalWidth = $derived(Math.max(viewportWidth, Math.ceil((editor.duration + 3) * editor.pxPerSec)));
+
+  function timeToPx(sec: number): number {
+    return sec * editor.pxPerSec;
+  }
+
+  function pxToTime(px: number): number {
+    return roundMs(Math.max(0, px / editor.pxPerSec));
+  }
+
+  function collectSnapTargets(excludeId?: string): number[] {
+    const targets: number[] = [0, editor.currentTime, editor.duration];
+    if (editor.storyboard) {
+      for (const s of editor.storyboard.scenes) {
+        if (s.id === excludeId) continue;
+        targets.push(s.start, s.end);
+      }
+      for (const c of editor.storyboard.captions) {
+        if (c.id === excludeId) continue;
+        targets.push(c.start, c.end);
+      }
+    }
+    return targets;
+  }
+
+  function applySnap(rawSec: number, excludeId: string | undefined, bypassSnap: boolean): number {
+    if (!editor.snapEnabled || bypassSnap) return roundMs(rawSec);
+    const thresholdSec = 8 / editor.pxPerSec;
+    const targets = collectSnapTargets(excludeId);
+    let best = rawSec;
+    let bestDist = thresholdSec;
+    for (const t of targets) {
+      const d = Math.abs(t - rawSec);
+      if (d < bestDist) {
+        bestDist = d;
+        best = t;
+      }
+    }
+    return roundMs(best);
+  }
+
+  // --- Adaptive Millisecond Ruler Canvas ---
+  function drawRuler() {
+    if (!rulerCanvas) return;
+    const dpr = window.devicePixelRatio || 1;
+    const w = Math.max(100, viewportWidth);
+    const h = RULER_HEIGHT;
+    if (rulerCanvas.width !== Math.round(w * dpr) || rulerCanvas.height !== Math.round(h * dpr)) {
+      rulerCanvas.width = Math.round(w * dpr);
+      rulerCanvas.height = Math.round(h * dpr);
+    }
+    const ctx = rulerCanvas.getContext("2d");
+    if (!ctx) return;
+    ctx.save();
+    ctx.scale(dpr, dpr);
+    ctx.clearRect(0, 0, w, h);
+
+    ctx.fillStyle = "#111319";
+    ctx.fillRect(0, 0, w, h);
+
+    const pps = editor.pxPerSec;
+    let majorStep = 10;
+    let minorStep = 2;
+    let showMs = false;
+
+    if (pps >= 650) {
+      majorStep = 0.1;
+      minorStep = 0.01;
+      showMs = true;
+    } else if (pps >= 260) {
+      majorStep = 0.5;
+      minorStep = 0.05;
+      showMs = true;
+    } else if (pps >= 100) {
+      majorStep = 1;
+      minorStep = 0.1;
+      showMs = pps >= 170;
+    } else if (pps >= 45) {
+      majorStep = 2;
+      minorStep = 0.25;
+    } else if (pps >= 22) {
+      majorStep = 5;
+      minorStep = 1;
+    } else {
+      majorStep = 10;
+      minorStep = 2;
+    }
+
+    const startSec = Math.max(0, Math.floor(scrollLeft / pps / minorStep) * minorStep);
+    const endSec = (scrollLeft + w) / pps + majorStep;
+
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
+    ctx.fillStyle = "#9ca3af";
+    ctx.font = "10px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx.textBaseline = "top";
+
+    const steps = Math.ceil((endSec - startSec) / minorStep);
+    for (let i = 0; i <= steps; i++) {
+      const t = roundMs(startSec + i * minorStep);
+      const x = Math.round(t * pps - scrollLeft) + 0.5;
+      if (x < -40 || x > w + 40) continue;
+
+      const ratio = t / majorStep;
+      const isMajor = Math.abs(ratio - Math.round(ratio)) < 0.001;
+
+      ctx.beginPath();
+      ctx.strokeStyle = isMajor ? "rgba(255, 255, 255, 0.28)" : "rgba(255, 255, 255, 0.1)";
+      ctx.moveTo(x, isMajor ? 10 : 19);
+      ctx.lineTo(x, h);
+      ctx.stroke();
+
+      if (isMajor) {
+        const label = showMs
+          ? formatTimecodeMs(t)
+          : formatTimecodeMs(t).slice(0, 5);
+        ctx.fillText(label, x + 4, 3);
+      }
+    }
+
+    // Playhead cap on ruler
+    const px = editor.currentTime * pps - scrollLeft;
+    if (px >= -10 && px <= w + 10) {
+      ctx.fillStyle = "#f5c518";
+      ctx.beginPath();
+      ctx.moveTo(px - 6, 0);
+      ctx.lineTo(px + 6, 0);
+      ctx.lineTo(px + 6, 12);
+      ctx.lineTo(px, 20);
+      ctx.lineTo(px - 6, 12);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  // --- High-Resolution Voiceover Waveform Canvas ---
+  function drawWaveform() {
+    if (!waveCanvas) return;
+    const dpr = window.devicePixelRatio || 1;
+    const w = Math.max(100, viewportWidth);
+    const h = 58;
+    if (waveCanvas.width !== Math.round(w * dpr) || waveCanvas.height !== Math.round(h * dpr)) {
+      waveCanvas.width = Math.round(w * dpr);
+      waveCanvas.height = Math.round(h * dpr);
+    }
+    const ctx = waveCanvas.getContext("2d");
+    if (!ctx) return;
+
+    ctx.save();
+    ctx.scale(dpr, dpr);
+    ctx.clearRect(0, 0, w, h);
+
+    // Center zero line
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.14)";
+    ctx.beginPath();
+    ctx.moveTo(0, h / 2);
+    ctx.lineTo(w, h / 2);
+    ctx.stroke();
+
+    const wf = editor.waveform;
+    if (!wf || !wf.peaks.length || wf.duration <= 0) {
+      ctx.fillStyle = "rgba(148, 163, 184, 0.45)";
+      ctx.font = "11px Inter, sans-serif";
+      ctx.fillText("No voiceover audio loaded — import an MP3/M4A/WAV to see the waveform", 14, h / 2 + 4);
+      ctx.restore();
+      return;
+    }
+
+    const pps = editor.pxPerSec;
+    const peaks = wf.peaks;
+    const wfDur = wf.duration;
+    const midY = h / 2;
+    const maxAmp = h * 0.44;
+
+    const grad = ctx.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, "#38bdf8");
+    grad.addColorStop(0.5, "#0ea5e9");
+    grad.addColorStop(1, "#38bdf8");
+    ctx.fillStyle = grad;
+
+    const stepPx = 2;
+    for (let x = 0; x < w; x += stepPx) {
+      const t0 = (scrollLeft + x) / pps;
+      const t1 = (scrollLeft + x + stepPx) / pps;
+      if (t0 > wfDur) break;
+
+      const idx0 = Math.max(0, Math.floor((t0 / wfDur) * peaks.length));
+      const idx1 = Math.min(peaks.length - 1, Math.ceil((t1 / wfDur) * peaks.length));
+
+      let peak = 0;
+      for (let k = idx0; k <= idx1; k++) {
+        if (peaks[k] > peak) peak = peaks[k];
+      }
+
+      const barH = Math.max(1.5, peak * maxAmp * 2);
+      ctx.fillRect(x, midY - barH / 2, Math.max(1, stepPx - 0.5), barH);
+    }
+    ctx.restore();
+  }
+
+  $effect(() => {
+    void scrollLeft;
+    void viewportWidth;
+    void editor.pxPerSec;
+    void editor.currentTime;
+    void editor.duration;
+    void editor.waveform;
+    drawRuler();
+    drawWaveform();
+  });
+
+  // Auto-follow playhead while playing OR after explicit user jump/seek
+  $effect(() => {
+    void editor.seekVersion;
+    if (!scrollEl) return;
+    if (!editor.isPlaying && activeDrag?.kind === "scrub") return;
+    const px = timeToPx(editor.currentTime);
+    const left = scrollEl.scrollLeft;
+    const right = left + scrollEl.clientWidth;
+    if (px > right - 60 || px < left + 20) {
+      scrollEl.scrollLeft = Math.max(0, px - scrollEl.clientWidth * 0.28);
+      scrollLeft = scrollEl.scrollLeft;
+    }
+  });
+
+  onMount(() => {
+    if (!scrollEl) return;
+    const ro = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        viewportWidth = Math.max(200, Math.floor(entry.contentRect.width));
+      }
+    });
+    ro.observe(scrollEl);
+    return () => ro.disconnect();
+  });
+
+  function handleScroll() {
+    if (scrollEl) scrollLeft = scrollEl.scrollLeft;
+  }
+
+  // Cursor-anchored Ctrl+Wheel / pinch zoom
+  function handleTimelineWheel(e: WheelEvent) {
+    if (!scrollEl) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) {
+      e.preventDefault();
+      const rect = scrollEl.getBoundingClientRect();
+      const cursorX = e.clientX - rect.left;
+      const anchorTime = (scrollEl.scrollLeft + cursorX) / editor.pxPerSec;
+
+      const factor = e.deltaY < 0 ? 1.22 : 1 / 1.22;
+      const nextZoom = Math.max(12, Math.min(1200, editor.pxPerSec * factor));
+      editor.setZoom(nextZoom);
+
+      requestAnimationFrame(() => {
+        if (!scrollEl) return;
+        scrollEl.scrollLeft = Math.max(0, anchorTime * editor.pxPerSec - cursorX);
+        scrollLeft = scrollEl.scrollLeft;
+      });
+    } else if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+      // Horizontal scroll on vertical wheel over timeline
+      e.preventDefault();
+      scrollEl.scrollLeft += e.deltaY;
+      scrollLeft = scrollEl.scrollLeft;
+    }
+  }
+
+  function fitToView() {
+    if (!scrollEl) return;
+    const avail = Math.max(300, scrollEl.clientWidth - 40);
+    editor.setZoom(avail / Math.max(5, editor.duration));
+    scrollEl.scrollLeft = 0;
+    scrollLeft = 0;
+  }
+
+  // --- Pointer Interactions ---
+
+  function clientXToTime(clientX: number): number {
+    if (!scrollEl) return 0;
+    const rect = scrollEl.getBoundingClientRect();
+    const x = clientX - rect.left + scrollEl.scrollLeft;
+    return pxToTime(x);
+  }
+
+  function startScrub(e: PointerEvent) {
+    if (e.button !== 0) return;
+    editor.isPlaying = false;
+    activeDrag = { kind: "scrub" };
+    editor.seek(clientXToTime(e.clientX));
+    window.addEventListener("pointermove", onGlobalPointerMove);
+    window.addEventListener("pointerup", onGlobalPointerUp);
+  }
+
+  function startSceneEdgeDrag(e: PointerEvent, scene: SceneItem, edge: "left" | "right") {
+    e.stopPropagation();
+    if (scene.locked) return;
+    editor.selectScene(scene.id);
+    editor.beginContinuousEdit();
+
+    const scenes = editor.storyboard?.scenes ?? [];
+    const idx = scenes.findIndex((s) => s.id === scene.id);
+    let neighbor: SceneItem | null = null;
+    if (edge === "left" && idx > 0) {
+      const prev = scenes[idx - 1];
+      if (!prev.locked && Math.abs(prev.end - scene.start) < 0.08) neighbor = prev;
+    } else if (edge === "right" && idx >= 0 && idx < scenes.length - 1) {
+      const next = scenes[idx + 1];
+      if (!next.locked && Math.abs(next.start - scene.end) < 0.08) neighbor = next;
+    }
+
+    activeDrag = {
+      kind: "scene-edge",
+      sceneId: scene.id,
+      edge,
+      neighborId: neighbor?.id ?? null,
+      origStart: scene.start,
+      origEnd: scene.end,
+      origNeighborStart: neighbor?.start ?? 0,
+      origNeighborEnd: neighbor?.end ?? 0,
+      startX: e.clientX
+    };
+    window.addEventListener("pointermove", onGlobalPointerMove);
+    window.addEventListener("pointerup", onGlobalPointerUp);
+  }
+
+  function zoomAroundPlayhead(nextPxPerSec: number) {
+    if (!scrollEl) {
+      editor.setZoom(nextPxPerSec);
+      return;
+    }
+    const oldPps = editor.pxPerSec;
+    const playheadPx = editor.currentTime * oldPps;
+    const viewOffset = playheadPx - scrollEl.scrollLeft;
+    const keepOffset =
+      viewOffset >= 0 && viewOffset <= scrollEl.clientWidth
+        ? viewOffset
+        : scrollEl.clientWidth * 0.35;
+    editor.setZoom(nextPxPerSec);
+    requestAnimationFrame(() => {
+      if (!scrollEl) return;
+      scrollEl.scrollLeft = Math.max(0, editor.currentTime * editor.pxPerSec - keepOffset);
+      scrollLeft = scrollEl.scrollLeft;
+    });
+  }
+
+  function startSceneMoveDrag(e: PointerEvent, scene: SceneItem) {
+    e.stopPropagation();
+    editor.selectScene(scene.id);
+    if (scene.locked) return;
+    activeDrag = {
+      kind: "scene-move",
+      sceneId: scene.id,
+      origStart: scene.start,
+      origEnd: scene.end,
+      startX: e.clientX,
+      moved: false
+    };
+    window.addEventListener("pointermove", onGlobalPointerMove);
+    window.addEventListener("pointerup", onGlobalPointerUp);
+  }
+
+  function startCaptionEdgeDrag(e: PointerEvent, cap: CaptionBeat, edge: "left" | "right") {
+    e.stopPropagation();
+    editor.selectCaption(cap.id);
+    editor.beginContinuousEdit();
+    activeDrag = {
+      kind: "caption-edge",
+      capId: cap.id,
+      edge,
+      origStart: cap.start,
+      origEnd: cap.end,
+      startX: e.clientX
+    };
+    window.addEventListener("pointermove", onGlobalPointerMove);
+    window.addEventListener("pointerup", onGlobalPointerUp);
+  }
+
+  function startCaptionMoveDrag(e: PointerEvent, cap: CaptionBeat) {
+    e.stopPropagation();
+    editor.selectCaption(cap.id);
+    activeDrag = {
+      kind: "caption-move",
+      capId: cap.id,
+      origStart: cap.start,
+      origEnd: cap.end,
+      startX: e.clientX,
+      moved: false
+    };
+    window.addEventListener("pointermove", onGlobalPointerMove);
+    window.addEventListener("pointerup", onGlobalPointerUp);
+  }
+
+  function onGlobalPointerMove(e: PointerEvent) {
+    if (!activeDrag) return;
+    const bypassSnap = e.altKey;
+
+    if (activeDrag.kind === "scrub") {
+      const t = clientXToTime(e.clientX);
+      editor.seek(t);
+      dragHud = { x: e.clientX, y: e.clientY - 34, text: formatTimecodeMs(t) };
+      return;
+    }
+
+    const deltaSec = (e.clientX - activeDrag.startX) / editor.pxPerSec;
+
+    if (activeDrag.kind === "scene-edge") {
+      const rollNeighbor = !e.shiftKey && Boolean(activeDrag.neighborId);
+      if (activeDrag.edge === "left") {
+        const minT = rollNeighbor ? activeDrag.origNeighborStart + 0.08 : 0;
+        const maxT = activeDrag.origEnd - 0.08;
+        const raw = Math.max(minT, Math.min(maxT, activeDrag.origStart + deltaSec));
+        const snapped = Math.max(minT, Math.min(maxT, applySnap(raw, activeDrag.sceneId, bypassSnap)));
+        editor.updateScene(activeDrag.sceneId, { start: snapped }, false);
+        if (rollNeighbor && activeDrag.neighborId) {
+          editor.updateScene(activeDrag.neighborId, { end: snapped }, false);
+        }
+        editor.seek(snapped);
+        dragHud = {
+          x: e.clientX,
+          y: e.clientY - 34,
+          text: `${formatTimecodeMs(snapped)} (${(activeDrag.origEnd - snapped).toFixed(3)}s)`
+        };
+      } else {
+        const minT = activeDrag.origStart + 0.08;
+        const maxT = rollNeighbor ? activeDrag.origNeighborEnd - 0.08 : editor.duration + 30;
+        const raw = Math.max(minT, Math.min(maxT, activeDrag.origEnd + deltaSec));
+        const snapped = Math.max(minT, Math.min(maxT, applySnap(raw, activeDrag.sceneId, bypassSnap)));
+        editor.updateScene(activeDrag.sceneId, { end: snapped }, false);
+        if (rollNeighbor && activeDrag.neighborId) {
+          editor.updateScene(activeDrag.neighborId, { start: snapped }, false);
+        }
+        editor.seek(snapped);
+        dragHud = {
+          x: e.clientX,
+          y: e.clientY - 34,
+          text: `${formatTimecodeMs(snapped)} (${(snapped - activeDrag.origStart).toFixed(3)}s)`
+        };
+      }
+      return;
+    }
+
+    if (activeDrag.kind === "scene-move") {
+      if (!activeDrag.moved) {
+        if (Math.abs(e.clientX - activeDrag.startX) < 4) return;
+        activeDrag.moved = true;
+        editor.beginContinuousEdit();
+      }
+      const dur = activeDrag.origEnd - activeDrag.origStart;
+      const rawStart = Math.max(0, activeDrag.origStart + deltaSec);
+      const snapped = applySnap(rawStart, activeDrag.sceneId, bypassSnap);
+      editor.updateScene(activeDrag.sceneId, { start: snapped, end: roundMs(snapped + dur) }, false);
+      dragHud = {
+        x: e.clientX,
+        y: e.clientY - 34,
+        text: `${formatTimecodeMs(snapped)} → ${formatTimecodeMs(snapped + dur)}`
+      };
+      return;
+    }
+
+    if (activeDrag.kind === "caption-edge") {
+      if (activeDrag.edge === "left") {
+        const raw = Math.max(0, Math.min(activeDrag.origEnd - 0.06, activeDrag.origStart + deltaSec));
+        const snapped = applySnap(raw, activeDrag.capId, bypassSnap);
+        editor.updateCaption(activeDrag.capId, { start: snapped }, false);
+        editor.seek(snapped);
+        dragHud = { x: e.clientX, y: e.clientY - 34, text: `Cap In: ${formatTimecodeMs(snapped)}` };
+      } else {
+        const raw = Math.max(activeDrag.origStart + 0.06, activeDrag.origEnd + deltaSec);
+        const snapped = applySnap(raw, activeDrag.capId, bypassSnap);
+        editor.updateCaption(activeDrag.capId, { end: snapped }, false);
+        editor.seek(snapped);
+        dragHud = { x: e.clientX, y: e.clientY - 34, text: `Cap Out: ${formatTimecodeMs(snapped)}` };
+      }
+      return;
+    }
+
+    if (activeDrag.kind === "caption-move") {
+      if (!activeDrag.moved) {
+        if (Math.abs(e.clientX - activeDrag.startX) < 4) return;
+        activeDrag.moved = true;
+        editor.beginContinuousEdit();
+      }
+      const dur = activeDrag.origEnd - activeDrag.origStart;
+      const rawStart = Math.max(0, activeDrag.origStart + deltaSec);
+      const snapped = applySnap(rawStart, activeDrag.capId, bypassSnap);
+      editor.updateCaption(activeDrag.capId, { start: snapped, end: roundMs(snapped + dur) }, false);
+      dragHud = {
+        x: e.clientX,
+        y: e.clientY - 34,
+        text: `${formatTimecodeMs(snapped)} → ${formatTimecodeMs(snapped + dur)}`
+      };
+    }
+  }
+
+  function onGlobalPointerUp() {
+    activeDrag = null;
+    dragHud = null;
+    window.removeEventListener("pointermove", onGlobalPointerMove);
+    window.removeEventListener("pointerup", onGlobalPointerUp);
+  }
+
+  function handleSceneDrop(e: DragEvent, scene: SceneItem) {
+    e.preventDefault();
+    e.stopPropagation();
+    dropTargetSceneId = null;
+    const internalMedia = e.dataTransfer?.getData("application/x-vidstudio-media");
+    if (internalMedia) {
+      editor.assignMediaToScene(scene.id, internalMedia);
+      editor.selectScene(scene.id);
+      return;
+    }
+    const files = e.dataTransfer?.files;
+    if (files && files.length > 0) {
+      editor.saveDroppedVisual(files[0], scene.id);
+      editor.selectScene(scene.id);
+    }
+  }
+
+  function sceneColorClass(scene: SceneItem, selected: boolean): string {
+    const ring = selected ? "ring-2 ring-amber-400 z-10" : "ring-1 ring-white/15 hover:ring-white/35";
+    if (scene.type === "brand-outro") return `bg-purple-950/80 border-purple-500/40 ${ring}`;
+    if (scene.type === "pinned-photo") return `bg-rose-950/80 border-rose-500/40 ${ring}`;
+    if (scene.type === "document-highlight" || scene.type === "dossier-card" || scene.type === "board-intro") {
+      return `bg-amber-950/70 border-amber-500/40 ${ring}`;
+    }
+    if (scene.type !== "media-slot") return `bg-emerald-950/75 border-emerald-500/40 ${ring}`;
+    if (!scene.mediaFile) return `bg-zinc-800/80 border-dashed border-zinc-500/50 ${ring}`;
+    if (isVideoFilename(scene.mediaFile)) return `bg-sky-950/85 border-sky-400/40 ${ring}`;
+    return `bg-indigo-950/85 border-indigo-400/40 ${ring}`;
+  }
+
+  const CARD_TYPES: Array<{ type: SceneType; label: string }> = [
+    { type: "media-slot", label: "Media Slot (Image / Video)" },
+    { type: "pinned-photo", label: "Evidence Polaroid" },
+    { type: "document-highlight", label: "Document Highlight" },
+    { type: "dossier-card", label: "Dossier Card" },
+    { type: "hook-title", label: "Hook Title Card" },
+    { type: "quote-card", label: "Quote Card" },
+    { type: "stat-callout", label: "Stat Callout" },
+    { type: "brand-outro", label: "Brand Outro" }
+  ];
+</script>
+
+<div class="flex flex-col h-full bg-[#0f1116] border-t border-white/10 select-none overflow-hidden">
+  <!-- Timeline Toolbar -->
+  <div class="flex items-center justify-between px-3 py-1.5 bg-[#151820] border-b border-white/8 text-xs shrink-0">
+    <!-- Left Edit Tools -->
+    <div class="flex items-center gap-1">
+      <button
+        class="px-2 py-1 rounded bg-white/5 hover:bg-white/12 text-zinc-200 flex items-center gap-1 cursor-pointer"
+        onclick={() => editor.splitSceneAt(editor.currentTime)}
+        title="Split scene at playhead (S)"
+      >
+        <Scissors class="w-3.5 h-3.5 text-amber-400" />
+        <span>Split</span>
+      </button>
+
+      <button
+        class="px-2 py-1 rounded bg-white/5 hover:bg-white/12 text-zinc-200 flex items-center gap-1 cursor-pointer disabled:opacity-35"
+        disabled={!editor.selectedSceneId}
+        onclick={() => editor.selectedSceneId && editor.mergeSceneWithNext(editor.selectedSceneId)}
+        title="Merge selected scene with next scene (M)"
+      >
+        <Merge class="w-3.5 h-3.5" />
+        <span>Merge</span>
+      </button>
+
+      <!-- Add Scene dropdown (fixed portal-style so never clipped by timeline overflow) -->
+      <div class="relative">
+        <button
+          bind:this={addBtnEl}
+          class="px-2 py-1 rounded bg-white/5 hover:bg-white/12 text-zinc-200 flex items-center gap-1 cursor-pointer {showAddMenu
+            ? 'bg-amber-500/20 text-amber-200 ring-1 ring-amber-400/50'
+            : ''}"
+          onclick={toggleAddMenu}
+        >
+          <Plus class="w-3.5 h-3.5 text-emerald-400" />
+          <span>Add Scene</span>
+        </button>
+      </div>
+
+      <button
+        class="px-2 py-1 rounded bg-white/5 hover:bg-white/12 text-zinc-200 flex items-center gap-1 cursor-pointer"
+        onclick={() => editor.addCaptionAt(editor.currentTime)}
+        title="Add caption beat at playhead"
+      >
+        <Type class="w-3.5 h-3.5 text-sky-400" />
+        <span>+ Caption</span>
+      </button>
+
+      <span class="text-zinc-700 mx-1">|</span>
+
+      {#if editor.selectedScene}
+        <button
+          class="p-1.5 rounded hover:bg-white/10 text-zinc-300 cursor-pointer"
+          onclick={() =>
+            editor.selectedScene &&
+            editor.updateScene(editor.selectedScene.id, { locked: !editor.selectedScene.locked })}
+          title="Lock / Unlock scene"
+        >
+          {#if editor.selectedScene.locked}
+            <Lock class="w-3.5 h-3.5 text-amber-400" />
+          {:else}
+            <Unlock class="w-3.5 h-3.5" />
+          {/if}
+        </button>
+        <button
+          class="p-1.5 rounded hover:bg-white/10 text-zinc-300 cursor-pointer"
+          onclick={() => editor.selectedScene && editor.duplicateScene(editor.selectedScene.id)}
+          title="Duplicate scene"
+        >
+          <Copy class="w-3.5 h-3.5" />
+        </button>
+        <button
+          class="p-1.5 rounded hover:bg-rose-500/20 text-zinc-300 hover:text-rose-300 cursor-pointer"
+          onclick={() => editor.selectedScene && editor.deleteScene(editor.selectedScene.id)}
+          title="Delete selected scene (Del)"
+        >
+          <Trash2 class="w-3.5 h-3.5" />
+        </button>
+      {:else if editor.selectedCaption}
+        <button
+          class="p-1.5 rounded hover:bg-rose-500/20 text-zinc-300 hover:text-rose-300 cursor-pointer"
+          onclick={() => editor.selectedCaption && editor.deleteCaption(editor.selectedCaption.id)}
+          title="Delete selected caption"
+        >
+          <Trash2 class="w-3.5 h-3.5" />
+        </button>
+      {/if}
+    </div>
+
+    <!-- Center Hint -->
+    <div class="hidden xl:flex items-center gap-3 text-[11px] text-zinc-500">
+      <span>Drag seam = roll cut</span>
+      <span>•</span>
+      <span>Shift+Drag = free resize</span>
+      <span>•</span>
+      <span>Alt = bypass snap (1ms)</span>
+      <span>•</span>
+      <span>Ctrl+Wheel = zoom</span>
+    </div>
+
+    <!-- Right: Snap & Millisecond Zoom Controls -->
+    <div class="flex items-center gap-1.5">
+      <button
+        class="px-2 py-1 rounded flex items-center gap-1 cursor-pointer border transition {editor.snapEnabled
+          ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+          : 'bg-white/5 text-zinc-400 border-transparent hover:text-white'}"
+        onclick={() => (editor.snapEnabled = !editor.snapEnabled)}
+        title="Magnetic snapping (N)"
+      >
+        <Magnet class="w-3.5 h-3.5" />
+        <span>Snap</span>
+      </button>
+
+      <button
+        class="px-2 py-1 rounded bg-white/5 hover:bg-white/12 text-zinc-300 cursor-pointer"
+        onclick={fitToView}
+        title="Fit entire episode in view"
+      >
+        <Maximize2 class="w-3.5 h-3.5" />
+      </button>
+
+      <button
+        class="p-1 rounded hover:bg-white/10 text-zinc-300 cursor-pointer"
+        onclick={() => zoomAroundPlayhead(editor.pxPerSec / 1.4)}
+        title="Zoom out (-)"
+      >
+        <ZoomOut class="w-3.5 h-3.5" />
+      </button>
+
+      <input
+        type="range"
+        min="12"
+        max="1200"
+        step="2"
+        value={editor.pxPerSec}
+        oninput={(e) => zoomAroundPlayhead(Number((e.currentTarget as HTMLInputElement).value))}
+        class="w-28 accent-amber-400 cursor-pointer"
+        title="Timeline zoom (pixels per second)"
+      />
+
+      <button
+        class="p-1 rounded hover:bg-white/10 text-zinc-300 cursor-pointer"
+        onclick={() => zoomAroundPlayhead(editor.pxPerSec * 1.4)}
+        title="Zoom in (+)"
+      >
+        <ZoomIn class="w-3.5 h-3.5" />
+      </button>
+
+      <button
+        class="px-1.5 py-0.5 rounded bg-zinc-900 border border-white/10 text-[10px] mono-num text-amber-300 hover:bg-zinc-800 cursor-pointer"
+        onclick={() => zoomAroundPlayhead(editor.pxPerSec >= 600 ? 90 : 800)}
+        title="Toggle millisecond micro-zoom (800 px/s)"
+      >
+        {editor.pxPerSec}px/s
+      </button>
+    </div>
+  </div>
+
+  <!-- Main Track Area (Fixed Track Headers Left + Scrollable Timeline Right) -->
+  <div class="flex flex-1 min-h-0 overflow-hidden relative">
+    <!-- Left Track Headers -->
+    <div
+      class="shrink-0 bg-[#13161e] border-r border-white/10 flex flex-col text-[11px] font-medium text-zinc-400"
+      style:width={`${HEADER_WIDTH}px`}
+    >
+      <div
+        class="flex items-center px-2.5 border-b border-white/8 text-[10px] uppercase tracking-wider text-zinc-500 mono-num"
+        style:height={`${RULER_HEIGHT}px`}
+      >
+        Time (ms)
+      </div>
+      <div class="h-[68px] flex items-center gap-1.5 px-2.5 border-b border-white/8 text-zinc-200">
+        <Film class="w-3.5 h-3.5 text-amber-400 shrink-0" />
+        <span class="truncate">Visuals</span>
+      </div>
+      <div class="h-[44px] flex items-center gap-1.5 px-2.5 border-b border-white/8 text-zinc-300">
+        <Type class="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+        <span class="truncate">SRT / Caps</span>
+      </div>
+      <div class="h-[58px] flex items-center gap-1.5 px-2.5 border-b border-white/8 text-zinc-300">
+        <span class="w-2 h-2 rounded-full bg-sky-400 shrink-0"></span>
+        <span class="truncate">Voiceover</span>
+      </div>
+      <div class="h-[32px] flex items-center gap-1.5 px-2.5 text-zinc-400">
+        <Music class="w-3.5 h-3.5 text-purple-400 shrink-0" />
+        <span class="truncate">BGM / SFX</span>
+      </div>
+    </div>
+
+    <!-- Scrollable Track Lanes -->
+    <div
+      bind:this={scrollEl}
+      class="flex-1 min-w-0 overflow-x-auto overflow-y-hidden relative bg-[#0c0e13]"
+      onscroll={handleScroll}
+      onwheel={handleTimelineWheel}
+    >
+      <div class="relative" style:width={`${totalWidth}px`} style:height="230px">
+        <!-- Sticky Viewport Ruler Canvas -->
+        <div
+          class="sticky left-0 top-0 z-30 border-b border-white/10 cursor-ew-resize"
+          style:width={`${viewportWidth}px`}
+          style:height={`${RULER_HEIGHT}px`}
+          onpointerdown={startScrub}
+          role="slider"
+          aria-label="Timeline scrubber"
+          aria-valuemin={0}
+          aria-valuemax={editor.duration}
+          aria-valuenow={editor.currentTime}
+          tabindex="0"
+        >
+          <canvas bind:this={rulerCanvas} class="block w-full h-full"></canvas>
+        </div>
+
+        <!-- Track 1: Visual Scenes (68px) -->
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <div
+          class="relative h-[68px] border-b border-white/8 bg-[#10131b]/70"
+          onpointerdown={startScrub}
+        >
+          {#if editor.storyboard && editor.storyboard.scenes.length === 0}
+            <div class="sticky left-0 h-full flex items-center px-4 pointer-events-none" style:width={`${viewportWidth}px`}>
+              <div class="px-3 py-1.5 rounded-lg border border-dashed border-white/14 bg-white/[0.02] text-[11px] text-zinc-400 flex items-center gap-2 pointer-events-auto">
+                <span>Blank timeline — import media or SRT on the left, or</span>
+                <button
+                  type="button"
+                  class="px-2 py-0.5 rounded bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/35 text-amber-200 font-medium cursor-pointer transition"
+                  onpointerdown={(e) => e.stopPropagation()}
+                  onclick={() => editor.addSceneAt(editor.currentTime, "media-slot")}
+                >
+                  + Add First Scene
+                </button>
+              </div>
+            </div>
+          {/if}
+          {#if editor.storyboard}
+            {#each editor.storyboard.scenes as scene (scene.id)}
+              {@const left = timeToPx(scene.start)}
+              {@const width = Math.max(16, timeToPx(scene.end - scene.start))}
+              {@const selected = editor.selectedSceneId === scene.id}
+              {@const isDrop = dropTargetSceneId === scene.id}
+              {@const visualUrl =
+                scene.mediaFile && !isVideoFilename(scene.mediaFile)
+                  ? editor.fileUrl(editor.resolveVisualPath(scene.mediaFile))
+                  : ""}
+              <!-- svelte-ignore a11y_no_static_element_interactions -->
+              <div
+                class="absolute top-1.5 bottom-1.5 rounded-md border overflow-hidden flex flex-col justify-between transition-shadow cursor-pointer group {sceneColorClass(
+                  scene,
+                  selected
+                )} {isDrop ? 'ring-2 ring-emerald-400 brightness-125' : ''}"
+                style:left={`${left}px`}
+                style:width={`${width}px`}
+                onpointerdown={(e) => startSceneMoveDrag(e, scene)}
+                ondblclick={() => {
+                  editor.selectScene(scene.id);
+                  editor.seek(scene.start);
+                }}
+                ondragover={(e) => {
+                  e.preventDefault();
+                  dropTargetSceneId = scene.id;
+                }}
+                ondragleave={() => {
+                  if (dropTargetSceneId === scene.id) dropTargetSceneId = null;
+                }}
+                ondrop={(e) => handleSceneDrop(e, scene)}
+              >
+                {#if visualUrl && width > 42}
+                  <img
+                    src={visualUrl}
+                    alt=""
+                    class="absolute inset-0 w-full h-full object-cover opacity-30 pointer-events-none"
+                    draggable="false"
+                  />
+                {/if}
+
+                <!-- Incoming Transition Overlap Zone & Badge -->
+                {#if scene.transition && scene.transition !== "none"}
+                  {@const trDur = Math.min(scene.transitionDuration ?? 0.35, (scene.end - scene.start) * 0.85)}
+                  {@const trW = Math.min(width, Math.max(8, timeToPx(trDur)))}
+                  <div
+                    class="absolute left-0 top-0 bottom-0 bg-gradient-to-r from-amber-400/35 to-transparent border-r border-amber-400/50 pointer-events-none z-[5]"
+                    style:width={`${trW}px`}
+                    title={`Transition In: ${scene.transition} (${trDur.toFixed(2)}s)`}
+                  ></div>
+                {/if}
+
+                <!-- Top Row: ID + Media icon + Lock -->
+                <div class="relative z-10 flex items-center justify-between px-1.5 pt-1 text-[10px] gap-1">
+                  <div class="flex items-center gap-1 min-w-0">
+                    {#if scene.mediaFile}
+                      {#if isVideoFilename(scene.mediaFile)}
+                        <Film class="w-3 h-3 text-sky-300 shrink-0" />
+                      {:else}
+                        <ImageIcon class="w-3 h-3 text-indigo-300 shrink-0" />
+                      {/if}
+                    {/if}
+                    <span class="font-semibold text-zinc-100 truncate">
+                      {scene.mediaFile || scene.type}
+                    </span>
+                  </div>
+                  {#if scene.locked}
+                    <Lock class="w-3 h-3 text-amber-400 shrink-0" />
+                  {/if}
+                </div>
+
+                <!-- Bottom Row: Arabic Label + ms Duration -->
+                <div class="relative z-10 flex items-center justify-between px-1.5 pb-1 text-[10px] gap-1">
+                  <span class="rtl-input text-zinc-300 truncate">{scene.label || scene.id}</span>
+                  {#if width > 56}
+                    <span class="mono-num text-[9px] text-zinc-400 shrink-0">
+                      {(scene.end - scene.start).toFixed(2)}s
+                    </span>
+                  {/if}
+                </div>
+
+                <!-- Left Trim Handle -->
+                {#if !scene.locked}
+                  <div
+                    class="absolute left-0 top-0 bottom-0 w-2 cursor-ew-resize hover:bg-amber-400/70 z-20 transition-colors"
+                    onpointerdown={(e) => startSceneEdgeDrag(e, scene, "left")}
+                    title="Drag to trim start (Shift = free, Alt = no snap)"
+                  ></div>
+                  <!-- Right Trim Handle -->
+                  <div
+                    class="absolute right-0 top-0 bottom-0 w-2 cursor-ew-resize hover:bg-amber-400/70 z-20 transition-colors"
+                    onpointerdown={(e) => startSceneEdgeDrag(e, scene, "right")}
+                    title="Drag to trim end (Shift = free, Alt = no snap)"
+                  ></div>
+                {/if}
+              </div>
+            {/each}
+            <!-- Seam Transition Diamond Badges -->
+            {#each editor.storyboard.scenes as scene (scene.id + "-tr")}
+              {#if scene.transition && scene.transition !== "none"}
+                {@const seamX = timeToPx(scene.start)}
+                {@const trDur = scene.transitionDuration ?? 0.35}
+                <button
+                  class="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-4 h-4 rotate-45 rounded-[2px] bg-amber-400 hover:bg-amber-300 border border-zinc-950 shadow-md z-30 cursor-pointer flex items-center justify-center"
+                  style:left={`${seamX}px`}
+                  onpointerdown={(e) => e.stopPropagation()}
+                  onclick={(e) => {
+                    e.stopPropagation();
+                    editor.selectScene(scene.id);
+                    editor.seek(scene.start);
+                  }}
+                  title={`Transition: ${scene.transition} (${trDur.toFixed(2)}s) — click to edit`}
+                ></button>
+              {/if}
+            {/each}
+          {/if}
+        </div>
+
+        <!-- Track 2: Captions (SRT) (44px) -->
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <div
+          class="relative h-[44px] border-b border-white/8 bg-[#0e1218]/80"
+          onpointerdown={startScrub}
+        >
+          {#if editor.storyboard}
+            {#each editor.storyboard.captions as cap (cap.id)}
+              {@const left = timeToPx(cap.start)}
+              {@const width = Math.max(12, timeToPx(cap.end - cap.start))}
+              {@const selected = editor.selectedCaptionId === cap.id}
+              <!-- svelte-ignore a11y_no_static_element_interactions -->
+              <div
+                class="absolute top-1.5 bottom-1.5 rounded bg-emerald-950/75 border border-emerald-500/35 px-1.5 flex items-center overflow-hidden cursor-pointer {selected
+                  ? 'ring-2 ring-amber-400 bg-emerald-900/80 z-10'
+                  : 'hover:border-emerald-400/70'}"
+                style:left={`${left}px`}
+                style:width={`${width}px`}
+                onpointerdown={(e) => startCaptionMoveDrag(e, cap)}
+                ondblclick={() => {
+                  editor.selectCaption(cap.id);
+                  editor.seek(cap.start);
+                }}
+              >
+                <span class="rtl-input text-[11px] text-emerald-100 truncate w-full text-right">
+                  {cap.text}
+                </span>
+                <div
+                  class="absolute left-0 top-0 bottom-0 w-1.5 cursor-ew-resize hover:bg-amber-400/70 z-20"
+                  onpointerdown={(e) => startCaptionEdgeDrag(e, cap, "left")}
+                ></div>
+                <div
+                  class="absolute right-0 top-0 bottom-0 w-1.5 cursor-ew-resize hover:bg-amber-400/70 z-20"
+                  onpointerdown={(e) => startCaptionEdgeDrag(e, cap, "right")}
+                ></div>
+              </div>
+            {/each}
+          {/if}
+        </div>
+
+        <!-- Track 3: High-Res Voiceover Waveform (58px) -->
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <div
+          class="sticky left-0 h-[58px] border-b border-white/8 bg-[#0a0d12] cursor-pointer"
+          style:width={`${viewportWidth}px`}
+          onpointerdown={startScrub}
+        >
+          <canvas bind:this={waveCanvas} class="block w-full h-full"></canvas>
+        </div>
+
+        <!-- Track 4: BGM & SFX (32px) -->
+        <div class="relative h-[32px] bg-[#0e1017]">
+          {#if editor.storyboard?.settings.enableBgm && editor.storyboard.settings.bgmFile}
+            <div
+              class="absolute top-1 bottom-1 left-0 rounded bg-purple-950/70 border border-purple-500/35 px-2 flex items-center text-[10px] text-purple-200 truncate"
+              style:width={`${timeToPx(editor.duration)}px`}
+            >
+              BGM: {editor.storyboard.settings.bgmFile} ({Math.round(
+                (editor.storyboard.settings.bgmVolume ?? 0.2) * 100
+              )}%)
+            </div>
+          {/if}
+          {#if editor.storyboard?.settings.enableSfx}
+            {#each editor.storyboard.scenes as scene}
+              {#if scene.sfx && scene.sfx !== "none" && scene.start > 0}
+                <div
+                  class="absolute top-1 bottom-1 w-1.5 rounded-full bg-amber-400/80"
+                  style:left={`${timeToPx(scene.start)}px`}
+                  title={`SFX (${scene.sfx}) @ ${formatTimecodeMs(scene.start)}`}
+                ></div>
+              {/if}
+            {/each}
+          {/if}
+        </div>
+
+        <!-- Vertical Playhead Line across all tracks -->
+        <div
+          class="absolute top-0 bottom-0 w-[1.5px] bg-amber-400 pointer-events-none z-40 shadow-[0_0_8px_rgba(245,197,24,0.8)]"
+          style:left={`${timeToPx(editor.currentTime)}px`}
+        ></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Floating Add Scene Menu (fixed so never clipped behind main preview section) -->
+  {#if showAddMenu}
+    <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
+    <div
+      class="fixed inset-0 z-[9990]"
+      onclick={() => (showAddMenu = false)}
+    ></div>
+    <div
+      class="fixed z-[9999] w-56 bg-[#1a1d26] border border-white/20 rounded-lg shadow-2xl shadow-black/80 py-1.5"
+      style:left={`${addMenuPos.left}px`}
+      style:bottom={`${addMenuPos.bottom}px`}
+      role="menu"
+      tabindex="-1"
+    >
+      <div class="px-3 py-1 text-[10px] uppercase tracking-wider text-zinc-500 font-semibold border-b border-white/8 mb-1">
+        Insert at {formatTimecodeMs(editor.currentTime)}
+      </div>
+      {#each CARD_TYPES as ct}
+        <button
+          class="w-full text-left px-3 py-1.5 text-xs text-zinc-200 hover:bg-amber-500/20 hover:text-amber-200 cursor-pointer transition-colors"
+          onclick={() => {
+            editor.addSceneAt(editor.currentTime, ct.type);
+            showAddMenu = false;
+          }}
+        >
+          {ct.label}
+        </button>
+      {/each}
+    </div>
+  {/if}
+
+  <!-- Floating Millisecond Precision HUD while dragging -->
+  {#if dragHud}
+    <div
+      class="fixed z-50 px-2 py-0.5 rounded bg-zinc-950/95 border border-amber-400/70 text-amber-300 text-[11px] mono-num shadow-lg pointer-events-none"
+      style:left={`${dragHud.x + 12}px`}
+      style:top={`${dragHud.y}px`}
+    >
+      {dragHud.text}
+    </div>
+  {/if}
+</div>

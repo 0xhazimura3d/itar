@@ -1,0 +1,866 @@
+<script lang="ts">
+  import {
+    Film,
+    Lock,
+    Play,
+    RotateCcw,
+    Scissors,
+    Sparkles,
+    Trash2,
+    Type,
+    Unlock,
+    X
+  } from "lucide-svelte";
+  import { api } from "../api";
+  import { editor } from "../editor.svelte";
+  import { isVideoFilename } from "../renderer/mediaCache";
+  import { roundMs } from "../srt";
+  import type { MotionPreset, SceneType, TransitionType } from "../types";
+  import Select, { type SelectOption } from "./ui/Select.svelte";
+
+  let bakingSlice = $state(false);
+
+  let visualOptions = $derived<SelectOption[]>([
+    { value: "", label: "— No media assigned —" },
+    ...(editor.episode?.visualFiles ?? []).map((f) => ({ value: f.name, label: f.name }))
+  ]);
+
+  let sfxOptions = $derived<SelectOption[]>([
+    { value: "auto", label: "Auto (Profile Default)" },
+    { value: "none", label: "None" },
+    ...(editor.workspace?.sfx ?? []).map((s) => ({ value: s.name, label: s.name }))
+  ]);
+
+  const TRANSITIONS: Array<{ value: TransitionType; label: string }> = [
+    { value: "none", label: "None (Hard Cut)" },
+    { value: "crossfade", label: "Crossfade Dissolve" },
+    { value: "fade-black", label: "Dip to Black" },
+    { value: "slide-left", label: "Slide Left (RTL Push)" },
+    { value: "slide-right", label: "Slide Right" },
+    { value: "slide-up", label: "Slide Up (Shorts Swipe)" },
+    { value: "zoom-blur", label: "Zoom Dissolve" },
+    { value: "wipe-left", label: "Golden Wipe Left" },
+    { value: "flash", label: "Editorial Flash Cut" }
+  ];
+
+  const SCENE_TYPES: Array<{ value: SceneType; label: string }> = [
+    { value: "media-slot", label: "Media Slot (Full Bleed)" },
+    { value: "pinned-photo", label: "Evidence Polaroid" },
+    { value: "document-highlight", label: "Document Highlight" },
+    { value: "dossier-card", label: "Dossier Card" },
+    { value: "board-intro", label: "Board Intro" },
+    { value: "hook-title", label: "Hook Title" },
+    { value: "quote-card", label: "Quote Card" },
+    { value: "stat-callout", label: "Stat Callout" },
+    { value: "comparison-split", label: "Comparison Split" },
+    { value: "outro-cta", label: "Outro CTA" },
+    { value: "brand-outro", label: "Brand Outro (Animated)" }
+  ];
+
+  const MOTIONS: Array<{ value: MotionPreset; label: string }> = [
+    { value: "zoom-in-slow", label: "Zoom In Slow" },
+    { value: "zoom-in", label: "Zoom In" },
+    { value: "zoom-out", label: "Zoom Out" },
+    { value: "pan-left", label: "Pan Left" },
+    { value: "pan-right", label: "Pan Right" },
+    { value: "static", label: "Static" }
+  ];
+
+  async function bakeVideoSlice() {
+    const scene = editor.selectedScene;
+    if (!scene || !scene.mediaFile || !editor.episode) return;
+    const srcPath = editor.resolveVisualPath(scene.mediaFile);
+    if (!srcPath) return;
+    const trimStart = Number(scene.props?.trimStart) || 0;
+    const probe = editor.mediaProbes[scene.mediaFile];
+    const trimEnd = Number(scene.props?.trimEnd) || probe?.duration || 5;
+    if (trimEnd <= trimStart + 0.1) return;
+
+    bakingSlice = true;
+    try {
+      const stem = scene.mediaFile.replace(/\.[^.]+$/, "");
+      const outName = `${stem}_slice_${trimStart.toFixed(1).replace(".", "_")}s-${trimEnd
+        .toFixed(1)
+        .replace(".", "_")}s.mp4`;
+      const asset = await api.sliceVideo(
+        editor.episode.episodeId,
+        srcPath,
+        trimStart,
+        trimEnd,
+        outName
+      );
+      const refreshed = await api.loadEpisode(editor.episode.episodeId);
+      editor.episode.visualFiles = refreshed.visualFiles;
+      await editor.probeEpisodeVisuals(refreshed.visualFiles);
+      editor.updateScene(scene.id, { mediaFile: asset.name });
+      editor.updateSceneProps(scene.id, {
+        sliceSource: scene.mediaFile,
+        sliceStart: trimStart,
+        sliceEnd: trimEnd,
+        trimStart: 0,
+        trimEnd: roundMs(trimEnd - trimStart)
+      });
+      editor.statusMessage = `Baked video slice -> ${asset.name}`;
+    } catch (e) {
+      editor.errorMessage = String(e);
+    } finally {
+      bakingSlice = false;
+    }
+  }
+</script>
+
+<aside class="w-[320px] shrink-0 bg-[#13151c] border-l border-white/10 flex flex-col h-full overflow-hidden select-none text-xs">
+  <div class="px-3 py-2.5 bg-[#0f1117] border-b border-white/10 flex items-center justify-between shrink-0">
+    <div class="font-semibold text-zinc-200 flex items-center gap-1.5">
+      {#if editor.selectedScene}
+        <Film class="w-3.5 h-3.5 text-amber-400" />
+        <span>Scene Inspector</span>
+      {:else if editor.selectedCaption}
+        <Type class="w-3.5 h-3.5 text-emerald-400" />
+        <span>Caption Inspector</span>
+      {:else}
+        <Sparkles class="w-3.5 h-3.5 text-zinc-500" />
+        <span>Inspector</span>
+      {/if}
+    </div>
+    {#if editor.selectedScene}
+      <span class="mono-num text-[10px] text-zinc-500">{editor.selectedScene.id}</span>
+    {:else if editor.selectedCaption}
+      <span class="mono-num text-[10px] text-zinc-500">{editor.selectedCaption.id}</span>
+    {/if}
+  </div>
+
+  <div class="flex-1 overflow-y-auto p-3 space-y-4">
+    {#if editor.selectedScene}
+      {@const scene = editor.selectedScene}
+      {@const isVid = isVideoFilename(scene.mediaFile)}
+      {@const probe = scene.mediaFile ? editor.mediaProbes[scene.mediaFile] : undefined}
+      {@const dur = roundMs(scene.end - scene.start)}
+
+      <!-- Type & Lock -->
+      <section class="space-y-2">
+        <div class="flex items-center gap-1.5">
+          <div class="flex-1 min-w-0">
+            <Select
+              size="xs"
+              value={scene.type}
+              options={SCENE_TYPES}
+              onchange={(v) => editor.updateScene(scene.id, { type: v as SceneType })}
+            />
+          </div>
+
+          <button
+            class="p-1.5 rounded border cursor-pointer {scene.locked
+              ? 'bg-amber-500/20 border-amber-400/50 text-amber-300'
+              : 'bg-zinc-900 border-white/12 text-zinc-400 hover:text-white'}"
+            onclick={() => editor.updateScene(scene.id, { locked: !scene.locked })}
+            title="Lock scene during edits and SRT re-bootstrap"
+          >
+            {#if scene.locked}
+              <Lock class="w-3.5 h-3.5" />
+            {:else}
+              <Unlock class="w-3.5 h-3.5" />
+            {/if}
+          </button>
+        </div>
+
+        <label class="space-y-1 block">
+          <span class="text-[11px] text-zinc-400">Label / Cue Note</span>
+          <input
+            type="text"
+            class="w-full bg-zinc-900 border border-white/12 rounded px-2 py-1 text-xs text-white rtl-input"
+            value={scene.label || ""}
+            oninput={(e) =>
+              editor.updateScene(scene.id, { label: (e.currentTarget as HTMLInputElement).value }, false)}
+          />
+        </label>
+      </section>
+
+      <!-- Millisecond Timing Control -->
+      <section class="space-y-2 pt-2.5 border-t border-white/8">
+        <div class="flex items-center justify-between">
+          <span class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">
+            Timing (Millisecond Precision)
+          </span>
+          <span class="mono-num text-[11px] text-amber-300">{dur.toFixed(3)}s</span>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <div class="space-y-1">
+            <span class="text-[10px] text-zinc-400 block">Start (sec)</span>
+            <input
+              type="number"
+              step="0.001"
+              min="0"
+              class="w-full bg-zinc-900 border border-white/12 rounded px-2 py-1 text-xs mono-num text-white"
+              value={scene.start}
+              onchange={(e) => {
+                const v = parseFloat((e.currentTarget as HTMLInputElement).value);
+                if (!Number.isNaN(v)) editor.updateScene(scene.id, { start: v });
+              }}
+            />
+            <div class="flex gap-1">
+              <button
+                class="flex-1 py-0.5 rounded bg-white/5 hover:bg-white/12 text-[10px] mono-num cursor-pointer"
+                onclick={() => editor.updateScene(scene.id, { start: scene.start - 0.01 })}
+              >
+                -10ms
+              </button>
+              <button
+                class="flex-1 py-0.5 rounded bg-white/5 hover:bg-white/12 text-[10px] mono-num cursor-pointer"
+                onclick={() => editor.updateScene(scene.id, { start: scene.start + 0.01 })}
+              >
+                +10ms
+              </button>
+            </div>
+          </div>
+
+          <div class="space-y-1">
+            <span class="text-[10px] text-zinc-400 block">End (sec)</span>
+            <input
+              type="number"
+              step="0.001"
+              min="0.05"
+              class="w-full bg-zinc-900 border border-white/12 rounded px-2 py-1 text-xs mono-num text-white"
+              value={scene.end}
+              onchange={(e) => {
+                const v = parseFloat((e.currentTarget as HTMLInputElement).value);
+                if (!Number.isNaN(v)) editor.updateScene(scene.id, { end: v });
+              }}
+            />
+            <div class="flex gap-1">
+              <button
+                class="flex-1 py-0.5 rounded bg-white/5 hover:bg-white/12 text-[10px] mono-num cursor-pointer"
+                onclick={() => editor.updateScene(scene.id, { end: scene.end - 0.01 })}
+              >
+                -10ms
+              </button>
+              <button
+                class="flex-1 py-0.5 rounded bg-white/5 hover:bg-white/12 text-[10px] mono-num cursor-pointer"
+                onclick={() => editor.updateScene(scene.id, { end: scene.end + 0.01 })}
+              >
+                +10ms
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Incoming Scene Transition -->
+      <section class="space-y-2 pt-2.5 border-t border-white/8">
+        <div class="flex items-center justify-between">
+          <span class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">
+            Transition In
+          </span>
+          {#if scene.transition && scene.transition !== "none"}
+            <button
+              class="text-[10px] text-amber-300 hover:text-amber-200 flex items-center gap-0.5 cursor-pointer"
+              onclick={() => {
+                editor.seek(Math.max(0, scene.start - 0.25));
+                editor.isPlaying = true;
+              }}
+              title="Jump 250ms before cut and play transition"
+            >
+              <Play class="w-2.5 h-2.5 fill-current" />
+              <span>Preview</span>
+            </button>
+          {/if}
+        </div>
+
+        <Select
+          size="xs"
+          value={scene.transition || "none"}
+          options={TRANSITIONS}
+          onchange={(v) => {
+            editor.updateScene(scene.id, {
+              transition: v as TransitionType,
+              transitionDuration: scene.transitionDuration ?? 0.35
+            });
+          }}
+        />
+
+        {#if scene.transition && scene.transition !== "none"}
+          {@const trDur = scene.transitionDuration ?? 0.35}
+          <label class="space-y-0.5 block">
+            <div class="flex justify-between text-[11px] text-zinc-400">
+              <span>Transition Duration</span>
+              <span class="mono-num text-amber-300">{trDur.toFixed(2)}s</span>
+            </div>
+            <input
+              type="range"
+              min="0.08"
+              max="1.5"
+              step="0.02"
+              value={trDur}
+              oninput={(e) =>
+                editor.updateScene(
+                  scene.id,
+                  { transitionDuration: Number((e.currentTarget as HTMLInputElement).value) },
+                  false
+                )}
+              class="w-full accent-amber-400"
+            />
+          </label>
+        {/if}
+
+        <button
+          class="w-full py-1 rounded bg-white/5 hover:bg-amber-500/15 hover:text-amber-200 border border-white/10 text-[11px] text-zinc-300 cursor-pointer transition"
+          onclick={() =>
+            editor.applyTransitionToAll(
+              scene.transition || "none",
+              scene.transitionDuration ?? 0.35
+            )}
+          title="Apply this transition and duration to all scenes in the episode"
+        >
+          Apply to All Scenes
+        </button>
+      </section>
+
+      <!-- Media Assignment & Video Trim -->
+      {#if scene.type === "media-slot" || scene.type === "pinned-photo"}
+        <section class="space-y-2 pt-2.5 border-t border-white/8">
+          <div class="flex items-center justify-between">
+            <span class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Assigned Media</span>
+            {#if scene.mediaFile}
+              <button
+                class="text-[10px] text-rose-400 hover:text-rose-300 flex items-center gap-0.5 cursor-pointer"
+                onclick={() => editor.updateScene(scene.id, { mediaFile: "" })}
+              >
+                <X class="w-3 h-3" />
+                Clear
+              </button>
+            {/if}
+          </div>
+
+          <Select
+            size="xs"
+            value={scene.mediaFile || ""}
+            options={visualOptions}
+            onchange={(v) => editor.updateScene(scene.id, { mediaFile: v })}
+          />
+
+          {#if isVid}
+            {@const clipDur = probe?.duration || 15}
+            {@const tStart = Number(scene.props?.trimStart) || 0}
+            {@const tEnd = Number(scene.props?.trimEnd) || roundMs(clipDur)}
+            <div class="p-2.5 rounded-lg bg-sky-950/30 border border-sky-500/25 space-y-2">
+              <div class="flex items-center justify-between text-[11px] text-sky-200">
+                <span class="font-medium">Video Clip Trim</span>
+                <span class="mono-num text-[10px] text-sky-300">Clip: {clipDur.toFixed(2)}s</span>
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <label class="space-y-0.5">
+                  <span class="text-[10px] text-zinc-400">Trim In (s)</span>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    max={clipDur}
+                    class="w-full bg-zinc-950 border border-white/12 rounded px-1.5 py-1 text-xs mono-num"
+                    value={tStart}
+                    oninput={(e) =>
+                      editor.updateSceneProps(scene.id, {
+                        trimStart: Math.max(0, parseFloat((e.currentTarget as HTMLInputElement).value) || 0)
+                      })}
+                  />
+                </label>
+                <label class="space-y-0.5">
+                  <span class="text-[10px] text-zinc-400">Trim Out (s)</span>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.05"
+                    max={clipDur}
+                    class="w-full bg-zinc-950 border border-white/12 rounded px-1.5 py-1 text-xs mono-num"
+                    value={tEnd}
+                    oninput={(e) =>
+                      editor.updateSceneProps(scene.id, {
+                        trimEnd: Math.max(0.05, parseFloat((e.currentTarget as HTMLInputElement).value) || clipDur)
+                      })}
+                  />
+                </label>
+              </div>
+              <label class="space-y-0.5 block">
+                <div class="flex justify-between text-[10px] text-zinc-400">
+                  <span>Playback Speed</span>
+                  <span class="mono-num">{Number(scene.props?.playbackRate) || 1}x</span>
+                </div>
+                <input
+                  type="range"
+                  min="0.25"
+                  max="3"
+                  step="0.05"
+                  value={Number(scene.props?.playbackRate) || 1}
+                  oninput={(e) =>
+                    editor.updateSceneProps(scene.id, {
+                      playbackRate: Number((e.currentTarget as HTMLInputElement).value)
+                    })}
+                  class="w-full accent-sky-400"
+                />
+              </label>
+              <button
+                class="w-full py-1 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/30 text-sky-200 text-[11px] flex items-center justify-center gap-1 cursor-pointer disabled:opacity-40"
+                disabled={bakingSlice}
+                onclick={bakeVideoSlice}
+                title="Creates a clean sliced MP4 file in 03_ai-visuals/ via FFmpeg"
+              >
+                <Scissors class="w-3 h-3" />
+                <span>{bakingSlice ? "Slicing via FFmpeg..." : "Bake Slice MP4 (FFmpeg)"}</span>
+              </button>
+            </div>
+          {/if}
+
+          <!-- Framing & Motion -->
+          <div class="space-y-2 pt-1">
+            <div class="flex items-center justify-between">
+              <span class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">
+                Framing & Ken Burns
+              </span>
+              <button
+                class="text-[10px] text-zinc-400 hover:text-amber-300 flex items-center gap-0.5 cursor-pointer"
+                onclick={() => editor.updateSceneProps(scene.id, { cropX: 0, cropY: 0, cropScale: 1 })}
+              >
+                <RotateCcw class="w-3 h-3" />
+                Reset
+              </button>
+            </div>
+
+            <Select
+              size="xs"
+              value={scene.motion || "zoom-in-slow"}
+              options={MOTIONS}
+              onchange={(v) => editor.updateScene(scene.id, { motion: v as MotionPreset })}
+            />
+
+            <label class="space-y-0.5 block">
+              <div class="flex justify-between text-[11px] text-zinc-400">
+                <span>Zoom Scale</span>
+                <span class="mono-num">{(Number(scene.props?.cropScale) || 1).toFixed(2)}x</span>
+              </div>
+              <input
+                type="range"
+                min="0.5"
+                max="3"
+                step="0.02"
+                value={Number(scene.props?.cropScale) || 1}
+                oninput={(e) =>
+                  editor.updateSceneProps(
+                    scene.id,
+                    { cropScale: Number((e.currentTarget as HTMLInputElement).value) },
+                    false
+                  )}
+                class="w-full accent-amber-400"
+              />
+            </label>
+
+            <div class="grid grid-cols-2 gap-2">
+              <label class="space-y-0.5">
+                <span class="text-[10px] text-zinc-400">Pan X ({Number(scene.props?.cropX) || 0}px)</span>
+                <input
+                  type="range"
+                  min="-500"
+                  max="500"
+                  step="2"
+                  value={Number(scene.props?.cropX) || 0}
+                  oninput={(e) =>
+                    editor.updateSceneProps(
+                      scene.id,
+                      { cropX: Number((e.currentTarget as HTMLInputElement).value) },
+                      false
+                    )}
+                  class="w-full accent-amber-400"
+                />
+              </label>
+              <label class="space-y-0.5">
+                <span class="text-[10px] text-zinc-400">Pan Y ({Number(scene.props?.cropY) || 0}px)</span>
+                <input
+                  type="range"
+                  min="-500"
+                  max="500"
+                  step="2"
+                  value={Number(scene.props?.cropY) || 0}
+                  oninput={(e) =>
+                    editor.updateSceneProps(
+                      scene.id,
+                      { cropY: Number((e.currentTarget as HTMLInputElement).value) },
+                      false
+                    )}
+                  class="w-full accent-amber-400"
+                />
+              </label>
+            </div>
+
+            <label class="space-y-0.5 block">
+              <div class="flex justify-between text-[11px] text-zinc-400">
+                <span>Scene Scrim Dim Override</span>
+                <span class="mono-num">
+                  {typeof scene.props?.dimOpacity === "number"
+                    ? `${Math.round(scene.props.dimOpacity * 100)}%`
+                    : "Profile"}
+                </span>
+              </div>
+              <input
+                type="range"
+                min="0"
+                max="0.9"
+                step="0.02"
+                value={typeof scene.props?.dimOpacity === "number"
+                  ? scene.props.dimOpacity
+                  : editor.activeProfile.cinematic?.scrimDimOpacity ?? 0.38}
+                oninput={(e) =>
+                  editor.updateSceneProps(
+                    scene.id,
+                    { dimOpacity: Number((e.currentTarget as HTMLInputElement).value) },
+                    false
+                  )}
+                class="w-full accent-amber-400"
+              />
+            </label>
+          </div>
+        </section>
+      {/if}
+
+      <!-- Card-Specific Text Fields -->
+      {#if scene.type === "pinned-photo"}
+        <section class="space-y-2 pt-2.5 border-t border-white/8">
+          <span class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Polaroid Caption</span>
+          <input
+            type="text"
+            class="w-full bg-zinc-900 border border-white/12 rounded px-2 py-1.5 text-xs text-white rtl-input"
+            value={String(scene.props?.caption || "")}
+            oninput={(e) =>
+              editor.updateSceneProps(scene.id, { caption: (e.currentTarget as HTMLInputElement).value }, false)}
+          />
+        </section>
+      {:else if scene.type === "document-highlight"}
+        <section class="space-y-2 pt-2.5 border-t border-white/8">
+          <span class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Archival Document</span>
+          <textarea
+            rows="4"
+            class="w-full bg-zinc-900 border border-white/12 rounded px-2 py-1.5 text-xs text-white rtl-input"
+            value={String(scene.props?.excerpt || scene.cueText || "")}
+            oninput={(e) =>
+              editor.updateSceneProps(scene.id, { excerpt: (e.currentTarget as HTMLTextAreaElement).value }, false)}
+          ></textarea>
+          <input
+            type="text"
+            placeholder="Source citation..."
+            class="w-full bg-zinc-900 border border-white/12 rounded px-2 py-1 text-xs text-white rtl-input"
+            value={String(scene.props?.source || "")}
+            oninput={(e) =>
+              editor.updateSceneProps(scene.id, { source: (e.currentTarget as HTMLInputElement).value }, false)}
+          />
+        </section>
+      {:else if scene.type === "quote-card"}
+        <section class="space-y-2 pt-2.5 border-t border-white/8">
+          <span class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Quote Card</span>
+          <textarea
+            rows="3"
+            class="w-full bg-zinc-900 border border-white/12 rounded px-2 py-1.5 text-xs text-white rtl-input"
+            value={String(scene.props?.quote || scene.cueText || "")}
+            oninput={(e) =>
+              editor.updateSceneProps(scene.id, { quote: (e.currentTarget as HTMLTextAreaElement).value }, false)}
+          ></textarea>
+          <input
+            type="text"
+            placeholder="Author..."
+            class="w-full bg-zinc-900 border border-white/12 rounded px-2 py-1 text-xs text-white rtl-input"
+            value={String(scene.props?.author || "")}
+            oninput={(e) =>
+              editor.updateSceneProps(scene.id, { author: (e.currentTarget as HTMLInputElement).value }, false)}
+          />
+        </section>
+      {:else if scene.type === "stat-callout"}
+        <section class="space-y-2 pt-2.5 border-t border-white/8">
+          <span class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Stat Callout</span>
+          <input
+            type="text"
+            placeholder="85%"
+            class="w-full bg-zinc-900 border border-white/12 rounded px-2 py-1 text-xs text-amber-300 mono-num"
+            value={String(scene.props?.statValue || "")}
+            oninput={(e) =>
+              editor.updateSceneProps(scene.id, { statValue: (e.currentTarget as HTMLInputElement).value }, false)}
+          />
+          <input
+            type="text"
+            placeholder="Stat description..."
+            class="w-full bg-zinc-900 border border-white/12 rounded px-2 py-1 text-xs text-white rtl-input"
+            value={String(scene.props?.statLabel || "")}
+            oninput={(e) =>
+              editor.updateSceneProps(scene.id, { statLabel: (e.currentTarget as HTMLInputElement).value }, false)}
+          />
+        </section>
+      {:else if scene.type !== "media-slot" && scene.type !== "brand-outro"}
+        <section class="space-y-2 pt-2.5 border-t border-white/8">
+          <span class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Card Content</span>
+          <input
+            type="text"
+            placeholder="Kicker"
+            class="w-full bg-zinc-900 border border-white/12 rounded px-2 py-1 text-xs text-white rtl-input"
+            value={String(scene.props?.kicker || "")}
+            oninput={(e) =>
+              editor.updateSceneProps(scene.id, { kicker: (e.currentTarget as HTMLInputElement).value }, false)}
+          />
+          <textarea
+            rows="2"
+            placeholder="Title"
+            class="w-full bg-zinc-900 border border-white/12 rounded px-2 py-1 text-xs text-white rtl-input"
+            value={String(scene.props?.title || scene.label || "")}
+            oninput={(e) =>
+              editor.updateSceneProps(scene.id, { title: (e.currentTarget as HTMLTextAreaElement).value }, false)}
+          ></textarea>
+          <input
+            type="text"
+            placeholder="Subtitle / CTA"
+            class="w-full bg-zinc-900 border border-white/12 rounded px-2 py-1 text-xs text-white rtl-input"
+            value={String(scene.props?.subtitle || "")}
+            oninput={(e) =>
+              editor.updateSceneProps(scene.id, { subtitle: (e.currentTarget as HTMLInputElement).value }, false)}
+          />
+        </section>
+      {/if}
+
+      <!-- Extras: Captions Visibility, Badge, SFX -->
+      <section class="space-y-2 pt-2.5 border-t border-white/8">
+        <label class="flex items-center justify-between cursor-pointer">
+          <span class="text-zinc-300">Hide Captions During Scene</span>
+          <input
+            type="checkbox"
+            class="accent-amber-400"
+            checked={Boolean(scene.hideCaptions)}
+            onchange={(e) =>
+              editor.updateScene(scene.id, { hideCaptions: (e.currentTarget as HTMLInputElement).checked })}
+          />
+        </label>
+
+        <label class="flex items-center justify-between cursor-pointer">
+          <span class="text-zinc-300">Show Corner Badge</span>
+          <input
+            type="checkbox"
+            class="accent-amber-400"
+            checked={Boolean(scene.props?.showBadge)}
+            onchange={(e) =>
+              editor.updateSceneProps(scene.id, { showBadge: (e.currentTarget as HTMLInputElement).checked })}
+          />
+        </label>
+
+        {#if scene.props?.showBadge}
+          <div class="grid grid-cols-3 gap-1.5">
+            <input
+              type="text"
+              placeholder="01"
+              class="bg-zinc-900 border border-white/12 rounded px-2 py-1 text-xs mono-num"
+              value={String(scene.props?.badgeNum || "")}
+              oninput={(e) =>
+                editor.updateSceneProps(scene.id, { badgeNum: (e.currentTarget as HTMLInputElement).value }, false)}
+            />
+            <input
+              type="text"
+              placeholder="Badge text"
+              class="col-span-2 bg-zinc-900 border border-white/12 rounded px-2 py-1 text-xs rtl-input"
+              value={String(scene.props?.badgeText || "")}
+              oninput={(e) =>
+                editor.updateSceneProps(scene.id, { badgeText: (e.currentTarget as HTMLInputElement).value }, false)}
+            />
+          </div>
+        {/if}
+
+        <div class="space-y-1 block">
+          <span class="text-[11px] text-zinc-400 block">Transition SFX</span>
+          <Select
+            size="xs"
+            value={scene.sfx || "auto"}
+            options={sfxOptions}
+            onchange={(v) => editor.updateScene(scene.id, { sfx: v })}
+          />
+        </div>
+      </section>
+
+    <!-- Caption Inspector -->
+    {:else if editor.selectedCaption}
+      {@const cap = editor.selectedCaption}
+      {@const capDur = roundMs(cap.end - cap.start)}
+      {@const words = cap.text.trim().split(/\s+/).filter(Boolean)}
+
+      <section class="space-y-2">
+        <span class="text-[11px] text-zinc-400 block">Caption Text (RTL / Bilingual)</span>
+        <textarea
+          rows="3"
+          class="w-full bg-zinc-900 border border-white/15 rounded-md px-2.5 py-2 text-sm text-white rtl-input leading-relaxed outline-none focus:border-amber-400"
+          value={cap.text}
+          oninput={(e) =>
+            editor.updateCaption(cap.id, { text: (e.currentTarget as HTMLTextAreaElement).value })}
+        ></textarea>
+
+        <div class="space-y-1">
+          <span class="text-[10px] text-zinc-400 block">Tap a word to highlight in gold:</span>
+          <div class="flex flex-wrap gap-1 justify-end">
+            {#each words as w}
+              <button
+                class="px-2 py-0.5 rounded text-xs rtl-input border cursor-pointer transition {cap.highlight === w
+                  ? 'bg-amber-400 text-zinc-950 font-semibold border-amber-300'
+                  : 'bg-zinc-900 text-zinc-300 border-white/10 hover:border-amber-400/50'}"
+                onclick={() =>
+                  editor.updateCaption(cap.id, { highlight: cap.highlight === w ? "" : w })}
+              >
+                {w}
+              </button>
+            {/each}
+          </div>
+        </div>
+      </section>
+
+      <section class="space-y-2 pt-2.5 border-t border-white/8">
+        <div class="flex items-center justify-between">
+          <span class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">
+            Timing (ms)
+          </span>
+          <span class="mono-num text-[11px] text-emerald-300">{capDur.toFixed(3)}s</span>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <div class="space-y-1">
+            <span class="text-[10px] text-zinc-400 block">Start (sec)</span>
+            <input
+              type="number"
+              step="0.001"
+              min="0"
+              class="w-full bg-zinc-900 border border-white/12 rounded px-2 py-1 text-xs mono-num text-white"
+              value={cap.start}
+              onchange={(e) => {
+                const v = parseFloat((e.currentTarget as HTMLInputElement).value);
+                if (!Number.isNaN(v)) editor.updateCaption(cap.id, { start: v });
+              }}
+            />
+            <div class="flex gap-1">
+              <button
+                class="flex-1 py-0.5 rounded bg-white/5 hover:bg-white/12 text-[10px] mono-num cursor-pointer"
+                onclick={() => editor.updateCaption(cap.id, { start: cap.start - 0.01 })}
+              >
+                -10ms
+              </button>
+              <button
+                class="flex-1 py-0.5 rounded bg-white/5 hover:bg-white/12 text-[10px] mono-num cursor-pointer"
+                onclick={() => editor.updateCaption(cap.id, { start: cap.start + 0.01 })}
+              >
+                +10ms
+              </button>
+            </div>
+          </div>
+          <div class="space-y-1">
+            <span class="text-[10px] text-zinc-400 block">End (sec)</span>
+            <input
+              type="number"
+              step="0.001"
+              min="0.05"
+              class="w-full bg-zinc-900 border border-white/12 rounded px-2 py-1 text-xs mono-num text-white"
+              value={cap.end}
+              onchange={(e) => {
+                const v = parseFloat((e.currentTarget as HTMLInputElement).value);
+                if (!Number.isNaN(v)) editor.updateCaption(cap.id, { end: v });
+              }}
+            />
+            <div class="flex gap-1">
+              <button
+                class="flex-1 py-0.5 rounded bg-white/5 hover:bg-white/12 text-[10px] mono-num cursor-pointer"
+                onclick={() => editor.updateCaption(cap.id, { end: cap.end - 0.01 })}
+              >
+                -10ms
+              </button>
+              <button
+                class="flex-1 py-0.5 rounded bg-white/5 hover:bg-white/12 text-[10px] mono-num cursor-pointer"
+                onclick={() => editor.updateCaption(cap.id, { end: cap.end + 0.01 })}
+              >
+                +10ms
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <button
+          class="w-full py-1.5 rounded bg-white/6 hover:bg-white/12 text-zinc-200 flex items-center justify-center gap-1 cursor-pointer"
+          onclick={() => editor.splitCaptionAt(cap.id, editor.currentTime)}
+        >
+          <Scissors class="w-3.5 h-3.5 text-amber-400" />
+          <span>Split Caption at Playhead</span>
+        </button>
+      </section>
+
+      <section class="space-y-2 pt-2.5 border-t border-white/8">
+        <div class="flex items-center justify-between">
+          <span class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Position & Size Override</span>
+          <button
+            class="text-[10px] text-zinc-400 hover:text-amber-300 flex items-center gap-0.5 cursor-pointer"
+            onclick={() =>
+              editor.updateCaption(cap.id, { offsetX: 0, offsetY: 0, fontSizeOverride: undefined })}
+          >
+            <RotateCcw class="w-3 h-3" />
+            Reset
+          </button>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <label class="space-y-0.5">
+            <span class="text-[10px] text-zinc-400">Offset X ({cap.offsetX || 0}px)</span>
+            <input
+              type="range"
+              min="-400"
+              max="400"
+              value={cap.offsetX || 0}
+              oninput={(e) =>
+                editor.updateCaption(cap.id, { offsetX: Number((e.currentTarget as HTMLInputElement).value) }, false)}
+              class="w-full accent-emerald-400"
+            />
+          </label>
+          <label class="space-y-0.5">
+            <span class="text-[10px] text-zinc-400">Offset Y ({cap.offsetY || 0}px)</span>
+            <input
+              type="range"
+              min="-600"
+              max="600"
+              value={cap.offsetY || 0}
+              oninput={(e) =>
+                editor.updateCaption(cap.id, { offsetY: Number((e.currentTarget as HTMLInputElement).value) }, false)}
+              class="w-full accent-emerald-400"
+            />
+          </label>
+        </div>
+
+        <label class="space-y-0.5 block">
+          <div class="flex justify-between text-[10px] text-zinc-400">
+            <span>Font Size Override</span>
+            <span class="mono-num">{cap.fontSizeOverride ? `${cap.fontSizeOverride}px` : "Default"}</span>
+          </div>
+          <input
+            type="range"
+            min="28"
+            max="150"
+            value={cap.fontSizeOverride ||
+              (editor.storyboard?.format === "9x16"
+                ? editor.activeProfile.captions.fontSize9x16
+                : editor.activeProfile.captions.fontSize16x9)}
+            oninput={(e) =>
+              editor.updateCaption(
+                cap.id,
+                { fontSizeOverride: Number((e.currentTarget as HTMLInputElement).value) },
+                false
+              )}
+            class="w-full accent-emerald-400"
+          />
+        </label>
+
+        <button
+          class="w-full py-1.5 rounded bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 flex items-center justify-center gap-1 cursor-pointer mt-2"
+          onclick={() => editor.deleteCaption(cap.id)}
+        >
+          <Trash2 class="w-3.5 h-3.5" />
+          <span>Delete Caption</span>
+        </button>
+      </section>
+    {:else}
+      <div class="h-full flex flex-col items-center justify-center text-center text-zinc-500 px-4 gap-2">
+        <p>Select any visual scene or caption beat on the timeline to inspect & tweak it with millisecond precision.</p>
+      </div>
+    {/if}
+  </div>
+</aside>

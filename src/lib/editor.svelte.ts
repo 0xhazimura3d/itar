@@ -1,0 +1,1259 @@
+import { api, joinPath, mediaUrl, setMediaServerToken } from "./api";
+import {
+  bootstrapScenesFromCaptions,
+  buildTimedWords,
+  parseSrt,
+  roundMs,
+  srtToCaptions
+} from "./srt";
+import type {
+  AssetFile,
+  BrandProfile,
+  CaptionBeat,
+  DependencyStatus,
+  ExportProgress,
+  LoadedEpisode,
+  MediaProbe,
+  SceneItem,
+  SceneProps,
+  SceneType,
+  Storyboard,
+  TransitionType,
+  UpdateCheckResult,
+  VideoPreviewInfo,
+  WaveformData,
+  WorkspaceOverview
+} from "./types";
+import { isVideoFilename } from "./renderer/mediaCache";
+
+const MAX_HISTORY = 80;
+const RECENT_STORAGE_KEY = "itar:recent-opened-v1";
+const WORKSPACE_STORAGE_KEY = "itar:last-workspace-v1";
+const SKIPPED_UPDATE_KEY = "itar:skipped-update-v1";
+
+function loadSkippedUpdate(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    return window.localStorage.getItem(SKIPPED_UPDATE_KEY) || "";
+  } catch {
+    return "";
+  }
+}
+
+function saveSkippedUpdate(ver: string) {
+  if (typeof window === "undefined") return;
+  try {
+    if (ver) window.localStorage.setItem(SKIPPED_UPDATE_KEY, ver);
+    else window.localStorage.removeItem(SKIPPED_UPDATE_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+function loadSavedWorkspace(): string | undefined {
+  if (typeof window === "undefined") return undefined;
+  try {
+    const val = window.localStorage.getItem(WORKSPACE_STORAGE_KEY)?.trim();
+    return val || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function saveWorkspacePath(path: string) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(WORKSPACE_STORAGE_KEY, path);
+  } catch {
+    // ignore
+  }
+}
+
+function loadRecentOpened(): Record<string, number> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(RECENT_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveRecentOpened(map: Record<string, number>) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(RECENT_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // ignore quota / storage failures
+  }
+}
+
+export const DEFAULT_BRAND_PROFILE: BrandProfile = {
+  id: "default-cinematic",
+  name: "Cinematic Short",
+  handle: "@itar",
+  layout: "cinematic-video",
+  color: {
+    carbon: "#0C0C0B",
+    carbonElevated: "#181715",
+    carbonSubtle: "#262421",
+    paper: "#FAF4E8",
+    paperWarm: "#EFE5D5",
+    paperCard: "#FCF8F0",
+    inkOnDark: "#FAF4E8",
+    inkOnDarkSecondary: "#D8CFC0",
+    inkOnDarkMuted: "#9C9284",
+    inkOnLight: "#141413",
+    inkOnLightSecondary: "#4A4843",
+    inkOnLightMuted: "#76726A",
+    accentPrimary: "#F5C518",
+    accentSecondary: "#C4222B",
+    borderOnDark: "rgba(250, 244, 232, 0.22)",
+    borderOnLight: "rgba(20, 20, 19, 0.18)"
+  },
+  typography: {
+    displayAr: "Amiri",
+    bodyUi: "IBM Plex Sans Arabic",
+    monoTech: "JetBrains Mono",
+    fonts: []
+  },
+  background: {
+    defaultSurface: "carbon",
+    vignette: true
+  },
+  cinematic: {
+    showTopLogo: false,
+    topLogoWidthPct9x16: 23,
+    topLogoWidthPct16x9: 12,
+    scrimDimOpacity: 0.35,
+    outroDurationSec: 3.5,
+    outroDimOpacity: 0.55,
+    outroBlurPx: 4,
+    targetSceneSec: 3.5,
+    autoAppendOutro: false,
+    outroTransparentBg: true
+  },
+  captions: {
+    style: "cinematic-center",
+    fontSize9x16: 84,
+    fontSize16x9: 48,
+    pillBg: "rgba(20, 20, 19, 0.88)",
+    pillText: "#FAF4E8",
+    highlightBg: "#F5C518",
+    highlightText: "#F5C518",
+    strokeColor: "#0C0C0B",
+    maxWordsPerBeat: 5,
+    zone9x16: { top: 620, left: 80, width: 920, height: 680 }
+  },
+  safeZones: {
+    "9x16": { width: 1080, height: 1920, fps: 30, top: 280, bottom: 520, left: 80, right: 80 },
+    "16x9": { width: 1920, height: 1080, fps: 30, top: 64, bottom: 120, left: 96, right: 96 }
+  }
+};
+
+class EditorStore {
+  // Top-level UX view: Premiere-style Home screen on launch, Editor when a project is open
+  activeView = $state<"home" | "editor">("home");
+  newProjectModalOpen = $state(false);
+  recentOpened = $state<Record<string, number>>(loadRecentOpened());
+  dependencies = $state<DependencyStatus | null>(null);
+  dependencyBannerDismissed = $state(false);
+
+  // Startup & manual update checking
+  appVersion = $state("0.1.0");
+  updateInfo = $state<UpdateCheckResult | null>(null);
+  checkingUpdates = $state(false);
+  updateModalOpen = $state(false);
+  updateBannerDismissed = $state(false);
+  skippedUpdateVersion = $state(loadSkippedUpdate());
+
+  hasPendingUpdate = $derived(
+    Boolean(
+      this.updateInfo?.status === "available" &&
+        this.updateInfo.latestVersion &&
+        this.updateInfo.latestVersion !== this.skippedUpdateVersion
+    )
+  );
+
+  workspace = $state<WorkspaceOverview | null>(null);
+  episode = $state<LoadedEpisode | null>(null);
+  storyboard = $state<Storyboard | null>(null);
+  waveform = $state<WaveformData | null>(null);
+  mediaProbes = $state<Record<string, MediaProbe>>({});
+  videoPreviews = $state<Record<string, VideoPreviewInfo>>({});
+  preparingVideos = $state<Record<string, boolean>>({});
+  fontsLoadedVersion = $state(0);
+
+  // Playback & timeline state (millisecond precision)
+  currentTime = $state(0);
+  seekVersion = $state(0);
+  isPlaying = $state(false);
+  playbackRate = $state(1);
+  volume = $state(1);
+  muted = $state(false);
+  pxPerSec = $state(90); // 12..1200 px/s
+  snapEnabled = $state(true);
+  previewScaleMode = $state<"fit" | "50" | "100">("fit");
+  showCoverFrame0 = $state(false);
+
+  // Selection & UI state
+  selectedSceneId = $state<string | null>(null);
+  selectedCaptionId = $state<string | null>(null);
+  activeLeftTab = $state<"media" | "captions" | "brand">("media");
+  loading = $state(false);
+  saving = $state(false);
+  dirty = $state(false);
+  brandDirty = $state(false);
+  statusMessage = $state("Ready");
+  errorMessage = $state<string | null>(null);
+
+  // Export state
+  exportModalOpen = $state(false);
+  exportProgress = $state<ExportProgress>({
+    running: false,
+    jobId: "",
+    currentFrame: 0,
+    totalFrames: 0,
+    fps: 0,
+    etaSec: 0
+  });
+
+  // Undo/redo stacks (serialized storyboard JSON)
+  private undoStack = $state<string[]>([]);
+  private redoStack = $state<string[]>([]);
+  private saveTimer: ReturnType<typeof setTimeout> | null = null;
+  private loadedFontKeys = new Set<string>();
+
+  canUndo = $derived(this.undoStack.length > 0);
+  canRedo = $derived(this.redoStack.length > 0);
+
+  activeProfile = $derived.by<BrandProfile>(() => {
+    const id = this.storyboard?.profileId;
+    const found = this.workspace?.profiles.find((p) => p.id === id);
+    return found ?? this.workspace?.profiles[0] ?? DEFAULT_BRAND_PROFILE;
+  });
+
+  canvasSize = $derived.by(() => {
+    const fmt = this.storyboard?.format ?? "9x16";
+    const sz = this.activeProfile.safeZones?.[fmt];
+    if (sz && sz.width && sz.height) {
+      return { width: sz.width, height: sz.height, fps: this.storyboard?.fps || sz.fps || 30 };
+    }
+    return fmt === "16x9"
+      ? { width: 1920, height: 1080, fps: this.storyboard?.fps || 30 }
+      : { width: 1080, height: 1920, fps: this.storyboard?.fps || 30 };
+  });
+
+  duration = $derived.by(() => {
+    const sbDur = this.storyboard?.duration ?? 0;
+    const wfDur = this.waveform?.duration ?? 0;
+    const maxScene = this.storyboard?.scenes.reduce((m, s) => Math.max(m, s.end), 0) ?? 0;
+    const maxCap = this.storyboard?.captions.reduce((m, c) => Math.max(m, c.end), 0) ?? 0;
+    return Math.max(5, roundMs(Math.max(sbDur, wfDur, maxScene, maxCap)));
+  });
+
+  selectedScene = $derived.by<SceneItem | null>(() => {
+    if (!this.storyboard || !this.selectedSceneId) return null;
+    return this.storyboard.scenes.find((s) => s.id === this.selectedSceneId) ?? null;
+  });
+
+  selectedCaption = $derived.by<CaptionBeat | null>(() => {
+    if (!this.storyboard || !this.selectedCaptionId) return null;
+    return this.storyboard.captions.find((c) => c.id === this.selectedCaptionId) ?? null;
+  });
+
+  activeSceneAtPlayhead = $derived.by<SceneItem | null>(() => {
+    if (!this.storyboard) return null;
+    const t = this.currentTime;
+    return (
+      this.storyboard.scenes.find((s) => t >= s.start && t < s.end) ??
+      this.storyboard.scenes[this.storyboard.scenes.length - 1] ??
+      null
+    );
+  });
+
+  activeCaptionAtPlayhead = $derived.by<CaptionBeat | null>(() => {
+    if (!this.storyboard) return null;
+    const t = this.currentTime;
+    return this.storyboard.captions.find((c) => t >= c.start && t < c.end) ?? null;
+  });
+
+  fileUrl(absPath: string | null | undefined): string {
+    if (!absPath || !this.workspace) return "";
+    return mediaUrl(this.workspace.serverPort, absPath);
+  }
+
+  resolveVisualPath(mediaFile: string | undefined): string | null {
+    if (!mediaFile || !this.episode) return null;
+    const direct = this.episode.visualFiles.find((f) => f.name === mediaFile);
+    if (direct) return direct.path;
+    return joinPath(this.episode.episodeDir, "03_ai-visuals", mediaFile);
+  }
+
+  resolveTexturePath(textureName: string | undefined): string | null {
+    if (!textureName || !this.workspace) return null;
+    const found = this.workspace.textures.find((t) => t.name === textureName);
+    return found?.path ?? null;
+  }
+
+  resolveBgmPath(bgmFile: string | undefined): string | null {
+    if (!bgmFile || !this.workspace) return null;
+    const found = this.workspace.music.find((m) => m.name === bgmFile);
+    return found?.path ?? null;
+  }
+
+  resolveSfxPath(sfxName: string | undefined): string | null {
+    if (!sfxName || sfxName === "none" || !this.workspace) return null;
+    if (sfxName === "auto") {
+      const defaults = this.activeProfile.audio?.defaultSfx;
+      const firstDefault = defaults?.[0];
+      if (firstDefault) {
+        const match = this.workspace.sfx.find((s) => s.name === firstDefault);
+        if (match) return match.path;
+      }
+      return this.workspace.sfx[0]?.path ?? null;
+    }
+    const found = this.workspace.sfx.find((s) => s.name === sfxName);
+    return found?.path ?? null;
+  }
+
+  private recentKey(episodeId: string): string {
+    return `${this.workspace?.workspacePath ?? ""}::${episodeId}`;
+  }
+
+  getLastOpenedMs(episodeId: string): number {
+    return this.recentOpened[this.recentKey(episodeId)] ?? 0;
+  }
+
+  private recordRecentOpen(episodeId: string) {
+    if (!this.workspace) return;
+    const key = this.recentKey(episodeId);
+    const next = { ...this.recentOpened, [key]: Date.now() };
+    this.recentOpened = next;
+    saveRecentOpened(next);
+  }
+
+  async checkSystemDependencies() {
+    try {
+      this.dependencies = await api.checkDependencies();
+    } catch {
+      // ignore in non-tauri preview
+    }
+  }
+
+  async checkForUpdates(silent = true) {
+    if (this.checkingUpdates) return;
+    this.checkingUpdates = true;
+    try {
+      const res = await api.checkForUpdates();
+      this.appVersion = res.currentVersion || this.appVersion;
+      this.updateInfo = res;
+      if (res.status === "available") {
+        if (!silent) {
+          this.updateBannerDismissed = false;
+          this.updateModalOpen = true;
+        }
+      } else if (!silent) {
+        if (res.status === "up-to-date") {
+          this.statusMessage = `Itar v${this.appVersion} is up to date`;
+        } else if (res.status === "unconfigured") {
+          this.statusMessage = `Itar v${this.appVersion} (dev build — publish via GitHub Releases to enable update checks)`;
+        } else if (res.error) {
+          this.statusMessage = `Update check failed: ${res.error}`;
+        }
+      }
+    } catch (e) {
+      if (!silent) {
+        this.statusMessage = `Update check failed: ${e}`;
+      }
+    } finally {
+      this.checkingUpdates = false;
+    }
+  }
+
+  skipCurrentUpdate() {
+    const ver = this.updateInfo?.latestVersion;
+    if (ver) {
+      this.skippedUpdateVersion = ver;
+      saveSkippedUpdate(ver);
+    }
+    this.updateBannerDismissed = true;
+    this.updateModalOpen = false;
+  }
+
+  async init(workspacePath?: string) {
+    this.loading = true;
+    this.isPlaying = false;
+    this.errorMessage = null;
+    try {
+      void this.checkSystemDependencies();
+      void api
+        .getAppVersion()
+        .then((v) => {
+          if (v) this.appVersion = v;
+        })
+        .catch(() => {});
+      if (!workspacePath) {
+        void this.checkForUpdates(true);
+      }
+      const targetPath = workspacePath ?? loadSavedWorkspace();
+      let ws: WorkspaceOverview;
+      try {
+        ws = await api.getWorkspaceOverview(targetPath);
+      } catch (firstErr) {
+        // If previously saved workspace no longer exists, gracefully fallback to default
+        if (!workspacePath && targetPath) {
+          ws = await api.getWorkspaceOverview();
+        } else {
+          throw firstErr;
+        }
+      }
+      setMediaServerToken(ws.serverToken);
+      saveWorkspacePath(ws.workspacePath);
+      this.workspace = ws;
+      await this.loadWorkspaceFonts(ws);
+
+      // Reset active episode when switching workspaces and land on Home screen
+      if (workspacePath) {
+        this.episode = null;
+        this.storyboard = null;
+        this.waveform = null;
+        this.selectedSceneId = null;
+        this.selectedCaptionId = null;
+        this.dirty = false;
+      }
+      this.activeView = "home";
+      this.statusMessage = `Loaded ${ws.workspacePath}`;
+    } catch (e) {
+      this.errorMessage = String(e);
+    } finally {
+      this.loading = false;
+    }
+  }
+
+  async refreshWorkspace() {
+    try {
+      const ws = await api.getWorkspaceOverview();
+      setMediaServerToken(ws.serverToken);
+      this.workspace = ws;
+    } catch (e) {
+      this.errorMessage = String(e);
+    }
+  }
+
+  async goHome() {
+    this.isPlaying = false;
+    if (this.dirty && this.episode && this.storyboard) {
+      await this.saveNow();
+    }
+    this.activeView = "home";
+    await this.refreshWorkspace();
+  }
+
+  async loadWorkspaceFonts(ws: WorkspaceOverview) {
+    const port = ws.serverPort;
+    const loadedPromises: Promise<void>[] = [];
+
+    // Register fonts declared in all profiles
+    for (const profile of ws.profiles) {
+      for (const f of profile.typography?.fonts ?? []) {
+        const asset = ws.fonts.find((af) => af.name === f.file);
+        if (!asset) continue;
+        const key = `${f.family}::${f.weight}::${f.file}`;
+        if (this.loadedFontKeys.has(key)) continue;
+        this.loadedFontKeys.add(key);
+
+        const url = mediaUrl(port, asset.path);
+        const face = new FontFace(f.family, `url("${url}")`, {
+          weight: String(f.weight || 400),
+          style: "normal"
+        });
+        loadedPromises.push(
+          face
+            .load()
+            .then((loaded) => {
+              document.fonts.add(loaded);
+            })
+            .catch(() => {})
+        );
+      }
+    }
+
+    // Also register any standalone fonts in _brand/fonts by stem name
+    for (const asset of ws.fonts) {
+      const family = asset.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ");
+      const key = `auto::${asset.name}`;
+      if (this.loadedFontKeys.has(key)) continue;
+      this.loadedFontKeys.add(key);
+      const url = mediaUrl(port, asset.path);
+      const face = new FontFace(family, `url("${url}")`);
+      loadedPromises.push(
+        face
+          .load()
+          .then((loaded) => {
+            document.fonts.add(loaded);
+          })
+          .catch(() => {})
+      );
+    }
+
+    await Promise.all(loadedPromises);
+    this.fontsLoadedVersion++;
+  }
+
+  async openEpisode(episodeId: string) {
+    this.loading = true;
+    this.isPlaying = false;
+    this.errorMessage = null;
+    try {
+      const ep = await api.loadEpisode(episodeId);
+      // Normalize storyboard fields defensively
+      const sb = ep.storyboard;
+      sb.format = sb.format === "16x9" ? "16x9" : "9x16";
+      sb.fps = sb.fps || 30;
+      sb.meta = sb.meta || {};
+      const rawSettings = (sb.settings || {}) as Partial<Storyboard["settings"]>;
+      sb.settings = {
+        showSafeZones: rawSettings.showSafeZones ?? false,
+        enableCaptions: rawSettings.enableCaptions ?? true,
+        enableBgm: rawSettings.enableBgm ?? true,
+        enableSfx: rawSettings.enableSfx ?? false,
+        bgmFile: rawSettings.bgmFile ?? "",
+        bgmVolume: rawSettings.bgmVolume ?? 0.2,
+        sfxVolume: rawSettings.sfxVolume ?? 0.35
+      };
+      sb.scenes = Array.isArray(sb.scenes) ? sb.scenes : [];
+      sb.captions = Array.isArray(sb.captions) ? sb.captions : [];
+
+      this.episode = ep;
+      this.storyboard = sb;
+      this.activeView = "editor";
+      this.recordRecentOpen(episodeId);
+      this.currentTime = 0;
+      this.selectedSceneId = sb.scenes[0]?.id ?? null;
+      this.selectedCaptionId = null;
+      this.undoStack = [];
+      this.redoStack = [];
+      this.dirty = false;
+      this.waveform = null;
+
+      // Extract waveform asynchronously if voiceover exists
+      if (ep.activeAudioPath) {
+        this.loadWaveform(ep.activeAudioPath);
+      }
+
+      // Probe video files asynchronously for trim UI + pre-decode active video scenes
+      this.probeEpisodeVisuals(ep.visualFiles);
+      this.prepareUsedVideoPreviews();
+      this.statusMessage = `Opened ${episodeId}`;
+    } catch (e) {
+      this.errorMessage = String(e);
+    } finally {
+      this.loading = false;
+    }
+  }
+
+  async loadWaveform(audioPath: string) {
+    try {
+      const wf = await api.extractWaveform(audioPath, 5000);
+      this.waveform = wf;
+      if (this.storyboard && wf.duration > this.storyboard.duration) {
+        this.storyboard.duration = roundMs(wf.duration);
+      }
+    } catch (e) {
+      console.warn("Waveform extraction warning:", e);
+    }
+  }
+
+  async probeEpisodeVisuals(files: AssetFile[]) {
+    for (const f of files) {
+      if (f.kind !== "video") continue;
+      if (this.mediaProbes[f.name]) continue;
+      try {
+        const probe = await api.probeMedia(f.path);
+        this.mediaProbes = { ...this.mediaProbes, [f.name]: probe };
+      } catch {
+        // ignore broken probes
+      }
+    }
+  }
+
+  async ensureVideoPreview(mediaFile: string | undefined) {
+    if (!mediaFile || !isVideoFilename(mediaFile)) return;
+    if (this.videoPreviews[mediaFile] || this.preparingVideos[mediaFile]) return;
+    const absPath = this.resolveVisualPath(mediaFile);
+    if (!absPath) return;
+
+    this.preparingVideos = { ...this.preparingVideos, [mediaFile]: true };
+    this.statusMessage = `Preparing preview frames for ${mediaFile}...`;
+    try {
+      const info = await api.prepareVideoPreview(absPath);
+      this.videoPreviews = { ...this.videoPreviews, [mediaFile]: info };
+      if (!this.mediaProbes[mediaFile]) {
+        this.mediaProbes = {
+          ...this.mediaProbes,
+          [mediaFile]: {
+            duration: info.duration,
+            width: 0,
+            height: 0,
+            fps: info.fps,
+            isVideo: true,
+            hasAudio: false
+          }
+        };
+      }
+      this.statusMessage = `Preview ready for ${mediaFile} (${info.frameCount} frames)`;
+    } catch (e) {
+      this.errorMessage = `Video preview failed for ${mediaFile}: ${e}`;
+    } finally {
+      const next = { ...this.preparingVideos };
+      delete next[mediaFile];
+      this.preparingVideos = next;
+    }
+  }
+
+  prepareUsedVideoPreviews() {
+    if (!this.storyboard) return;
+    const seen = new Set<string>();
+    for (const s of this.storyboard.scenes) {
+      if (s.mediaFile && isVideoFilename(s.mediaFile) && !seen.has(s.mediaFile)) {
+        seen.add(s.mediaFile);
+        void this.ensureVideoPreview(s.mediaFile);
+      }
+    }
+  }
+
+  async createNewEpisode(
+    slug: string,
+    format: "9x16" | "16x9",
+    profileId: string,
+    options?: { blank?: boolean; fps?: number }
+  ) {
+    this.loading = true;
+    this.errorMessage = null;
+    try {
+      const resolvedProfileId =
+        profileId || this.workspace?.profiles[0]?.id || DEFAULT_BRAND_PROFILE.id;
+      const newId = await api.createEpisode(
+        slug,
+        format,
+        resolvedProfileId,
+        options?.blank ?? true,
+        options?.fps ?? 30
+      );
+      const ws = await api.getWorkspaceOverview();
+      setMediaServerToken(ws.serverToken);
+      this.workspace = ws;
+      await this.openEpisode(newId);
+      this.statusMessage = `Created ${newId}`;
+    } catch (e) {
+      this.errorMessage = String(e);
+    } finally {
+      this.loading = false;
+    }
+  }
+
+  async duplicateEpisode(episodeId: string) {
+    this.loading = true;
+    this.errorMessage = null;
+    try {
+      const newId = await api.duplicateEpisode(episodeId);
+      const ws = await api.getWorkspaceOverview();
+      setMediaServerToken(ws.serverToken);
+      this.workspace = ws;
+      this.statusMessage = `Duplicated -> ${newId}`;
+    } catch (e) {
+      this.errorMessage = String(e);
+    } finally {
+      this.loading = false;
+    }
+  }
+
+  async deleteEpisode(episodeId: string) {
+    this.loading = true;
+    this.errorMessage = null;
+    try {
+      await api.deleteEpisode(episodeId);
+      if (this.episode?.episodeId === episodeId) {
+        this.isPlaying = false;
+        this.episode = null;
+        this.storyboard = null;
+        this.waveform = null;
+        this.selectedSceneId = null;
+        this.selectedCaptionId = null;
+        this.dirty = false;
+        this.activeView = "home";
+      }
+      const key = this.recentKey(episodeId);
+      if (key in this.recentOpened) {
+        const next = { ...this.recentOpened };
+        delete next[key];
+        this.recentOpened = next;
+        saveRecentOpened(next);
+      }
+      const ws = await api.getWorkspaceOverview();
+      setMediaServerToken(ws.serverToken);
+      this.workspace = ws;
+      this.statusMessage = `Deleted ${episodeId}`;
+    } catch (e) {
+      this.errorMessage = String(e);
+    } finally {
+      this.loading = false;
+    }
+  }
+
+  private pushHistory() {
+    if (!this.storyboard) return;
+    const snap = JSON.stringify(this.storyboard);
+    if (this.undoStack[this.undoStack.length - 1] === snap) return;
+    this.undoStack = [...this.undoStack.slice(-(MAX_HISTORY - 1)), snap];
+    this.redoStack = [];
+  }
+
+  undo() {
+    if (!this.storyboard || this.undoStack.length === 0) return;
+    const currentSnap = JSON.stringify(this.storyboard);
+    const prev = this.undoStack[this.undoStack.length - 1];
+    this.undoStack = this.undoStack.slice(0, -1);
+    this.redoStack = [...this.redoStack, currentSnap];
+    this.storyboard = JSON.parse(prev);
+    this.markDirty();
+    this.statusMessage = "Undid last change";
+  }
+
+  redo() {
+    if (!this.storyboard || this.redoStack.length === 0) return;
+    const currentSnap = JSON.stringify(this.storyboard);
+    const next = this.redoStack[this.redoStack.length - 1];
+    this.redoStack = this.redoStack.slice(0, -1);
+    this.undoStack = [...this.undoStack, currentSnap];
+    this.storyboard = JSON.parse(next);
+    this.markDirty();
+    this.statusMessage = "Redid change";
+  }
+
+  markDirty(autoSave = true) {
+    this.dirty = true;
+    if (!autoSave) return;
+    if (this.saveTimer) clearTimeout(this.saveTimer);
+    this.saveTimer = setTimeout(() => {
+      this.saveNow();
+    }, 900);
+  }
+
+  async saveNow() {
+    if (!this.episode || !this.storyboard) return;
+    if (this.saveTimer) {
+      clearTimeout(this.saveTimer);
+      this.saveTimer = null;
+    }
+    this.saving = true;
+    try {
+      // Keep duration synced with scenes/waveform
+      this.storyboard.duration = this.duration;
+      await api.saveStoryboard(this.episode.episodeId, $state.snapshot(this.storyboard));
+      this.dirty = false;
+      this.statusMessage = "Saved storyboard.json";
+    } catch (e) {
+      this.errorMessage = `Save failed: ${e}`;
+    } finally {
+      this.saving = false;
+    }
+  }
+
+  // --- Playback & Navigation (Millisecond Control) ---
+
+  seek(sec: number) {
+    this.currentTime = roundMs(Math.max(0, Math.min(this.duration, sec)));
+    this.seekVersion++;
+  }
+
+  stepMs(deltaMs: number) {
+    this.isPlaying = false;
+    this.seek(this.currentTime + deltaMs / 1000);
+  }
+
+  stepFrames(deltaFrames: number) {
+    this.isPlaying = false;
+    const frameDur = 1 / this.canvasSize.fps;
+    this.seek(this.currentTime + deltaFrames * frameDur);
+  }
+
+  jumpToScene(direction: -1 | 1) {
+    if (!this.storyboard || this.storyboard.scenes.length === 0) {
+      this.statusMessage = "No scenes on timeline";
+      return;
+    }
+    const sorted = [...this.storyboard.scenes].sort((a, b) => a.start - b.start);
+    const t = this.currentTime;
+
+    if (direction === 1) {
+      const next = sorted.find((s) => s.start > t + 0.02);
+      if (next) {
+        this.seek(next.start);
+        this.selectScene(next.id);
+        this.statusMessage = `Jumped to ${next.id} (${next.start.toFixed(3)}s)`;
+      } else {
+        const last = sorted[sorted.length - 1];
+        this.seek(last.end);
+        this.selectScene(last.id);
+        this.statusMessage = "At end of last scene";
+      }
+    } else {
+      // If playing, give a slightly larger back-threshold so clicking Previous steps cleanly to prior scene
+      const backThreshold = this.isPlaying ? 0.45 : 0.05;
+      const prevs = sorted.filter((s) => s.start < t - backThreshold);
+      const prev = prevs[prevs.length - 1];
+      if (prev) {
+        this.seek(prev.start);
+        this.selectScene(prev.id);
+        this.statusMessage = `Jumped to ${prev.id} (${prev.start.toFixed(3)}s)`;
+      } else {
+        const first = sorted[0];
+        this.seek(first.start);
+        this.selectScene(first.id);
+        this.statusMessage = "At start of first scene";
+      }
+    }
+  }
+
+  setZoom(nextPxPerSec: number) {
+    this.pxPerSec = Math.max(12, Math.min(1200, Math.round(nextPxPerSec)));
+  }
+
+  // --- Scene Editing ---
+
+  selectScene(id: string | null) {
+    this.selectedSceneId = id;
+    if (id) this.selectedCaptionId = null;
+  }
+
+  selectCaption(id: string | null) {
+    this.selectedCaptionId = id;
+    if (id) this.selectedSceneId = null;
+  }
+
+  updateScene(sceneId: string, patch: Partial<SceneItem>, recordHistory = true) {
+    if (!this.storyboard) return;
+    const idx = this.storyboard.scenes.findIndex((s) => s.id === sceneId);
+    if (idx === -1) return;
+    if (recordHistory) this.pushHistory();
+    const current = this.storyboard.scenes[idx];
+    const next: SceneItem = { ...current, ...patch };
+    if (next.start < 0) next.start = 0;
+    if (next.end <= next.start + 0.05) next.end = roundMs(next.start + 0.05);
+    next.start = roundMs(next.start);
+    next.end = roundMs(next.end);
+    this.storyboard.scenes[idx] = next;
+    this.storyboard.scenes.sort((a, b) => a.start - b.start);
+    if (patch.mediaFile && isVideoFilename(patch.mediaFile)) {
+      void this.ensureVideoPreview(patch.mediaFile);
+    }
+    this.markDirty();
+  }
+
+  updateSceneProps(sceneId: string, propsPatch: Partial<SceneProps>, recordHistory = true) {
+    if (!this.storyboard) return;
+    const idx = this.storyboard.scenes.findIndex((s) => s.id === sceneId);
+    if (idx === -1) return;
+    if (recordHistory) this.pushHistory();
+    const current = this.storyboard.scenes[idx];
+    this.storyboard.scenes[idx] = {
+      ...current,
+      props: { ...(current.props || {}), ...propsPatch }
+    };
+    this.markDirty();
+  }
+
+  beginContinuousEdit() {
+    this.pushHistory();
+  }
+
+  assignMediaToScene(sceneId: string, fileName: string) {
+    this.updateScene(sceneId, { mediaFile: fileName }, true);
+    if (isVideoFilename(fileName)) {
+      void this.ensureVideoPreview(fileName);
+    }
+    this.statusMessage = `Assigned ${fileName} to ${sceneId}`;
+  }
+
+  applyTransitionToAll(transition: TransitionType, transitionDuration = 0.35) {
+    if (!this.storyboard) return;
+    this.pushHistory();
+    const dur = roundMs(Math.max(0.05, Math.min(2.0, transitionDuration)));
+    this.storyboard.scenes = this.storyboard.scenes.map((s, idx) => ({
+      ...s,
+      transition: idx === 0 && transition !== "fade-black" && transition !== "crossfade" ? "none" : transition,
+      transitionDuration: dur
+    }));
+    this.markDirty();
+    this.statusMessage =
+      transition === "none"
+        ? "Cleared transitions on all scenes"
+        : `Applied ${transition} (${dur.toFixed(2)}s) to all scenes`;
+  }
+
+  splitSceneAt(timeSec: number) {
+    if (!this.storyboard) return;
+    const t = roundMs(timeSec);
+    const idx = this.storyboard.scenes.findIndex(
+      (s) => t > s.start + 0.06 && t < s.end - 0.06
+    );
+    if (idx === -1) {
+      this.statusMessage = "Move playhead inside a scene to split";
+      return;
+    }
+    this.pushHistory();
+    const orig = this.storyboard.scenes[idx];
+    const newId = `slot-${Date.now().toString(36).slice(-4)}`;
+    const left: SceneItem = { ...orig, end: t };
+    const right: SceneItem = {
+      ...orig,
+      id: newId,
+      start: t,
+      locked: false,
+      props: { ...(orig.props || {}) }
+    };
+    this.storyboard.scenes.splice(idx, 1, left, right);
+    this.selectedSceneId = newId;
+    this.markDirty();
+    this.statusMessage = `Split scene at ${t.toFixed(3)}s`;
+  }
+
+  mergeSceneWithNext(sceneId: string) {
+    if (!this.storyboard) return;
+    const sorted = [...this.storyboard.scenes].sort((a, b) => a.start - b.start);
+    const idx = sorted.findIndex((s) => s.id === sceneId);
+    if (idx === -1 || idx >= sorted.length - 1) {
+      this.statusMessage = "No next scene to merge with";
+      return;
+    }
+    this.pushHistory();
+    const curr = sorted[idx];
+    const next = sorted[idx + 1];
+    const merged: SceneItem = {
+      ...curr,
+      end: next.end,
+      cueText: [curr.cueText, next.cueText].filter(Boolean).join(" ")
+    };
+    sorted.splice(idx, 2, merged);
+    this.storyboard.scenes = sorted;
+    this.selectedSceneId = merged.id;
+    this.markDirty();
+    this.statusMessage = `Merged ${curr.id} + ${next.id}`;
+  }
+
+  addSceneAt(timeSec: number, type: SceneType = "media-slot") {
+    if (!this.storyboard) return;
+    this.pushHistory();
+    const start = roundMs(Math.max(0, timeSec));
+    const end = roundMs(start + 3.0);
+    const newId = `slot-${Date.now().toString(36).slice(-4)}`;
+    const item: SceneItem = {
+      id: newId,
+      type,
+      start,
+      end,
+      locked: false,
+      surface: "carbon",
+      label: type === "media-slot" ? "New Visual Slot" : type,
+      cueText: "",
+      motion: "zoom-in-slow",
+      mediaFile: "",
+      sfx: "auto",
+      props: {}
+    };
+    this.storyboard.scenes = [...this.storyboard.scenes, item].sort((a, b) => a.start - b.start);
+    this.selectedSceneId = newId;
+    this.markDirty();
+    this.statusMessage = `Added ${type}`;
+  }
+
+  deleteScene(sceneId: string) {
+    if (!this.storyboard) return;
+    this.pushHistory();
+    this.storyboard.scenes = this.storyboard.scenes.filter((s) => s.id !== sceneId);
+    if (this.selectedSceneId === sceneId) {
+      this.selectedSceneId = this.storyboard.scenes[0]?.id ?? null;
+    }
+    this.markDirty();
+    this.statusMessage = `Deleted ${sceneId}`;
+  }
+
+  duplicateScene(sceneId: string) {
+    if (!this.storyboard) return;
+    const orig = this.storyboard.scenes.find((s) => s.id === sceneId);
+    if (!orig) return;
+    this.pushHistory();
+    const dur = orig.end - orig.start;
+    const start = orig.end;
+    const end = roundMs(start + dur);
+    const newId = `slot-${Date.now().toString(36).slice(-4)}`;
+    const copy: SceneItem = {
+      ...orig,
+      id: newId,
+      start,
+      end,
+      locked: false,
+      props: { ...(orig.props || {}) }
+    };
+    this.storyboard.scenes = [...this.storyboard.scenes, copy].sort((a, b) => a.start - b.start);
+    this.selectedSceneId = newId;
+    this.markDirty();
+  }
+
+  // --- Captions Editing ---
+
+  updateCaption(capId: string, patch: Partial<CaptionBeat>, recordHistory = true) {
+    if (!this.storyboard) return;
+    const idx = this.storyboard.captions.findIndex((c) => c.id === capId);
+    if (idx === -1) return;
+    if (recordHistory) this.pushHistory();
+    const curr = this.storyboard.captions[idx];
+    const next: CaptionBeat = { ...curr, ...patch };
+    next.start = roundMs(Math.max(0, next.start));
+    next.end = roundMs(Math.max(next.start + 0.05, next.end));
+    if (patch.text !== undefined || patch.start !== undefined || patch.end !== undefined) {
+      if (patch.words === undefined) {
+        next.words = buildTimedWords(next.text, next.start, next.end);
+      }
+    }
+    this.storyboard.captions[idx] = next;
+    this.storyboard.captions.sort((a, b) => a.start - b.start);
+    this.markDirty();
+  }
+
+  addCaptionAt(timeSec: number) {
+    if (!this.storyboard) return;
+    this.pushHistory();
+    const start = roundMs(Math.max(0, timeSec));
+    const end = roundMs(start + 2.0);
+    const id = `cap-${Date.now().toString(36).slice(-4)}`;
+    const text = "نص الترجمة هنا";
+    const beat: CaptionBeat = {
+      id,
+      start,
+      end,
+      text,
+      words: buildTimedWords(text, start, end)
+    };
+    this.storyboard.captions = [...this.storyboard.captions, beat].sort((a, b) => a.start - b.start);
+    this.selectedCaptionId = id;
+    this.markDirty();
+  }
+
+  deleteCaption(capId: string) {
+    if (!this.storyboard) return;
+    this.pushHistory();
+    this.storyboard.captions = this.storyboard.captions.filter((c) => c.id !== capId);
+    if (this.selectedCaptionId === capId) this.selectedCaptionId = null;
+    this.markDirty();
+  }
+
+  splitCaptionAt(capId: string, timeSec: number) {
+    if (!this.storyboard) return;
+    const idx = this.storyboard.captions.findIndex((c) => c.id === capId);
+    if (idx === -1) return;
+    const orig = this.storyboard.captions[idx];
+    let t = roundMs(timeSec);
+    if (t <= orig.start + 0.05 || t >= orig.end - 0.05) {
+      // Fallback to midpoint if playhead is outside this caption
+      t = roundMs((orig.start + orig.end) / 2);
+      if (t <= orig.start + 0.03 || t >= orig.end - 0.03) {
+        this.statusMessage = "Caption is too short to split";
+        return;
+      }
+    }
+    this.pushHistory();
+    const words = orig.text.trim().split(/\s+/).filter(Boolean);
+    const splitIdx = Math.max(1, Math.round(((t - orig.start) / (orig.end - orig.start)) * words.length));
+    const leftText = words.slice(0, splitIdx).join(" ") || orig.text;
+    const rightText = words.slice(splitIdx).join(" ") || orig.text;
+    const newId = `cap-${Date.now().toString(36).slice(-4)}`;
+    const left: CaptionBeat = {
+      ...orig,
+      end: t,
+      text: leftText,
+      words: buildTimedWords(leftText, orig.start, t)
+    };
+    const right: CaptionBeat = {
+      id: newId,
+      start: t,
+      end: orig.end,
+      text: rightText,
+      words: buildTimedWords(rightText, t, orig.end)
+    };
+    this.storyboard.captions.splice(idx, 1, left, right);
+    this.selectedCaptionId = newId;
+    this.markDirty();
+  }
+
+  rebootstrapFromSrt(srtText: string, srtName?: string, rebuildScenes = true) {
+    if (!this.storyboard) return;
+    this.pushHistory();
+    const raw = parseSrt(srtText);
+    const maxWords = this.activeProfile.captions?.maxWordsPerBeat ?? 5;
+    const captions = srtToCaptions(raw, maxWords);
+    this.storyboard.captions = captions;
+    if (srtName) this.storyboard.sourceSrt = srtName;
+
+    if (rebuildScenes) {
+      const { scenes, duration } = bootstrapScenesFromCaptions(
+        captions,
+        this.storyboard.scenes,
+        this.activeProfile,
+        this.waveform?.duration
+      );
+      this.storyboard.scenes = scenes;
+      this.storyboard.duration = duration;
+      this.selectedSceneId = scenes[0]?.id ?? null;
+    }
+    this.markDirty();
+    this.statusMessage = `Bootstrapped ${captions.length} captions${rebuildScenes ? " + scenes" : ""}`;
+  }
+
+  // --- Settings & Brand Editing ---
+
+  updateStoryboardMeta(patch: Partial<Storyboard["meta"]>) {
+    if (!this.storyboard) return;
+    this.pushHistory();
+    this.storyboard.meta = { ...this.storyboard.meta, ...patch };
+    this.markDirty();
+  }
+
+  updateSettings(patch: Partial<Storyboard["settings"]>) {
+    if (!this.storyboard) return;
+    this.pushHistory();
+    this.storyboard.settings = { ...this.storyboard.settings, ...patch };
+    this.markDirty();
+  }
+
+  setFormat(fmt: "9x16" | "16x9") {
+    if (!this.storyboard) return;
+    this.pushHistory();
+    this.storyboard.format = fmt;
+    this.markDirty();
+  }
+
+  setProfile(profileId: string) {
+    if (!this.storyboard) return;
+    this.pushHistory();
+    this.storyboard.profileId = profileId;
+    this.markDirty();
+  }
+
+  mutateActiveProfile(mutator: (p: BrandProfile) => void) {
+    if (!this.workspace) return;
+    const idx = this.workspace.profiles.findIndex((p) => p.id === this.activeProfile.id);
+    if (idx === -1) {
+      const clone: BrandProfile = JSON.parse(JSON.stringify(this.activeProfile));
+      mutator(clone);
+      this.workspace.profiles = [...this.workspace.profiles, clone];
+      this.brandDirty = true;
+      return;
+    }
+    const clone: BrandProfile = JSON.parse(JSON.stringify(this.workspace.profiles[idx]));
+    mutator(clone);
+    this.workspace.profiles[idx] = clone;
+    this.brandDirty = true;
+  }
+
+  async saveActiveProfile() {
+    if (!this.workspace) return;
+    try {
+      await api.saveBrandProfile($state.snapshot(this.activeProfile));
+      this.brandDirty = false;
+      this.statusMessage = `Saved brand profile "${this.activeProfile.name}"`;
+    } catch (e) {
+      this.errorMessage = `Failed saving brand profile: ${e}`;
+    }
+  }
+
+  // --- Imports & Audio Mastering ---
+
+  async importVisualFiles(paths: string[], assignToSceneId?: string) {
+    if (!this.episode) return;
+    let lastAsset: AssetFile | null = null;
+    for (const p of paths) {
+      const asset = await api.importMediaFile(this.episode.episodeId, p, "03_ai-visuals");
+      lastAsset = asset;
+    }
+    const refreshed = await api.loadEpisode(this.episode.episodeId);
+    this.episode.visualFiles = refreshed.visualFiles;
+    await this.probeEpisodeVisuals(refreshed.visualFiles);
+    if (lastAsset && assignToSceneId) {
+      this.assignMediaToScene(assignToSceneId, lastAsset.name);
+    }
+    this.statusMessage = `Imported ${paths.length} visual file(s)`;
+  }
+
+  async importAudioFile(sourcePath: string) {
+    if (!this.episode) return;
+    const asset = await api.importMediaFile(this.episode.episodeId, sourcePath, "02_audio");
+    const refreshed = await api.loadEpisode(this.episode.episodeId);
+    this.episode.audioFiles = refreshed.audioFiles;
+    this.episode.activeAudioPath = asset.path;
+    await this.loadWaveform(asset.path);
+    this.statusMessage = `Imported voiceover ${asset.name}`;
+  }
+
+  async masterCurrentAudio() {
+    if (!this.episode?.activeAudioPath) return;
+    this.statusMessage = "Mastering voiceover to -15 LUFS / -1.5 dBTP...";
+    try {
+      const mastered = await api.masterAudio(this.episode.episodeId, this.episode.activeAudioPath);
+      const refreshed = await api.loadEpisode(this.episode.episodeId);
+      this.episode.audioFiles = refreshed.audioFiles;
+      this.episode.activeAudioPath = mastered.path;
+      await this.loadWaveform(mastered.path);
+      this.statusMessage = `Mastered audio -> ${mastered.name}`;
+    } catch (e) {
+      this.errorMessage = String(e);
+    }
+  }
+
+  async importSrtFile(sourcePath: string, rebuildScenes = true) {
+    if (!this.episode) return;
+    const asset = await api.importMediaFile(this.episode.episodeId, sourcePath, "01_script-srt");
+    const text = await api.readTextFile(asset.path);
+    this.episode.activeSrtName = asset.name;
+    this.episode.activeSrtText = text;
+    this.rebootstrapFromSrt(text, asset.name, rebuildScenes);
+  }
+
+  async saveDroppedVisual(file: File, assignToSceneId?: string) {
+    if (!this.episode) return;
+    const buf = await file.arrayBuffer();
+    const bytes = Array.from(new Uint8Array(buf));
+    const lower = file.name.toLowerCase();
+    if (lower.endsWith(".srt")) {
+      const asset = await api.saveDroppedFile(this.episode.episodeId, "01_script-srt", file.name, bytes);
+      const text = await file.text();
+      this.episode.activeSrtName = asset.name;
+      this.episode.activeSrtText = text;
+      this.rebootstrapFromSrt(text, asset.name, true);
+      return;
+    }
+    if (/\.(mp3|m4a|wav|aac|ogg|flac)$/.test(lower)) {
+      const asset = await api.saveDroppedFile(this.episode.episodeId, "02_audio", file.name, bytes);
+      const refreshed = await api.loadEpisode(this.episode.episodeId);
+      this.episode.audioFiles = refreshed.audioFiles;
+      this.episode.activeAudioPath = asset.path;
+      await this.loadWaveform(asset.path);
+      this.statusMessage = `Loaded audio ${asset.name}`;
+      return;
+    }
+    const asset = await api.saveDroppedFile(this.episode.episodeId, "03_ai-visuals", file.name, bytes);
+    const refreshed = await api.loadEpisode(this.episode.episodeId);
+    this.episode.visualFiles = refreshed.visualFiles;
+    await this.probeEpisodeVisuals(refreshed.visualFiles);
+    if (assignToSceneId) {
+      this.assignMediaToScene(assignToSceneId, asset.name);
+    }
+    this.statusMessage = `Added ${asset.name}`;
+  }
+}
+
+export const editor = new EditorStore();
