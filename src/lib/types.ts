@@ -231,11 +231,52 @@ export interface CaptionBeat {
   fontSizeOverride?: number;
 }
 
+export type ThumbnailBgMode = "frame0" | "media" | "solid";
+export type ThumbnailScrimStyle = "uniform" | "bottom-fade" | "center-radial" | "top-bottom";
+export type ThumbnailLayout = "cinematic" | "editorial-box" | "magazine-bottom" | "evidence-dossier";
+export type ThumbnailPositionY = "top" | "center" | "bottom";
+export type ThumbnailAlign = "center" | "right" | "left";
+
+export interface ThumbnailConfig {
+  enabled?: boolean;
+  layout?: ThumbnailLayout;
+  title?: string;
+  highlightText?: string;
+  subtitle?: string;
+  badgeText?: string;
+  bgMode?: ThumbnailBgMode;
+  bgMediaFile?: string;
+  bgVideoTimeSec?: number;
+  bgColor?: string;
+  bgScale?: number;
+  bgCropX?: number;
+  bgCropY?: number;
+  scrimStyle?: ThumbnailScrimStyle;
+  dimOpacity?: number;
+  blurPx?: number;
+  positionY?: ThumbnailPositionY;
+  offsetY?: number;
+  align?: ThumbnailAlign;
+  fontFamily?: string;
+  titleSize?: number;
+  subtitleSize?: number;
+  lineHeight?: number;
+  textColor?: string;
+  accentColor?: string;
+  strokeColor?: string;
+  strokeWidth?: number;
+  shadowStrength?: number;
+  showLogo?: boolean;
+  showFrameBorder?: boolean;
+  exportedFile?: string;
+}
+
 export interface EpisodeMeta {
   seriesTitle?: string;
   partBadge?: string;
   brandTitle?: string;
   brandSubtitle?: string;
+  thumbnail?: ThumbnailConfig;
 }
 
 export interface EpisodeSettings {
@@ -288,6 +329,7 @@ export interface AssetFile {
   path: string;
   kind: "image" | "video" | "audio" | "font" | "srt";
   sizeBytes: number;
+  modifiedMs?: number;
 }
 
 export interface DependencyStatus {

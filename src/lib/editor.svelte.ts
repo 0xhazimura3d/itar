@@ -1,6 +1,6 @@
 import { relaunch } from "@tauri-apps/plugin-process";
 import { check as checkNativeUpdater, type Update } from "@tauri-apps/plugin-updater";
-import { api, joinPath, mediaUrl, setMediaServerToken } from "./api";
+import { api, joinPath, mediaUrl, pathBasename, setMediaServerToken } from "./api";
 import {
   bootstrapScenesFromCaptions,
   buildTimedWords,
@@ -20,6 +20,7 @@ import type {
   SceneProps,
   SceneType,
   Storyboard,
+  ThumbnailConfig,
   TransitionType,
   UpdateCheckResult,
   VideoPreviewInfo,
@@ -32,6 +33,41 @@ const MAX_HISTORY = 80;
 const RECENT_STORAGE_KEY = "itar:recent-opened-v1";
 const WORKSPACE_STORAGE_KEY = "itar:last-workspace-v1";
 const SKIPPED_UPDATE_KEY = "itar:skipped-update-v1";
+const LAST_SCENE_TYPE_KEY = "itar:last-scene-type-v1";
+
+const VALID_SCENE_TYPES = new Set<SceneType>([
+  "media-slot",
+  "hook-title",
+  "quote-card",
+  "stat-callout",
+  "comparison-split",
+  "outro-cta",
+  "board-intro",
+  "pinned-photo",
+  "dossier-card",
+  "document-highlight",
+  "brand-outro"
+]);
+
+function loadLastSceneType(): SceneType {
+  if (typeof window === "undefined") return "media-slot";
+  try {
+    const raw = window.localStorage.getItem(LAST_SCENE_TYPE_KEY) as SceneType | null;
+    if (raw && VALID_SCENE_TYPES.has(raw)) return raw;
+  } catch {
+    // ignore
+  }
+  return "media-slot";
+}
+
+function saveLastSceneType(type: SceneType) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(LAST_SCENE_TYPE_KEY, type);
+  } catch {
+    // ignore
+  }
+}
 
 function loadSkippedUpdate(): string {
   if (typeof window === "undefined") return "";
@@ -204,11 +240,14 @@ class EditorStore {
   snapEnabled = $state(true);
   previewScaleMode = $state<"fit" | "50" | "100">("fit");
   showCoverFrame0 = $state(false);
+  previewingThumbnail = $state(false);
+  exportThumbnailVersion = $state(0);
 
   // Selection & UI state
   selectedSceneId = $state<string | null>(null);
   selectedCaptionId = $state<string | null>(null);
-  activeLeftTab = $state<"media" | "captions" | "brand">("media");
+  lastAddedSceneType = $state<SceneType>(loadLastSceneType());
+  activeLeftTab = $state<"media" | "captions" | "thumbnail" | "brand">("media");
   loading = $state(false);
   saving = $state(false);
   dirty = $state(false);
@@ -261,6 +300,12 @@ class EditorStore {
     return Math.max(5, roundMs(Math.max(sbDur, wfDur, maxScene, maxCap)));
   });
 
+  nextSceneStart = $derived.by(() => {
+    const scenes = this.storyboard?.scenes ?? [];
+    if (scenes.length === 0) return 0;
+    return roundMs(scenes.reduce((m, s) => Math.max(m, s.end), 0));
+  });
+
   selectedScene = $derived.by<SceneItem | null>(() => {
     if (!this.storyboard || !this.selectedSceneId) return null;
     return this.storyboard.scenes.find((s) => s.id === this.selectedSceneId) ?? null;
@@ -307,7 +352,8 @@ class EditorStore {
 
   resolveBgmPath(bgmFile: string | undefined): string | null {
     if (!bgmFile || !this.workspace) return null;
-    const found = this.workspace.music.find((m) => m.name === bgmFile);
+    const base = pathBasename(bgmFile);
+    const found = this.workspace.music.find((m) => m.name === bgmFile || m.name === base);
     return found?.path ?? null;
   }
 
@@ -317,13 +363,30 @@ class EditorStore {
       const defaults = this.activeProfile.audio?.defaultSfx;
       const firstDefault = defaults?.[0];
       if (firstDefault) {
-        const match = this.workspace.sfx.find((s) => s.name === firstDefault);
+        const baseDefault = pathBasename(firstDefault);
+        const match = this.workspace.sfx.find(
+          (s) => s.name === firstDefault || s.name === baseDefault
+        );
         if (match) return match.path;
       }
       return this.workspace.sfx[0]?.path ?? null;
     }
-    const found = this.workspace.sfx.find((s) => s.name === sfxName);
+    const base = pathBasename(sfxName);
+    const found = this.workspace.sfx.find((s) => s.name === sfxName || s.name === base);
     return found?.path ?? null;
+  }
+
+  previewSfx(sfxName: string | undefined) {
+    const path = this.resolveSfxPath(sfxName || "auto");
+    if (!path) return;
+    const url = this.fileUrl(path);
+    if (!url) return;
+    const el = new Audio(url);
+    const masterVol = this.muted ? 0 : this.volume;
+    const sfxVol =
+      this.storyboard?.settings.sfxVolume ?? this.activeProfile.audio?.sfxVolume ?? 0.35;
+    el.volume = Math.max(0, Math.min(1, sfxVol * masterVol));
+    el.play().catch(() => {});
   }
 
   private recentKey(episodeId: string): string {
@@ -502,6 +565,7 @@ class EditorStore {
       const ws = await api.getWorkspaceOverview();
       setMediaServerToken(ws.serverToken);
       this.workspace = ws;
+      await this.loadWorkspaceFonts(ws);
     } catch (e) {
       this.errorMessage = String(e);
     }
@@ -593,6 +657,8 @@ class EditorStore {
 
       this.episode = ep;
       this.storyboard = sb;
+      this.showCoverFrame0 = Boolean(sb.meta?.thumbnail?.enabled);
+      this.previewingThumbnail = false;
       this.activeView = "editor";
       this.recordRecentOpen(episodeId);
       this.currentTime = 0;
@@ -959,6 +1025,17 @@ class EditorStore {
         : `Applied ${transition} (${dur.toFixed(2)}s) to all scenes`;
   }
 
+  private generateSceneId(): string {
+    const existing = new Set((this.storyboard?.scenes ?? []).map((s) => s.id));
+    const base = Date.now().toString(36).slice(-4);
+    let candidate = `slot-${base}`;
+    let suffix = 1;
+    while (existing.has(candidate)) {
+      candidate = `slot-${base}-${suffix++}`;
+    }
+    return candidate;
+  }
+
   splitSceneAt(timeSec: number) {
     if (!this.storyboard) return;
     const t = roundMs(timeSec);
@@ -971,7 +1048,7 @@ class EditorStore {
     }
     this.pushHistory();
     const orig = this.storyboard.scenes[idx];
-    const newId = `slot-${Date.now().toString(36).slice(-4)}`;
+    const newId = this.generateSceneId();
     const left: SceneItem = { ...orig, end: t };
     const right: SceneItem = {
       ...orig,
@@ -1009,12 +1086,20 @@ class EditorStore {
     this.statusMessage = `Merged ${curr.id} + ${next.id}`;
   }
 
+  addSceneNext(type?: SceneType) {
+    if (!this.storyboard) return;
+    const resolvedType = type ?? this.lastAddedSceneType;
+    this.addSceneAt(this.nextSceneStart, resolvedType);
+  }
+
   addSceneAt(timeSec: number, type: SceneType = "media-slot") {
     if (!this.storyboard) return;
     this.pushHistory();
+    this.lastAddedSceneType = type;
+    saveLastSceneType(type);
     const start = roundMs(Math.max(0, timeSec));
     const end = roundMs(start + 3.0);
-    const newId = `slot-${Date.now().toString(36).slice(-4)}`;
+    const newId = this.generateSceneId();
     const item: SceneItem = {
       id: newId,
       type,
@@ -1031,8 +1116,10 @@ class EditorStore {
     };
     this.storyboard.scenes = [...this.storyboard.scenes, item].sort((a, b) => a.start - b.start);
     this.selectedSceneId = newId;
+    this.selectedCaptionId = null;
+    this.seek(start);
     this.markDirty();
-    this.statusMessage = `Added ${type}`;
+    this.statusMessage = `Added ${type} (${start.toFixed(2)}s → ${end.toFixed(2)}s)`;
   }
 
   deleteScene(sceneId: string) {
@@ -1054,7 +1141,7 @@ class EditorStore {
     const dur = orig.end - orig.start;
     const start = orig.end;
     const end = roundMs(start + dur);
-    const newId = `slot-${Date.now().toString(36).slice(-4)}`;
+    const newId = this.generateSceneId();
     const copy: SceneItem = {
       ...orig,
       id: newId,
@@ -1187,6 +1274,60 @@ class EditorStore {
     this.markDirty();
   }
 
+  updateThumbnail(patch: Partial<ThumbnailConfig>, recordHistory = true) {
+    if (!this.storyboard) return;
+    if (recordHistory) this.pushHistory();
+    const prev = this.storyboard.meta?.thumbnail ?? {};
+    const next: ThumbnailConfig = { ...prev, ...patch };
+    const nextMeta: Storyboard["meta"] = {
+      ...(this.storyboard.meta || {}),
+      thumbnail: next
+    };
+    if (patch.title !== undefined) {
+      nextMeta.seriesTitle = patch.title;
+    }
+    if (patch.badgeText !== undefined) {
+      nextMeta.partBadge = patch.badgeText;
+    }
+    if (patch.enabled !== undefined) {
+      this.showCoverFrame0 = Boolean(patch.enabled);
+    }
+    this.storyboard.meta = nextMeta;
+    if (patch.bgMediaFile && isVideoFilename(patch.bgMediaFile)) {
+      void this.ensureVideoPreview(patch.bgMediaFile);
+    }
+    this.markDirty();
+  }
+
+  setCoverFrame0(enabled: boolean) {
+    this.showCoverFrame0 = enabled;
+    if (this.storyboard) {
+      this.updateThumbnail({ enabled }, true);
+    }
+  }
+
+  resetThumbnail() {
+    if (!this.storyboard) return;
+    this.pushHistory();
+    const keepTitle = this.storyboard.meta?.thumbnail?.title ?? this.storyboard.meta?.seriesTitle ?? "";
+    const keepBadge = this.storyboard.meta?.thumbnail?.badgeText ?? this.storyboard.meta?.partBadge ?? "";
+    const keepEnabled = Boolean(this.storyboard.meta?.thumbnail?.enabled ?? this.showCoverFrame0);
+    this.storyboard.meta = {
+      ...(this.storyboard.meta || {}),
+      thumbnail: {
+        enabled: keepEnabled,
+        title: keepTitle,
+        badgeText: keepBadge
+      }
+    };
+    this.markDirty();
+    this.statusMessage = "Reset thumbnail styling to defaults";
+  }
+
+  requestThumbnailExport() {
+    this.exportThumbnailVersion++;
+  }
+
   updateSettings(patch: Partial<Storyboard["settings"]>) {
     if (!this.storyboard) return;
     this.pushHistory();
@@ -1236,6 +1377,41 @@ class EditorStore {
   }
 
   // --- Imports & Audio Mastering ---
+
+  async importWorkspaceAssets(
+    category: "music" | "sfx" | "textures" | "fonts",
+    paths: string[]
+  ): Promise<AssetFile[]> {
+    if (!this.workspace || paths.length === 0) return [];
+    const imported: AssetFile[] = [];
+    for (const p of paths) {
+      const asset = await api.importWorkspaceAsset(category, p);
+      imported.push(asset);
+    }
+    const ws = await api.getWorkspaceOverview();
+    setMediaServerToken(ws.serverToken);
+    this.workspace = ws;
+    if (category === "fonts") {
+      await this.loadWorkspaceFonts(ws);
+    }
+    const labelMap = {
+      music: "BGM track",
+      sfx: "SFX file",
+      textures: "texture",
+      fonts: "font"
+    } as const;
+    this.statusMessage = `Imported ${imported.length} ${labelMap[category]}${imported.length === 1 ? "" : "s"}`;
+    return imported;
+  }
+
+  async openWorkspaceSubfolder(relPath: string) {
+    if (!this.workspace) return;
+    try {
+      await api.openFolder(joinPath(this.workspace.workspacePath, relPath));
+    } catch (e) {
+      this.errorMessage = `Failed opening folder: ${e}`;
+    }
+  }
 
   async importVisualFiles(paths: string[], assignToSceneId?: string) {
     if (!this.episode) return;

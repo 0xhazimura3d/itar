@@ -1,8 +1,10 @@
 <script lang="ts">
+  import { open } from "@tauri-apps/plugin-dialog";
   import {
     Film,
     Lock,
     Play,
+    Plus,
     RotateCcw,
     Scissors,
     Sparkles,
@@ -65,6 +67,30 @@
     { value: "pan-right", label: "Pan Right" },
     { value: "static", label: "Static" }
   ];
+
+  async function pickAndAssignSfx(sceneId: string) {
+    try {
+      const res = await open({
+        multiple: true,
+        title: "Import Transition Sound Effects (SFX)",
+        filters: [{ name: "Audio", extensions: ["mp3", "m4a", "wav", "aac", "ogg", "flac"] }]
+      });
+      if (!res) return;
+      const paths = Array.isArray(res) ? res : [res];
+      if (!paths.length) return;
+      const imported = await editor.importWorkspaceAssets("sfx", paths);
+      const last = imported[imported.length - 1];
+      if (last) {
+        editor.updateScene(sceneId, { sfx: last.name });
+        if (editor.storyboard && !editor.storyboard.settings.enableSfx) {
+          editor.updateSettings({ enableSfx: true });
+        }
+        editor.previewSfx(last.name);
+      }
+    } catch (e) {
+      editor.errorMessage = `SFX import failed: ${e}`;
+    }
+  }
 
   async function bakeVideoSlice() {
     const scene = editor.selectedScene;
@@ -665,14 +691,49 @@
           </div>
         {/if}
 
-        <div class="space-y-1 block">
+        <div class="space-y-1.5 block">
           <span class="text-[11px] text-zinc-400 block">Transition SFX</span>
-          <Select
-            size="xs"
-            value={scene.sfx || "auto"}
-            options={sfxOptions}
-            onchange={(v) => editor.updateScene(scene.id, { sfx: v })}
-          />
+          <div class="flex items-center gap-1.5">
+            <Select
+              size="xs"
+              value={scene.sfx || "auto"}
+              options={sfxOptions}
+              class="flex-1 min-w-0"
+              onchange={(v) => {
+                editor.updateScene(scene.id, { sfx: v });
+                if (v && v !== "none") editor.previewSfx(v);
+              }}
+            />
+            <button
+              type="button"
+              class="p-1.5 rounded bg-white/6 hover:bg-amber-400/20 text-zinc-300 hover:text-amber-300 border border-white/10 transition cursor-pointer disabled:opacity-35 shrink-0"
+              disabled={!editor.resolveSfxPath(scene.sfx || "auto")}
+              onclick={() => editor.previewSfx(scene.sfx || "auto")}
+              title="Preview transition SFX"
+            >
+              <Play class="w-3 h-3 fill-current" />
+            </button>
+            <button
+              type="button"
+              class="p-1.5 rounded bg-white/6 hover:bg-amber-400/20 text-zinc-300 hover:text-amber-300 border border-white/10 transition cursor-pointer shrink-0"
+              onclick={() => pickAndAssignSfx(scene.id)}
+              title="Import new SFX file into _assets/sfx/"
+            >
+              <Plus class="w-3 h-3" />
+            </button>
+          </div>
+          {#if editor.storyboard && !editor.storyboard.settings.enableSfx}
+            <div class="flex items-center justify-between gap-2 text-[10px] text-amber-300/85 bg-amber-500/10 border border-amber-500/25 rounded px-2 py-1">
+              <span>Transition SFX is currently muted</span>
+              <button
+                type="button"
+                class="px-1.5 py-0.5 rounded bg-amber-400/20 hover:bg-amber-400/35 text-amber-200 font-medium cursor-pointer shrink-0"
+                onclick={() => editor.updateSettings({ enableSfx: true })}
+              >
+                Enable
+              </button>
+            </div>
+          {/if}
         </div>
       </section>
 

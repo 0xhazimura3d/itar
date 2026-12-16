@@ -32,6 +32,7 @@ pub struct AssetFile {
     pub path: String,
     pub kind: String, // "image" | "video" | "audio" | "font" | "srt"
     pub size_bytes: u64,
+    pub modified_ms: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -64,15 +65,44 @@ pub struct LoadedEpisode {
 }
 
 pub fn default_workspace_path() -> PathBuf {
+    let app_data_candidate = dirs::data_local_dir().map(|d| d.join("Itar"));
+
+    // 1. If the app-data workspace already exists, prefer it
+    if let Some(ref p) = app_data_candidate {
+        if p.exists() {
+            return p.clone();
+        }
+    }
+
+    // 2. Preserve backward compatibility for existing installs in localized Videos or ~/Videos
+    let mut video_roots: Vec<PathBuf> = Vec::new();
+    if let Some(v) = dirs::video_dir() {
+        video_roots.push(v);
+    }
     if let Some(home) = dirs::home_dir() {
-        let videos = home.join("Videos");
+        let fallback_videos = home.join("Videos");
+        if !video_roots.contains(&fallback_videos) {
+            video_roots.push(fallback_videos);
+        }
+    }
+    for vroot in &video_roots {
         for existing in ["Itar", "vidstudio", "ai-videos"] {
-            let candidate = videos.join(existing);
+            let candidate = vroot.join(existing);
             if candidate.exists() {
                 return candidate;
             }
         }
-        return videos.join("Itar");
+    }
+
+    // 3. Fresh installs: store in OS local app-data so deleting/cleaning Videos never wipes projects
+    if let Some(p) = app_data_candidate {
+        return p;
+    }
+    if let Some(v) = video_roots.into_iter().next() {
+        return v.join("Itar");
+    }
+    if let Some(home) = dirs::home_dir() {
+        return home.join(".itar");
     }
     PathBuf::from(".")
 }
@@ -338,12 +368,19 @@ fn list_dir_assets(dir: &Path, filter_kinds: &[&str]) -> Vec<AssetFile> {
         }
         if let Some(kind) = classify_file(&path) {
             if filter_kinds.is_empty() || filter_kinds.contains(&kind) {
-                let size_bytes = entry.metadata().map(|m| m.len()).unwrap_or(0);
+                let meta = entry.metadata().ok();
+                let size_bytes = meta.as_ref().map(|m| m.len()).unwrap_or(0);
+                let modified_ms = meta
+                    .and_then(|m| m.modified().ok())
+                    .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                    .map(|d| d.as_millis() as u64)
+                    .unwrap_or(0);
                 items.push(AssetFile {
                     name: name.to_string(),
                     path: path.to_string_lossy().into_owned(),
                     kind: kind.to_string(),
                     size_bytes,
+                    modified_ms,
                 });
             }
         }
@@ -367,6 +404,36 @@ fn pick_episode_thumbnail(
     visual_files: &[AssetFile],
     export_files: &[AssetFile],
 ) -> (Option<String>, bool) {
+    // 0. Prefer an exported custom thumbnail PNG (or custom thumbnail background media) if configured
+    if let Some(s) = sb {
+        if let Some(thumb) = s["meta"]["thumbnail"].as_object() {
+            if let Some(exported) = thumb.get("exportedFile").and_then(|v| v.as_str()) {
+                let name = exported.trim();
+                if !name.is_empty() {
+                    let candidate = ep_dir.join("07_exports").join(name);
+                    if candidate.is_file() {
+                        return (Some(candidate.to_string_lossy().into_owned()), false);
+                    }
+                }
+            }
+            if thumb.get("bgMode").and_then(|v| v.as_str()) == Some("media") {
+                if let Some(mf) = thumb.get("bgMediaFile").and_then(|v| v.as_str()) {
+                    let name = mf.trim();
+                    if !name.is_empty() && !name.to_ascii_lowercase().ends_with(".svg") {
+                        if let Some(asset) = visual_files.iter().find(|f| f.name == name) {
+                            return (Some(asset.path.clone()), asset.kind == "video");
+                        }
+                        let direct = ep_dir.join("03_ai-visuals").join(name);
+                        if direct.is_file() {
+                            let is_vid = classify_file(&direct) == Some("video");
+                            return (Some(direct.to_string_lossy().into_owned()), is_vid);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     // 1. Prefer the first scene's non-SVG media file if it exists on disk
     if let Some(s) = sb {
         if let Some(scenes) = s["scenes"].as_array() {
@@ -932,12 +999,14 @@ pub fn import_file_into_episode(
     if let (Ok(cs), Ok(cd)) = (fs::canonicalize(&src), fs::canonicalize(&dest)) {
         if cs == cd {
             let size_bytes = fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
+            let modified_ms = file_modified_ms(&dest);
             let kind = classify_file(&dest).unwrap_or("image").to_string();
             return Ok(AssetFile {
                 name: desired,
                 path: dest.to_string_lossy().into_owned(),
                 kind,
                 size_bytes,
+                modified_ms,
             });
         }
     }
@@ -971,6 +1040,7 @@ pub fn import_file_into_episode(
         .unwrap_or(&desired)
         .to_string();
     let size_bytes = fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
+    let modified_ms = file_modified_ms(&dest);
     let kind = classify_file(&dest).unwrap_or("image").to_string();
 
     Ok(AssetFile {
@@ -978,6 +1048,7 @@ pub fn import_file_into_episode(
         path: dest.to_string_lossy().into_owned(),
         kind,
         size_bytes,
+        modified_ms,
     })
 }
 
@@ -1025,6 +1096,7 @@ pub fn save_dropped_bytes(
         .and_then(|n| n.to_str())
         .unwrap_or(clean_name)
         .to_string();
+    let modified_ms = file_modified_ms(&dest);
     let kind = classify_file(&dest).unwrap_or("image").to_string();
 
     Ok(AssetFile {
@@ -1032,5 +1104,96 @@ pub fn save_dropped_bytes(
         path: dest.to_string_lossy().into_owned(),
         kind,
         size_bytes: bytes.len() as u64,
+        modified_ms,
+    })
+}
+
+pub fn import_workspace_asset(
+    root: &Path,
+    category: &str, // "music" | "sfx" | "textures" | "fonts"
+    source_path: &str,
+) -> Result<AssetFile, String> {
+    let (rel_dir, expected_kind) = match category {
+        "music" => ("_assets/music", "audio"),
+        "sfx" => ("_assets/sfx", "audio"),
+        "textures" => ("_assets/textures", "image"),
+        "fonts" => ("_brand/fonts", "font"),
+        _ => return Err(format!("Unsupported workspace asset category: {category}")),
+    };
+
+    let src = PathBuf::from(source_path);
+    if !src.is_file() {
+        return Err(format!("Source file does not exist: {source_path}"));
+    }
+
+    if classify_file(&src) != Some(expected_kind) {
+        return Err(format!(
+            "Unsupported file type for {category}: {}",
+            src.file_name().and_then(|n| n.to_str()).unwrap_or(source_path)
+        ));
+    }
+
+    let target_dir = root.join(rel_dir);
+    fs::create_dir_all(&target_dir)
+        .map_err(|e| format!("Failed creating {rel_dir}: {e}"))?;
+
+    let orig_name = src
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("asset");
+    let mut dest = target_dir.join(orig_name);
+
+    // If source is already inside the target folder, return it as-is
+    if let (Ok(cs), Ok(cd)) = (fs::canonicalize(&src), fs::canonicalize(&dest)) {
+        if cs == cd {
+            let size_bytes = fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
+            let modified_ms = file_modified_ms(&dest);
+            return Ok(AssetFile {
+                name: orig_name.to_string(),
+                path: dest.to_string_lossy().into_owned(),
+                kind: expected_kind.to_string(),
+                size_bytes,
+                modified_ms,
+            });
+        }
+    }
+
+    // Deduplicate cleanly if a different file with the same name already exists
+    if dest.exists() {
+        let stem = Path::new(orig_name)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("asset");
+        let ext = Path::new(orig_name)
+            .extension()
+            .and_then(|s| s.to_str())
+            .unwrap_or("");
+        let mut idx = 2u32;
+        while dest.exists() {
+            let candidate = if ext.is_empty() {
+                format!("{stem}_{idx}")
+            } else {
+                format!("{stem}_{idx}.{ext}")
+            };
+            dest = target_dir.join(candidate);
+            idx += 1;
+        }
+    }
+
+    fs::copy(&src, &dest).map_err(|e| format!("Failed copying asset: {e}"))?;
+    let final_name = dest
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or(orig_name)
+        .to_string();
+    let size_bytes = fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
+    let modified_ms = file_modified_ms(&dest);
+
+    Ok(AssetFile {
+        name: final_name,
+        path: dest.to_string_lossy().into_owned(),
+        kind: expected_kind.to_string(),
+        size_bytes,
+        modified_ms,
     })
 }

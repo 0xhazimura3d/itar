@@ -8,7 +8,8 @@
     renderFrame,
     type RenderContextData
   } from "../renderer/canvasRenderer";
-  import { MediaCache } from "../renderer/mediaCache";
+  import { isVideoFilename, MediaCache } from "../renderer/mediaCache";
+  import { resolveThumbnailConfig, shouldRenderThumbnail } from "../renderer/thumbnailRenderer";
 
   const LAST_EXPORT_DIR_KEY = "itar:last-export-dir-v1";
 
@@ -196,6 +197,26 @@
         isExport: true
       };
 
+      // Preload custom thumbnail media if Cover Frame 0 uses custom media
+      let preloadedThumbImg: HTMLImageElement | null = null;
+      if (shouldRenderThumbnail(renderData, 0)) {
+        const thumbCfg = resolveThumbnailConfig(sb, prof, Boolean(editor.showCoverFrame0));
+        if (thumbCfg.bgMode === "media" && thumbCfg.bgMediaFile) {
+          const absThumb = editor.resolveVisualPath(thumbCfg.bgMediaFile);
+          if (absThumb && isVideoFilename(thumbCfg.bgMediaFile)) {
+            const vfUrl = videoFrameUrl(
+              editor.workspace.serverPort,
+              absThumb,
+              thumbCfg.bgVideoTimeSec,
+              outW
+            );
+            preloadedThumbImg = await exportCache.ensureImageLoaded(vfUrl);
+          } else if (absThumb) {
+            preloadedThumbImg = await exportCache.ensureImageLoaded(editor.fileUrl(absThumb));
+          }
+        }
+      }
+
       const startedAt = performance.now();
 
       for (let f = 0; f < totalFrames; f++) {
@@ -231,6 +252,7 @@
         ctx.setTransform(scaleRatio, 0, 0, scaleRatio, 0, 0);
         renderData.overrideVideoImages = perSceneFrames;
         renderData.overrideVideoImage = null;
+        renderData.overrideThumbnailImage = t < 0.04 ? preloadedThumbImg : null;
         renderFrame(ctx, renderData, t, exportCache);
         ctx.restore();
 

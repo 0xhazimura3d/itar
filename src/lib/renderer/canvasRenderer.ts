@@ -1,6 +1,12 @@
 import { buildTimedWords } from "../srt";
 import type { BrandProfile, CaptionBeat, SceneItem, Storyboard, VideoPreviewInfo } from "../types";
+import { drawMontasironBrandOutro, drawMontasironTopLogo } from "./brandOutroRenderer";
 import { isVideoFilename, type MediaCache } from "./mediaCache";
+import {
+  drawThumbnailOverlay,
+  resolveThumbnailConfig,
+  shouldRenderThumbnail
+} from "./thumbnailRenderer";
 
 export interface RenderContextData {
   storyboard: Storyboard;
@@ -20,6 +26,10 @@ export interface RenderContextData {
   selectedSceneId?: string | null;
   selectedCaptionId?: string | null;
   showCoverFrame0?: boolean;
+  /** When true, renders the customized thumbnail overlay regardless of playhead time */
+  forceThumbnailPreview?: boolean;
+  /** Pre-decoded image for thumbnail background video during export / PNG snapshot */
+  overrideThumbnailImage?: HTMLImageElement | null;
   isExport?: boolean;
   /** FFmpeg-decoded video frame image for 100% reliable Canvas2D drawing (export / snapshot) */
   overrideVideoImage?: HTMLImageElement | null;
@@ -418,108 +428,18 @@ function drawEvidenceBoardBackdrop(
       ctx.fillRect(x, 0, 2, height);
     }
   }
-}
 
-function drawBrandCometLogo(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  scale: number,
-  title: string,
-  subtitle: string,
-  profile: BrandProfile,
-  animProgress = 1,
-  extendStringsToTop = true
-) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(scale, scale);
-
-  const p = clamp(animProgress, 0, 1);
-  const dropY = (1 - easeOutCubic(clamp(p / 0.45, 0, 1))) * -260;
-  const cometP = easeOutCubic(clamp((p - 0.25) / 0.45, 0, 1));
-  const subP = easeOutCubic(clamp((p - 0.55) / 0.4, 0, 1));
-
-  // Hanging strings reaching to top of frame
-  const topY = extendStringsToTop ? -y / Math.max(0.1, scale) - 20 : -110;
-  ctx.strokeStyle = "rgba(239, 229, 221, 0.85)";
-  ctx.lineWidth = 3.2;
-  ctx.lineCap = "round";
-  const stringXs = [-52, 0, 52];
-  for (let i = 0; i < stringXs.length; i++) {
-    const sx = stringXs[i];
-    const bottomY = dropY - 12 + i * 6;
-    ctx.beginPath();
-    ctx.moveTo(sx, topY);
-    ctx.lineTo(sx, bottomY);
-    ctx.stroke();
+  // Optional blended background texture overlay (when not fullBackground)
+  if (texName && !profile.background?.fullBackground) {
+    const url = data.resolveTextureUrl(texName);
+    const img = cache.getImage(url);
+    if (img?.loaded) {
+      ctx.save();
+      ctx.globalAlpha = clamp(profile.background?.textureOpacity ?? 0.35, 0, 1);
+      drawCoverSource(ctx, img.el, img.el.naturalWidth, img.el.naturalHeight, 0, 0, width, height);
+      ctx.restore();
+    }
   }
-
-  // Diagonal golden comet
-  if (cometP > 0.01) {
-    const startX = 140;
-    const startY = -58;
-    const endX = lerp(startX, -98, cometP);
-    const endY = lerp(startY, 24, cometP);
-
-    const trailGrad = ctx.createLinearGradient(startX, startY, endX, endY);
-    trailGrad.addColorStop(0, "rgba(245, 197, 24, 0)");
-    trailGrad.addColorStop(0.5, "rgba(245, 166, 35, 0.55)");
-    trailGrad.addColorStop(0.88, "rgba(255, 224, 102, 0.95)");
-    trailGrad.addColorStop(1, "rgba(255, 252, 232, 1)");
-
-    ctx.save();
-    ctx.strokeStyle = trailGrad;
-    ctx.lineWidth = 14;
-    ctx.globalAlpha = 0.45;
-    ctx.beginPath();
-    ctx.moveTo(startX, startY);
-    ctx.lineTo(endX, endY);
-    ctx.stroke();
-
-    ctx.lineWidth = 5;
-    ctx.globalAlpha = 0.95;
-    ctx.beginPath();
-    ctx.moveTo(startX, startY);
-    ctx.lineTo(endX, endY);
-    ctx.stroke();
-
-    // Glowing comet head
-    const glow = ctx.createRadialGradient(endX, endY, 1, endX, endY, 28);
-    glow.addColorStop(0, "rgba(255, 254, 240, 1)");
-    glow.addColorStop(0.4, "rgba(255, 212, 66, 0.85)");
-    glow.addColorStop(1, "rgba(245, 197, 24, 0)");
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.arc(endX, endY, 28, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
-
-  // Main Arabic Brand Title
-  ctx.save();
-  ctx.translate(0, dropY);
-  ctx.direction = "rtl";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.font = getDisplayFont(profile, 700, 62);
-  ctx.shadowColor = "rgba(0, 0, 0, 0.72)";
-  ctx.shadowBlur = 22;
-  ctx.shadowOffsetY = 5;
-  ctx.fillStyle = "#F5EFE6";
-  ctx.fillText(title || profile.nameAr || "المنتصرون", 0, 32);
-
-  // Subtitle
-  if (subtitle) {
-    ctx.globalAlpha = subP;
-    ctx.translate((1 - subP) * 90, 0);
-    ctx.font = getBodyFont(profile, 700, 26);
-    ctx.fillStyle = profile.color.accentPrimary || "#F5C518";
-    ctx.shadowBlur = 12;
-    ctx.fillText(subtitle, 0, 86);
-  }
-  ctx.restore();
-  ctx.restore();
 }
 
 function resolveCachedVideoFrameImg(
@@ -1060,28 +980,11 @@ function drawCaptionsLayer(
   const cap = profile.captions;
   const isPortrait = storyboard.format === "9x16";
 
-  const coverTitle = data.showCoverFrame0 && timeSec < 0.04 ? (storyboard.meta?.seriesTitle || "").trim() : "";
-  if (hidden && !coverTitle) return;
-  if (!coverTitle && (!storyboard.settings.enableCaptions || !storyboard.captions.length)) return;
+  if (hidden) return;
+  if (!storyboard.settings.enableCaptions || !storyboard.captions.length) return;
 
   const style = cap.style || "cinematic-center";
   const baseFontSize = isPortrait ? cap.fontSize9x16 || 60 : cap.fontSize16x9 || 42;
-
-  if (coverTitle) {
-    ctx.save();
-    ctx.direction = "rtl";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.font = getBodyFont(profile, 700, isPortrait ? 88 : 64);
-    ctx.fillStyle = cap.pillText || "#FAF4E8";
-    ctx.shadowColor = "rgba(0,0,0,0.88)";
-    ctx.shadowBlur = 24;
-    const lines = wrapTextLines(ctx, coverTitle, width - 160);
-    const y0 = height / 2 - ((lines.length - 1) * 110) / 2;
-    lines.forEach((ln, i) => ctx.fillText(ln, width / 2, y0 + i * 110));
-    ctx.restore();
-    return;
-  }
 
   const active = storyboard.captions.find((c) => timeSec >= c.start && timeSec < c.end);
   const nearBeat =
@@ -1339,7 +1242,6 @@ function renderSingleScene(
   timeSec: number
 ) {
   const { width, height, profile, storyboard } = data;
-  const isPortrait = storyboard.format === "9x16";
   const isCinematic = profile.layout === "cinematic-video";
   const scenes = storyboard.scenes;
 
@@ -1364,18 +1266,9 @@ function renderSingleScene(
       drawEvidenceBoardBackdrop(ctx, data, cache, true);
     }
 
-    const animP = clamp(localSec / 2.0, 0, 1);
-    drawBrandCometLogo(
-      ctx,
-      width / 2,
-      height * 0.47,
-      isPortrait ? 1.55 : 1.4,
-      storyboard.meta?.brandTitle || profile.nameAr || profile.name,
-      storyboard.meta?.brandSubtitle || profile.taglineAr || profile.handle || "",
-      profile,
-      animP,
-      true
-    );
+    drawMontasironBrandOutro(ctx, width, height, localSec, {
+      extendStringsToTop: true
+    });
   } else if (scene.type === "media-slot") {
     drawMediaScene(ctx, scene, data, cache, timeSec);
   } else if (scene.type === "pinned-photo") {
@@ -1517,6 +1410,23 @@ export function renderFrame(
   ctx.fillRect(0, 0, width, height);
 
   const scenes = storyboard.scenes;
+  const thumbnailActive = shouldRenderThumbnail(data, timeSec);
+  if (thumbnailActive) {
+    const thumbCfg = resolveThumbnailConfig(storyboard, profile, Boolean(data.showCoverFrame0));
+    if (thumbCfg.bgMode === "frame0") {
+      const firstScene = scenes[0];
+      if (firstScene) {
+        renderSingleScene(ctx, firstScene, 0, data, cache, 0);
+      } else {
+        drawEvidenceBoardBackdrop(ctx, data, cache, false);
+      }
+    }
+    drawThumbnailOverlay(ctx, data, cache);
+    if (data.showSafeZones && !data.isExport) {
+      drawSafeZonesOverlay(ctx, data);
+    }
+    return;
+  }
   const sceneIdx = scenes.findIndex((s) => timeSec >= s.start && timeSec < s.end);
   const activeScene =
     sceneIdx !== -1 ? scenes[sceneIdx] : scenes.length > 0 ? scenes[scenes.length - 1] : null;
@@ -1562,18 +1472,7 @@ export function renderFrame(
     const pct = isPortrait
       ? profile.cinematic.topLogoWidthPct9x16 ?? 23
       : profile.cinematic.topLogoWidthPct16x9 ?? 12;
-    const logoScale = (pct / 23) * (isPortrait ? 0.66 : 0.56);
-    drawBrandCometLogo(
-      ctx,
-      width / 2,
-      isPortrait ? 112 : 68,
-      logoScale,
-      storyboard.meta?.brandTitle || profile.nameAr || "",
-      storyboard.meta?.brandSubtitle || profile.taglineAr || "",
-      profile,
-      1,
-      true
-    );
+    drawMontasironTopLogo(ctx, width, height, pct);
   }
 
   // Evidence Board persistent progress bar & top badge

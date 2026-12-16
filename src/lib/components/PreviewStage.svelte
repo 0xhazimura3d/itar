@@ -22,7 +22,8 @@
     renderFrame,
     type RenderContextData
   } from "../renderer/canvasRenderer";
-  import { MediaCache } from "../renderer/mediaCache";
+  import { isVideoFilename, MediaCache } from "../renderer/mediaCache";
+  import { resolveThumbnailConfig } from "../renderer/thumbnailRenderer";
   import { formatTimecodeMs, parseTimecodeMs, roundMs } from "../srt";
 
   let canvasEl: HTMLCanvasElement | undefined = $state();
@@ -55,7 +56,11 @@
     return map;
   }
 
-  function buildRenderData(overrideVideoImage?: HTMLImageElement | null): RenderContextData | null {
+  function buildRenderData(
+    overrideVideoImage?: HTMLImageElement | null,
+    overrideThumbnailImage?: HTMLImageElement | null,
+    forceThumb?: boolean
+  ): RenderContextData | null {
     if (!editor.storyboard) return null;
     const { width, height, fps } = editor.canvasSize;
     return {
@@ -79,15 +84,21 @@
       selectedSceneId: editor.selectedSceneId,
       selectedCaptionId: editor.selectedCaptionId,
       showCoverFrame0: editor.showCoverFrame0,
+      forceThumbnailPreview: forceThumb ?? editor.previewingThumbnail,
+      overrideThumbnailImage: overrideThumbnailImage ?? null,
       isExport: false,
       overrideVideoImage: overrideVideoImage ?? null
     };
   }
 
-  // Ensure any active video scene (including newly assigned or edited ones) has its cached JPEG filmstrip ready
+  // Ensure any active video scene (including custom thumbnail video) has its cached JPEG filmstrip ready
   $effect(() => {
     void editor.currentTime;
     void JSON.stringify(editor.storyboard?.scenes);
+    const thumbBgFile = editor.storyboard?.meta?.thumbnail?.bgMediaFile;
+    if (thumbBgFile && isVideoFilename(thumbBgFile)) {
+      void editor.ensureVideoPreview(thumbBgFile);
+    }
     const data = buildRenderData();
     if (!data) return;
     const v = getVideoUnderlayState(data, editor.currentTime);
@@ -118,8 +129,10 @@
     void editor.storyboard?.settings.showSafeZones;
     void editor.storyboard?.settings.enableCaptions;
     void editor.storyboard?.meta?.seriesTitle;
+    void editor.storyboard?.meta?.partBadge;
     void editor.storyboard?.meta?.brandTitle;
     void editor.storyboard?.meta?.brandSubtitle;
+    void JSON.stringify(editor.storyboard?.meta?.thumbnail);
     void JSON.stringify(editor.storyboard?.scenes);
     void JSON.stringify(editor.storyboard?.captions);
     void JSON.stringify(editor.activeProfile);
@@ -127,43 +140,251 @@
     void editor.selectedCaptionId;
     void editor.fontsLoadedVersion;
     void editor.showCoverFrame0;
+    void editor.previewingThumbnail;
     void editor.videoPreviews;
     void editor.preparingVideos;
     needsRedraw = true;
     drawNow();
   });
 
-  // Sync audio elements (VO + BGM) with play/pause & seek
+  // Exit thumbnail preview mode automatically when starting playback
   $effect(() => {
-    const voUrl = editor.fileUrl(editor.episode?.activeAudioPath);
-    if (voAudioEl && voAudioEl.dataset.src !== voUrl) {
-      voAudioEl.dataset.src = voUrl;
-      voAudioEl.src = voUrl;
-      if (voUrl) voAudioEl.load();
+    if (editor.isPlaying && editor.previewingThumbnail) {
+      editor.previewingThumbnail = false;
     }
   });
 
+  let lastThumbExportVer = 0;
   $effect(() => {
+    const ver = editor.exportThumbnailVersion;
+    if (ver > lastThumbExportVer) {
+      lastThumbExportVer = ver;
+      void exportThumbnailPng();
+    }
+  });
+
+  // Sync audio elements (VO + BGM + Transition SFX) with play/pause & seek
+  let voAudioUrl = $derived(editor.fileUrl(editor.episode?.activeAudioPath));
+  let bgmAudioUrl = $derived.by(() => {
     const bgmEnabled = Boolean(editor.storyboard?.settings.enableBgm);
     const bgmFile = editor.storyboard?.settings.bgmFile;
-    const bgmUrl = bgmEnabled && bgmFile ? editor.fileUrl(editor.resolveBgmPath(bgmFile)) : "";
-    if (bgmAudioEl && bgmAudioEl.dataset.src !== bgmUrl) {
-      bgmAudioEl.dataset.src = bgmUrl;
-      bgmAudioEl.src = bgmUrl;
-      if (bgmUrl) bgmAudioEl.load();
+    return bgmEnabled && bgmFile ? editor.fileUrl(editor.resolveBgmPath(bgmFile)) : "";
+  });
+
+  // Preloaded SFX audio pool + active playback tracking for transition sounds
+  const sfxPool = new Map<string, HTMLAudioElement[]>();
+  const activeSfxAudios = new Set<HTMLAudioElement>();
+  const triggeredSfxKeys = new Set<string>();
+  let lastSfxCheckTime: number | null = null;
+
+  function effectiveVoVolume(): number {
+    const vol = editor.muted ? 0 : editor.volume;
+    return Math.max(0, Math.min(1, vol));
+  }
+
+  function effectiveBgmVolume(): number {
+    const vol = editor.muted ? 0 : editor.volume;
+    const bgmVol = editor.storyboard?.settings.bgmVolume ?? 0.2;
+    return Math.max(0, Math.min(1, bgmVol * vol));
+  }
+
+  function effectiveSfxVolume(): number {
+    const vol = editor.muted ? 0 : editor.volume;
+    const sfxVol =
+      editor.storyboard?.settings.sfxVolume ?? editor.activeProfile.audio?.sfxVolume ?? 0.35;
+    return Math.max(0, Math.min(1, sfxVol * vol));
+  }
+
+  function setAudioElementSource(el: HTMLAudioElement | undefined, url: string) {
+    if (!el) return;
+    if ((el.dataset.src ?? "") === url) return;
+    el.dataset.src = url;
+    if (!url) {
+      el.pause();
+      el.removeAttribute("src");
+      el.load();
+      return;
+    }
+    el.src = url;
+    el.load();
+  }
+
+  function syncVoToTime(t: number, force = false) {
+    if (!voAudioEl || !voAudioEl.dataset.src || voAudioEl.readyState < 1) return;
+    const dur = Number.isFinite(voAudioEl.duration) && voAudioEl.duration > 0 ? voAudioEl.duration : 0;
+    if (dur <= 0) return;
+    const target = Math.min(Math.max(0, t), Math.max(0, dur - 0.01));
+    if (force || Math.abs(voAudioEl.currentTime - target) > 0.02) {
+      voAudioEl.currentTime = target;
+    }
+  }
+
+  function syncBgmToTime(t: number, force = false) {
+    if (!bgmAudioEl || !bgmAudioEl.dataset.src || bgmAudioEl.readyState < 1) return;
+    const dur = Number.isFinite(bgmAudioEl.duration) && bgmAudioEl.duration > 0 ? bgmAudioEl.duration : 0;
+    if (dur <= 0) return;
+    const target = ((t % dur) + dur) % dur;
+    if (force || Math.abs(bgmAudioEl.currentTime - target) > 0.05) {
+      bgmAudioEl.currentTime = target;
+    }
+  }
+
+  function tryPlayVo(t: number) {
+    if (!voAudioEl || !voAudioEl.dataset.src) return;
+    const dur = Number.isFinite(voAudioEl.duration) && voAudioEl.duration > 0 ? voAudioEl.duration : 0;
+    if (dur > 0 && t >= dur - 0.02) {
+      voAudioEl.pause();
+      return;
+    }
+    voAudioEl.volume = effectiveVoVolume();
+    voAudioEl.playbackRate = editor.playbackRate;
+    syncVoToTime(t);
+    if (voAudioEl.paused) {
+      voAudioEl.play().catch(() => {});
+    }
+  }
+
+  function tryPlayBgm(t: number) {
+    if (!bgmAudioEl || !bgmAudioEl.dataset.src) return;
+    bgmAudioEl.volume = effectiveBgmVolume();
+    bgmAudioEl.playbackRate = editor.playbackRate;
+    syncBgmToTime(t);
+    if (bgmAudioEl.paused) {
+      bgmAudioEl.play().catch(() => {});
+    }
+  }
+
+  function stopAllSfx() {
+    for (const el of activeSfxAudios) {
+      try {
+        el.pause();
+        el.currentTime = 0;
+      } catch {
+        // ignore audio reset errors
+      }
+    }
+    activeSfxAudios.clear();
+  }
+
+  function playSfxUrl(url: string) {
+    const pool = sfxPool.get(url) ?? [];
+    let el = pool.find((a) => a.paused || a.ended);
+    if (!el) {
+      el = new Audio(url);
+      el.preload = "auto";
+      if (pool.length < 4) {
+        pool.push(el);
+        sfxPool.set(url, pool);
+      }
+    }
+    try {
+      el.currentTime = 0;
+    } catch {
+      // ignore if metadata not yet loaded
+    }
+    el.volume = effectiveSfxVolume();
+    el.playbackRate = editor.playbackRate;
+    activeSfxAudios.add(el);
+    const cleanup = () => {
+      activeSfxAudios.delete(el!);
+    };
+    el.addEventListener("ended", cleanup, { once: true });
+    el.addEventListener("error", cleanup, { once: true });
+    el.play().catch(() => {
+      activeSfxAudios.delete(el!);
+    });
+  }
+
+  function triggerSfxForRange(prevT: number, currT: number, includeStartEdge: boolean) {
+    const sb = editor.storyboard;
+    if (!sb || !sb.settings.enableSfx) return;
+    if (currT < prevT) {
+      triggeredSfxKeys.clear();
+      return;
+    }
+    const windowStart = includeStartEdge
+      ? Math.max(0, currT - 0.03)
+      : Math.max(prevT, currT - 0.25);
+
+    for (const scene of sb.scenes) {
+      if (scene.start <= 0.01) continue;
+      const inWindow = includeStartEdge
+        ? scene.start >= windowStart && scene.start <= currT + 0.02
+        : scene.start > windowStart && scene.start <= currT + 0.01;
+      if (!inWindow) continue;
+
+      const key = `${scene.id}@${scene.start}`;
+      if (triggeredSfxKeys.has(key)) continue;
+
+      const sfxPath = editor.resolveSfxPath(scene.sfx || "auto");
+      if (!sfxPath) continue;
+      const url = editor.fileUrl(sfxPath);
+      if (!url) continue;
+
+      triggeredSfxKeys.add(key);
+      playSfxUrl(url);
+    }
+  }
+
+  $effect(() => {
+    const url = voAudioUrl;
+    setAudioElementSource(voAudioEl, url);
+    if (url && untrack(() => editor.isPlaying)) {
+      tryPlayVo(untrack(() => editor.currentTime));
     }
   });
 
   $effect(() => {
-    const vol = editor.muted ? 0 : editor.volume;
+    const url = bgmAudioUrl;
+    setAudioElementSource(bgmAudioEl, url);
+    if (url && untrack(() => editor.isPlaying)) {
+      tryPlayBgm(untrack(() => editor.currentTime));
+    }
+  });
+
+  // Preload SFX files used in the current storyboard so cues play with minimal latency
+  $effect(() => {
+    const sb = editor.storyboard;
+    const enabled = Boolean(sb?.settings.enableSfx);
+    void editor.workspace?.sfx;
+    if (!sb || !enabled) {
+      stopAllSfx();
+      return;
+    }
+    const urls = new Set<string>();
+    for (const scene of sb.scenes) {
+      if (scene.start <= 0.01) continue;
+      const p = editor.resolveSfxPath(scene.sfx || "auto");
+      if (p) {
+        const u = editor.fileUrl(p);
+        if (u) urls.add(u);
+      }
+    }
+    for (const u of urls) {
+      if (!sfxPool.has(u)) {
+        const el = new Audio(u);
+        el.preload = "auto";
+        sfxPool.set(u, [el]);
+      }
+    }
+  });
+
+  $effect(() => {
+    const voVol = effectiveVoVolume();
+    const bgmVol = effectiveBgmVolume();
+    const sfxVol = effectiveSfxVolume();
+    const rate = editor.playbackRate;
     if (voAudioEl) {
-      voAudioEl.volume = Math.max(0, Math.min(1, vol));
-      voAudioEl.playbackRate = editor.playbackRate;
+      voAudioEl.volume = voVol;
+      voAudioEl.playbackRate = rate;
     }
     if (bgmAudioEl) {
-      const bgmVol = (editor.storyboard?.settings.bgmVolume ?? 0.2) * vol;
-      bgmAudioEl.volume = Math.max(0, Math.min(1, bgmVol));
-      bgmAudioEl.playbackRate = editor.playbackRate;
+      bgmAudioEl.volume = bgmVol;
+      bgmAudioEl.playbackRate = rate;
+    }
+    for (const el of activeSfxAudios) {
+      el.volume = sfxVol;
+      el.playbackRate = rate;
     }
   });
 
@@ -171,38 +392,30 @@
   $effect(() => {
     void editor.seekVersion;
     const t = untrack(() => editor.currentTime);
-    if (voAudioEl && voAudioEl.src && voAudioEl.readyState >= 1) {
-      const target = Math.min(t, Math.max(0, (voAudioEl.duration || editor.duration) - 0.01));
-      if (Math.abs(voAudioEl.currentTime - target) > 0.01) {
-        voAudioEl.currentTime = target;
-      }
-    }
-    if (bgmAudioEl && bgmAudioEl.src && bgmAudioEl.readyState >= 1 && bgmAudioEl.duration > 0) {
-      const targetBgm = t % bgmAudioEl.duration;
-      if (Math.abs(bgmAudioEl.currentTime - targetBgm) > 0.05) {
-        bgmAudioEl.currentTime = targetBgm;
-      }
+    syncVoToTime(t, true);
+    syncBgmToTime(t, true);
+    triggeredSfxKeys.clear();
+    lastSfxCheckTime = t;
+    if (untrack(() => editor.isPlaying)) {
+      tryPlayVo(t);
+      tryPlayBgm(t);
     }
   });
 
   $effect(() => {
     if (editor.isPlaying) {
-      if (voAudioEl && voAudioEl.src) {
-        const target = Math.min(editor.currentTime, Math.max(0, (voAudioEl.duration || editor.duration) - 0.01));
-        if (Math.abs(voAudioEl.currentTime - target) > 0.02) {
-          voAudioEl.currentTime = target;
-        }
-        voAudioEl.play().catch(() => {});
-      }
-      if (bgmAudioEl && bgmAudioEl.src && editor.storyboard?.settings.enableBgm) {
-        if (bgmAudioEl.duration > 0) {
-          bgmAudioEl.currentTime = editor.currentTime % bgmAudioEl.duration;
-        }
-        bgmAudioEl.play().catch(() => {});
-      }
+      const t = untrack(() => editor.currentTime);
+      triggeredSfxKeys.clear();
+      lastSfxCheckTime = t;
+      tryPlayVo(t);
+      tryPlayBgm(t);
+      triggerSfxForRange(t, t, true);
     } else {
       voAudioEl?.pause();
       bgmAudioEl?.pause();
+      stopAllSfx();
+      triggeredSfxKeys.clear();
+      lastSfxCheckTime = null;
       mediaCache.pauseAllVideos();
     }
   });
@@ -211,9 +424,11 @@
     if (editor.isPlaying) {
       const dt = lastWallTime > 0 ? Math.min(0.1, (now - lastWallTime) / 1000) : 0;
       lastWallTime = now;
+      const prevT = lastSfxCheckTime ?? editor.currentTime;
 
       // Prefer voiceover audio clock when actively playing for rock-solid A/V sync
-      if (voAudioEl && voAudioEl.src && !voAudioEl.paused && !voAudioEl.ended && editor.currentTime < (voAudioEl.duration || 0)) {
+      const voDur = voAudioEl && Number.isFinite(voAudioEl.duration) ? voAudioEl.duration : 0;
+      if (voAudioEl && voAudioEl.dataset.src && !voAudioEl.paused && !voAudioEl.ended && voDur > 0 && editor.currentTime < voDur) {
         editor.currentTime = roundMs(voAudioEl.currentTime);
       } else {
         const next = editor.currentTime + dt * editor.playbackRate;
@@ -223,6 +438,10 @@
         } else {
           editor.currentTime = roundMs(next);
         }
+      }
+      if (editor.isPlaying) {
+        triggerSfxForRange(prevT, editor.currentTime, false);
+        lastSfxCheckTime = editor.currentTime;
       }
       drawNow();
     } else {
@@ -241,6 +460,8 @@
 
   onDestroy(() => {
     cancelAnimationFrame(rafId);
+    stopAllSfx();
+    sfxPool.clear();
     mediaCache.clear();
   });
 
@@ -342,6 +563,79 @@
     editingTimecode = false;
   }
 
+  async function exportThumbnailPng() {
+    if (!canvasEl || !editor.episode || !editor.storyboard) return;
+    try {
+      const baseData = buildRenderData(null, null, true);
+      if (!baseData) return;
+      const thumbCfg = resolveThumbnailConfig(
+        editor.storyboard,
+        editor.activeProfile,
+        editor.showCoverFrame0
+      );
+
+      let overrideVidImg: HTMLImageElement | null = null;
+      let overrideThumbImg: HTMLImageElement | null = null;
+
+      if (thumbCfg.bgMode === "media" && thumbCfg.bgMediaFile) {
+        const absPath = editor.resolveVisualPath(thumbCfg.bgMediaFile);
+        if (absPath && isVideoFilename(thumbCfg.bgMediaFile) && editor.workspace) {
+          const frameUrl = videoFrameUrl(
+            editor.workspace.serverPort,
+            absPath,
+            thumbCfg.bgVideoTimeSec,
+            editor.canvasSize.width
+          );
+          overrideThumbImg = await mediaCache.ensureImageLoaded(frameUrl);
+        } else if (absPath) {
+          overrideThumbImg = await mediaCache.ensureImageLoaded(editor.fileUrl(absPath));
+        }
+      } else if (thumbCfg.bgMode === "frame0") {
+        const activeVid = getVideoUnderlayState(baseData, 0);
+        if (activeVid && activeVid.absPath && editor.workspace) {
+          const frameUrl = videoFrameUrl(
+            editor.workspace.serverPort,
+            activeVid.absPath,
+            activeVid.videoTimeSec,
+            editor.canvasSize.width
+          );
+          overrideVidImg = await mediaCache.ensureImageLoaded(frameUrl);
+        }
+      }
+
+      const data = buildRenderData(overrideVidImg, overrideThumbImg, true);
+      if (!data) return;
+      const off = document.createElement("canvas");
+      off.width = data.width;
+      off.height = data.height;
+      const octx = off.getContext("2d");
+      if (!octx) throw new Error("Failed creating thumbnail canvas");
+      renderFrame(
+        octx,
+        { ...data, showSafeZones: false, showSelectionGuides: false, forceThumbnailPreview: true },
+        0,
+        mediaCache
+      );
+
+      const blob = await new Promise<Blob | null>((resolve) =>
+        off.toBlob((b) => resolve(b), "image/png")
+      );
+      if (!blob) throw new Error("Failed capturing thumbnail PNG");
+      const bytes = Array.from(new Uint8Array(await blob.arrayBuffer()));
+      const safeSlug = (editor.storyboard.slug || editor.episode.episodeId).replace(
+        /[^a-zA-Z0-9._-]/g,
+        "_"
+      );
+      const fileName = `thumbnail_${safeSlug}_${editor.storyboard.format}.png`;
+      const outPath = await api.saveSnapshotPng(editor.episode.episodeId, fileName, bytes);
+      editor.updateThumbnail({ exportedFile: fileName }, false);
+      await editor.saveNow();
+      editor.statusMessage = `Exported thumbnail -> ${outPath}`;
+    } catch (e) {
+      editor.errorMessage = `Thumbnail export failed: ${e}`;
+    }
+  }
+
   async function saveSnapshot() {
     if (!canvasEl || !editor.episode) return;
     try {
@@ -388,8 +682,23 @@
 
 <div class="flex flex-col h-full bg-[#0b0c0f] select-none overflow-hidden">
   <!-- Hidden synced audio engines -->
-  <audio bind:this={voAudioEl} crossorigin="anonymous" preload="auto"></audio>
-  <audio bind:this={bgmAudioEl} crossorigin="anonymous" preload="auto" loop></audio>
+  <audio
+    bind:this={voAudioEl}
+    preload="auto"
+    onloadedmetadata={() => {
+      syncVoToTime(editor.currentTime, true);
+      if (editor.isPlaying) tryPlayVo(editor.currentTime);
+    }}
+  ></audio>
+  <audio
+    bind:this={bgmAudioEl}
+    preload="auto"
+    loop
+    onloadedmetadata={() => {
+      syncBgmToTime(editor.currentTime, true);
+      if (editor.isPlaying) tryPlayBgm(editor.currentTime);
+    }}
+  ></audio>
 
   <!-- Stage mini-toolbar -->
   <div class="flex items-center justify-between px-3 py-1.5 bg-[#12141a] border-b border-white/8 text-xs shrink-0">
@@ -425,7 +734,8 @@
         <input
           type="checkbox"
           class="accent-amber-400"
-          bind:checked={editor.showCoverFrame0}
+          checked={editor.showCoverFrame0}
+          onchange={(e) => editor.setCoverFrame0((e.currentTarget as HTMLInputElement).checked)}
         />
         <span>Cover Frame 0</span>
       </label>
@@ -449,6 +759,19 @@
     role="region"
     aria-label="Video preview canvas"
   >
+    {#if editor.previewingThumbnail}
+      <div class="absolute top-3 left-3 z-20 flex items-center gap-2 px-2.5 py-1 rounded-full bg-amber-400/15 border border-amber-400/45 text-amber-200 text-[11px] backdrop-blur-sm">
+        <span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
+        <span>Thumbnail Preview</span>
+        <button
+          type="button"
+          class="ml-1 px-1.5 py-0.5 rounded bg-black/40 hover:bg-black/65 text-[10px] text-amber-100 cursor-pointer"
+          onclick={() => (editor.previewingThumbnail = false)}
+        >
+          Exit
+        </button>
+      </div>
+    {/if}
     {#if editor.storyboard}
         <div
           class="relative shadow-2xl shadow-black/80 ring-1 ring-white/12 rounded overflow-hidden bg-black flex items-center justify-center"

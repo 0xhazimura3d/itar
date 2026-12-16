@@ -668,6 +668,7 @@
             ? 'bg-amber-500/20 text-amber-200 ring-1 ring-amber-400/50'
             : ''}"
           onclick={toggleAddMenu}
+          title={`Add scene next (Press A to quick-add ${editor.lastAddedSceneType})`}
         >
           <Plus class="w-3.5 h-3.5 text-emerald-400" />
           <span>Add Scene</span>
@@ -862,7 +863,8 @@
                   type="button"
                   class="px-2 py-0.5 rounded bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/35 text-amber-200 font-medium cursor-pointer transition"
                   onpointerdown={(e) => e.stopPropagation()}
-                  onclick={() => editor.addSceneAt(editor.currentTime, "media-slot")}
+                  onclick={() => editor.addSceneNext()}
+                  title="Add first scene (A)"
                 >
                   + Add First Scene
                 </button>
@@ -1051,11 +1053,11 @@
           {/if}
           {#if editor.storyboard?.settings.enableSfx}
             {#each editor.storyboard.scenes as scene}
-              {#if scene.sfx && scene.sfx !== "none" && scene.start > 0}
+              {#if (scene.sfx || "auto") !== "none" && scene.start > 0.01 && editor.resolveSfxPath(scene.sfx || "auto")}
                 <div
                   class="absolute top-1 bottom-1 w-1.5 rounded-full bg-amber-400/80"
                   style:left={`${timeToPx(scene.start)}px`}
-                  title={`SFX (${scene.sfx}) @ ${formatTimecodeMs(scene.start)}`}
+                  title={`SFX (${scene.sfx || "auto"}) @ ${formatTimecodeMs(scene.start)}`}
                 ></div>
               {/if}
             {/each}
@@ -1079,24 +1081,33 @@
       onclick={() => (showAddMenu = false)}
     ></div>
     <div
-      class="fixed z-[9999] w-56 bg-[#1a1d26] border border-white/20 rounded-lg shadow-2xl shadow-black/80 py-1.5"
+      class="fixed z-[9999] w-60 bg-[#1a1d26] border border-white/20 rounded-lg shadow-2xl shadow-black/80 py-1.5"
       style:left={`${addMenuPos.left}px`}
       style:bottom={`${addMenuPos.bottom}px`}
       role="menu"
       tabindex="-1"
     >
-      <div class="px-3 py-1 text-[10px] uppercase tracking-wider text-zinc-500 font-semibold border-b border-white/8 mb-1">
-        Insert at {formatTimecodeMs(editor.currentTime)}
+      <div class="px-3 py-1 text-[10px] uppercase tracking-wider text-zinc-500 font-semibold border-b border-white/8 mb-1 flex items-center justify-between gap-2">
+        <span>Append at {formatTimecodeMs(editor.nextSceneStart)}</span>
+        <span class="mono-num text-[9px] text-amber-300/80 normal-case">Key: A</span>
       </div>
       {#each CARD_TYPES as ct}
+        {@const isLast = editor.lastAddedSceneType === ct.type}
         <button
-          class="w-full text-left px-3 py-1.5 text-xs text-zinc-200 hover:bg-amber-500/20 hover:text-amber-200 cursor-pointer transition-colors"
+          class="w-full text-left px-3 py-1.5 text-xs hover:bg-amber-500/20 hover:text-amber-200 cursor-pointer transition-colors flex items-center justify-between gap-2 {isLast
+            ? 'text-amber-200 bg-amber-500/10'
+            : 'text-zinc-200'}"
           onclick={() => {
-            editor.addSceneAt(editor.currentTime, ct.type);
+            editor.addSceneNext(ct.type);
             showAddMenu = false;
           }}
         >
-          {ct.label}
+          <span class="truncate">{ct.label}</span>
+          {#if isLast}
+            <kbd class="px-1 py-0.5 rounded bg-amber-400/20 border border-amber-400/35 text-[9px] mono-num text-amber-300 shrink-0">
+              A
+            </kbd>
+          {/if}
         </button>
       {/each}
     </div>

@@ -17,8 +17,9 @@ use tokio::sync::RwLock;
 use updater::{check_for_updates, current_app_version, open_https_url, UpdateCheckResult};
 use workspace::{
     create_episode, default_workspace_path, delete_episode, duplicate_episode,
-    import_file_into_episode, load_episode, save_brand_profile, save_dropped_bytes,
-    save_storyboard, scan_workspace, AssetFile, LoadedEpisode, WorkspaceOverview,
+    import_file_into_episode, import_workspace_asset, load_episode, save_brand_profile,
+    save_dropped_bytes, save_storyboard, scan_workspace, AssetFile, LoadedEpisode,
+    WorkspaceOverview,
 };
 
 struct AppState {
@@ -55,15 +56,34 @@ async fn get_workspace_overview(
     state: State<'_, AppState>,
     workspace_path: Option<String>,
 ) -> Result<WorkspaceOverview, String> {
-    let root = if let Some(p) = workspace_path.filter(|s| !s.trim().is_empty()) {
+    if let Some(p) = workspace_path.filter(|s| !s.trim().is_empty()) {
         let pb = PathBuf::from(p);
+        let overview = scan_workspace(&pb, state.server_port, &state.server_token)?;
         *state.workspace_root.write().await = pb.clone();
-        state.media_server_state.set_root(pb.clone()).await;
-        pb
-    } else {
-        state.workspace_root.read().await.clone()
-    };
-    scan_workspace(&root, state.server_port, &state.server_token)
+        state.media_server_state.set_root(pb).await;
+        return Ok(overview);
+    }
+
+    let current = state.workspace_root.read().await.clone();
+    match scan_workspace(&current, state.server_port, &state.server_token) {
+        Ok(overview) => {
+            state.media_server_state.set_root(current).await;
+            Ok(overview)
+        }
+        Err(primary_err) => {
+            let fallback = default_workspace_path();
+            if fallback != current {
+                if let Ok(overview) =
+                    scan_workspace(&fallback, state.server_port, &state.server_token)
+                {
+                    *state.workspace_root.write().await = fallback.clone();
+                    state.media_server_state.set_root(fallback).await;
+                    return Ok(overview);
+                }
+            }
+            Err(primary_err)
+        }
+    }
 }
 
 #[tauri::command]
@@ -196,6 +216,16 @@ async fn cmd_import_media_file(
 }
 
 #[tauri::command]
+async fn cmd_import_workspace_asset(
+    state: State<'_, AppState>,
+    category: String,
+    source_path: String,
+) -> Result<AssetFile, String> {
+    let root = state.workspace_root.read().await.clone();
+    import_workspace_asset(&root, &category, &source_path)
+}
+
+#[tauri::command]
 async fn cmd_save_dropped_file(
     state: State<'_, AppState>,
     episode_id: String,
@@ -243,11 +273,18 @@ async fn cmd_master_audio(
     let meta = tokio::fs::metadata(&out_path)
         .await
         .map_err(|e| format!("Mastered audio missing: {e}"))?;
+    let modified_ms = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
     Ok(AssetFile {
         name: "vo_mastered.m4a".to_string(),
         path: out_path.to_string_lossy().into_owned(),
         kind: "audio".to_string(),
         size_bytes: meta.len(),
+        modified_ms,
     })
 }
 
@@ -267,11 +304,18 @@ async fn cmd_slice_video(
     let meta = tokio::fs::metadata(&out_path)
         .await
         .map_err(|e| format!("Sliced video missing: {e}"))?;
+    let modified_ms = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
     Ok(AssetFile {
         name: output_name,
         path: out_path.to_string_lossy().into_owned(),
         kind: "video".to_string(),
         size_bytes: meta.len(),
+        modified_ms,
     })
 }
 
@@ -395,6 +439,7 @@ pub fn run() {
             cmd_duplicate_episode,
             cmd_open_folder,
             cmd_import_media_file,
+            cmd_import_workspace_asset,
             cmd_save_dropped_file,
             cmd_read_text_file,
             cmd_probe_media,

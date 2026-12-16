@@ -598,6 +598,7 @@ fn guess_mime(path: &Path) -> &'static str {
         "m4a" | "aac" => "audio/mp4",
         "wav" => "audio/wav",
         "ogg" => "audio/ogg",
+        "flac" => "audio/flac",
         "jpg" | "jpeg" => "image/jpeg",
         "png" => "image/png",
         "webp" => "image/webp",

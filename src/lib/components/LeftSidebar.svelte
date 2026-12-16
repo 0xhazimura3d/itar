@@ -1,22 +1,44 @@
 <script lang="ts">
   import { open } from "@tauri-apps/plugin-dialog";
   import {
+    AlignCenter,
+    AlignLeft,
+    AlignRight,
+    ArrowDownWideNarrow,
+    ArrowUpNarrowWide,
+    Download,
+    Eye,
     FileAudio,
     FileText,
     Film,
+    FolderOpen,
     FolderPlus,
     Image as ImageIcon,
+    LayoutGrid,
+    List,
     Palette,
+    Plus,
     RefreshCw,
+    RotateCcw,
     Save,
+    Search,
     Sparkles,
     Upload,
-    Wand2
+    Wand2,
+    X
   } from "lucide-svelte";
   import { pathBasename, videoFrameUrl } from "../api";
   import { editor } from "../editor.svelte";
   import { isVideoFilename } from "../renderer/mediaCache";
+  import { resolveThumbnailConfig } from "../renderer/thumbnailRenderer";
   import { formatTimecodeMs } from "../srt";
+  import type {
+    ThumbnailAlign,
+    ThumbnailBgMode,
+    ThumbnailLayout,
+    ThumbnailPositionY,
+    ThumbnailScrimStyle
+  } from "../types";
   import Select, { type SelectOption } from "./ui/Select.svelte";
 
   const LAYOUT_OPTIONS: SelectOption[] = [
@@ -32,19 +54,186 @@
     { value: "editorial-pill", label: "Editorial Pill" }
   ];
 
+  const THUMB_LAYOUT_OPTIONS: SelectOption[] = [
+    { value: "cinematic", label: "Cinematic Full-Bleed" },
+    { value: "editorial-box", label: "Editorial Framed Card" },
+    { value: "magazine-bottom", label: "Magazine Accent Rail" },
+    { value: "evidence-dossier", label: "Evidence Paper Strip" }
+  ];
+
+  const THUMB_SCRIM_OPTIONS: SelectOption[] = [
+    { value: "center-radial", label: "Center Vignette" },
+    { value: "bottom-fade", label: "Bottom Gradient" },
+    { value: "top-bottom", label: "Top & Bottom Fade" },
+    { value: "uniform", label: "Uniform Dim" }
+  ];
+
+  let thumbMediaOptions = $derived<SelectOption[]>([
+    { value: "", label: "— Select project media —" },
+    ...(editor.episode?.visualFiles ?? [])
+      .filter((f) => !f.name.toLowerCase().endsWith(".svg"))
+      .map((f) => ({ value: f.name, label: f.name }))
+  ]);
+
+  let resolvedThumb = $derived.by(() => {
+    if (!editor.storyboard) return null;
+    return resolveThumbnailConfig(editor.storyboard, editor.activeProfile, editor.showCoverFrame0);
+  });
+
+  function toggleThumbHighlightWord(word: string) {
+    if (!resolvedThumb) return;
+    const clean = word.trim();
+    if (!clean) return;
+    const parts = resolvedThumb.highlightText.split(/\s+/).filter(Boolean);
+    const exists = parts.some((p) => p === clean);
+    const next = exists ? parts.filter((p) => p !== clean).join(" ") : [...parts, clean].join(" ");
+    editor.updateThumbnail({ highlightText: next });
+  }
+
+  function switchLeftTab(tab: "media" | "captions" | "thumbnail" | "brand") {
+    editor.activeLeftTab = tab;
+    if (tab === "thumbnail") {
+      editor.isPlaying = false;
+      editor.previewingThumbnail = true;
+    } else if (editor.previewingThumbnail) {
+      editor.previewingThumbnail = false;
+    }
+  }
+
   let bgmOptions = $derived<SelectOption[]>([
     { value: "", label: "No BGM track" },
     ...(editor.workspace?.music ?? []).map((t) => ({ value: t.name, label: t.name }))
   ]);
 
+  let textureOptions = $derived<SelectOption[]>([
+    { value: "", label: "No texture" },
+    ...(editor.workspace?.textures ?? []).map((t) => ({ value: t.name, label: t.name }))
+  ]);
+
+  type MediaSortMode = "name" | "modified" | "kind" | "size";
+  type MediaSortDir = "asc" | "desc";
+  type MediaViewMode = "grid" | "list";
+
+  const MEDIA_VIEW_STORAGE_KEY = "itar:media-view-mode-v1";
+  const MEDIA_SORT_STORAGE_KEY = "itar:media-sort-mode-v1";
+  const MEDIA_SORT_DIR_STORAGE_KEY = "itar:media-sort-dir-v1";
+
+  const MEDIA_SORT_OPTIONS: SelectOption[] = [
+    { value: "name", label: "Name" },
+    { value: "modified", label: "Date Modified" },
+    { value: "kind", label: "Type" },
+    { value: "size", label: "Size" }
+  ];
+
+  function loadStoredString<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
+    if (typeof window === "undefined") return fallback;
+    try {
+      const val = window.localStorage.getItem(key) as T | null;
+      if (val && allowed.includes(val)) return val;
+    } catch {
+      // ignore
+    }
+    return fallback;
+  }
+
+  function saveStoredString(key: string, value: string) {
+    if (typeof window === "undefined") return;
+    try {
+      window.localStorage.setItem(key, value);
+    } catch {
+      // ignore
+    }
+  }
+
   let hideSvgPlaceholders = $state(true);
+  let mediaSearch = $state("");
+  let mediaSortMode = $state<MediaSortMode>(
+    loadStoredString(MEDIA_SORT_STORAGE_KEY, ["name", "modified", "kind", "size"] as const, "name")
+  );
+  let mediaSortDir = $state<MediaSortDir>(
+    loadStoredString(MEDIA_SORT_DIR_STORAGE_KEY, ["asc", "desc"] as const, "asc")
+  );
+  let mediaViewMode = $state<MediaViewMode>(
+    loadStoredString(MEDIA_VIEW_STORAGE_KEY, ["grid", "list"] as const, "grid")
+  );
   let captionSearch = $state("");
   let mastering = $state(false);
 
-  let visibleVisuals = $derived.by(() => {
+  function handleMediaSortChange(next: string) {
+    const mode = next as MediaSortMode;
+    mediaSortMode = mode;
+    mediaSortDir = mode === "modified" || mode === "size" ? "desc" : "asc";
+    saveStoredString(MEDIA_SORT_STORAGE_KEY, mediaSortMode);
+    saveStoredString(MEDIA_SORT_DIR_STORAGE_KEY, mediaSortDir);
+  }
+
+  function toggleMediaSortDir() {
+    mediaSortDir = mediaSortDir === "asc" ? "desc" : "asc";
+    saveStoredString(MEDIA_SORT_DIR_STORAGE_KEY, mediaSortDir);
+  }
+
+  function setMediaViewMode(mode: MediaViewMode) {
+    mediaViewMode = mode;
+    saveStoredString(MEDIA_VIEW_STORAGE_KEY, mode);
+  }
+
+  function formatBytes(bytes: number): string {
+    if (!bytes || bytes <= 0) return "0 B";
+    if (bytes < 1024) return `${bytes} B`;
+    const kb = bytes / 1024;
+    if (kb < 1024) return `${kb < 10 ? kb.toFixed(1) : Math.round(kb)} KB`;
+    const mb = kb / 1024;
+    if (mb < 1024) return `${mb < 10 ? mb.toFixed(1) : Math.round(mb)} MB`;
+    return `${(mb / 1024).toFixed(2)} GB`;
+  }
+
+  function fileExtLabel(name: string): string {
+    const idx = name.lastIndexOf(".");
+    if (idx === -1 || idx === name.length - 1) return "FILE";
+    return name.slice(idx + 1).toUpperCase();
+  }
+
+  let baseVisuals = $derived.by(() => {
     const files = editor.episode?.visualFiles ?? [];
     if (!hideSvgPlaceholders) return files;
     return files.filter((f) => !f.name.toLowerCase().endsWith(".svg"));
+  });
+
+  let usedMediaCounts = $derived.by(() => {
+    const counts: Record<string, number> = {};
+    for (const s of editor.storyboard?.scenes ?? []) {
+      if (s.mediaFile) counts[s.mediaFile] = (counts[s.mediaFile] ?? 0) + 1;
+    }
+    return counts;
+  });
+
+  let visibleVisuals = $derived.by(() => {
+    const q = mediaSearch.trim().toLowerCase();
+    const filtered = q
+      ? baseVisuals.filter(
+          (f) => f.name.toLowerCase().includes(q) || f.kind.toLowerCase().includes(q)
+        )
+      : baseVisuals;
+
+    const dir = mediaSortDir === "asc" ? 1 : -1;
+    const compareName = (a: string, b: string) =>
+      a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
+
+    return [...filtered].sort((a, b) => {
+      if (mediaSortMode === "name") {
+        return compareName(a.name, b.name) * dir;
+      }
+      if (mediaSortMode === "modified") {
+        const diff = (a.modifiedMs ?? 0) - (b.modifiedMs ?? 0);
+        return diff !== 0 ? diff * dir : compareName(a.name, b.name);
+      }
+      if (mediaSortMode === "size") {
+        const diff = (a.sizeBytes ?? 0) - (b.sizeBytes ?? 0);
+        return diff !== 0 ? diff * dir : compareName(a.name, b.name);
+      }
+      const kindDiff = a.kind.localeCompare(b.kind);
+      return kindDiff !== 0 ? kindDiff * dir : compareName(a.name, b.name);
+    });
   });
 
   let filteredCaptions = $derived.by(() => {
@@ -129,10 +318,81 @@
     }
   }
 
+  async function pickWorkspaceAssets(category: "music" | "sfx" | "textures" | "fonts") {
+    if (!editor.workspace) return;
+    const config = {
+      music: {
+        title: "Import Background Music (BGM)",
+        filterName: "Audio",
+        extensions: ["mp3", "m4a", "wav", "aac", "ogg", "flac"]
+      },
+      sfx: {
+        title: "Import Transition Sound Effects (SFX)",
+        filterName: "Audio",
+        extensions: ["mp3", "m4a", "wav", "aac", "ogg", "flac"]
+      },
+      textures: {
+        title: "Import Background Textures",
+        filterName: "Images",
+        extensions: ["jpg", "jpeg", "png", "webp", "gif", "svg"]
+      },
+      fonts: {
+        title: "Import Custom Fonts",
+        filterName: "Fonts",
+        extensions: ["ttf", "otf", "woff", "woff2"]
+      }
+    }[category];
+
+    try {
+      const res = await open({
+        multiple: true,
+        title: config.title,
+        filters: [{ name: config.filterName, extensions: config.extensions }]
+      });
+      if (!res) return;
+      const paths = Array.isArray(res) ? res : [res];
+      if (!paths.length) return;
+      const imported = await editor.importWorkspaceAssets(category, paths);
+      const last = imported[imported.length - 1];
+      if (!last) return;
+
+      if (category === "music" && editor.storyboard) {
+        editor.updateSettings({ enableBgm: true, bgmFile: last.name });
+      } else if (category === "sfx") {
+        if (editor.storyboard && !editor.storyboard.settings.enableSfx) {
+          editor.updateSettings({ enableSfx: true });
+        }
+        editor.previewSfx(last.name);
+      } else if (category === "textures") {
+        editor.mutateActiveProfile((p) => {
+          p.background = {
+            ...p.background,
+            texture: last.name,
+            textureOpacity: p.background?.textureOpacity ?? 0.35
+          };
+        });
+      } else if (category === "fonts") {
+        const fam = last.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ");
+        if (editor.activeLeftTab === "thumbnail") {
+          editor.updateThumbnail({ fontFamily: fam });
+        } else {
+          editor.mutateActiveProfile((p) => {
+            p.typography.bodyUi = fam;
+          });
+        }
+      }
+    } catch (e) {
+      editor.errorMessage = `Asset import failed: ${e}`;
+    }
+  }
+
   const fontFamilies = $derived.by(() => {
     const set = new Set<string>(["Milan Display Black", "Amiri", "IBM Plex Sans Arabic", "JetBrains Mono"]);
     for (const p of editor.workspace?.profiles ?? []) {
       for (const f of p.typography?.fonts ?? []) set.add(f.family);
+    }
+    for (const asset of editor.workspace?.fonts ?? []) {
+      set.add(asset.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " "));
     }
     return Array.from(set);
   });
@@ -140,33 +400,46 @@
 
 <aside class="w-[310px] shrink-0 bg-[#13151c] border-r border-white/10 flex flex-col h-full overflow-hidden select-none">
   <!-- Tabs -->
-  <div class="grid grid-cols-3 bg-[#0f1117] border-b border-white/10 text-xs font-medium shrink-0">
+  <div class="grid grid-cols-4 bg-[#0f1117] border-b border-white/10 text-[11px] font-medium shrink-0">
     <button
-      class="py-2.5 flex items-center justify-center gap-1.5 border-b-2 transition cursor-pointer {editor.activeLeftTab === 'media'
+      class="py-2.5 flex items-center justify-center gap-1 border-b-2 transition cursor-pointer {editor.activeLeftTab === 'media'
         ? 'border-amber-400 text-amber-300 bg-[#151822]'
         : 'border-transparent text-zinc-400 hover:text-zinc-200'}"
-      onclick={() => (editor.activeLeftTab = "media")}
+      onclick={() => switchLeftTab("media")}
+      title="Project media files"
     >
-      <ImageIcon class="w-3.5 h-3.5" />
+      <ImageIcon class="w-3.5 h-3.5 shrink-0" />
       <span>Media</span>
     </button>
     <button
-      class="py-2.5 flex items-center justify-center gap-1.5 border-b-2 transition cursor-pointer {editor.activeLeftTab === 'captions'
+      class="py-2.5 flex items-center justify-center gap-1 border-b-2 transition cursor-pointer {editor.activeLeftTab === 'captions'
         ? 'border-amber-400 text-amber-300 bg-[#151822]'
         : 'border-transparent text-zinc-400 hover:text-zinc-200'}"
-      onclick={() => (editor.activeLeftTab = "captions")}
+      onclick={() => switchLeftTab("captions")}
+      title="SRT subtitles & caption beats"
     >
-      <FileText class="w-3.5 h-3.5" />
-      <span>SRT ({editor.storyboard?.captions.length ?? 0})</span>
+      <FileText class="w-3.5 h-3.5 shrink-0" />
+      <span>SRT</span>
     </button>
     <button
-      class="py-2.5 flex items-center justify-center gap-1.5 border-b-2 transition cursor-pointer {editor.activeLeftTab === 'brand'
+      class="py-2.5 flex items-center justify-center gap-1 border-b-2 transition cursor-pointer {editor.activeLeftTab === 'thumbnail'
         ? 'border-amber-400 text-amber-300 bg-[#151822]'
         : 'border-transparent text-zinc-400 hover:text-zinc-200'}"
-      onclick={() => (editor.activeLeftTab = "brand")}
+      onclick={() => switchLeftTab("thumbnail")}
+      title="Customize thumbnail & Cover Frame 0"
     >
-      <Palette class="w-3.5 h-3.5" />
-      <span>Template</span>
+      <Sparkles class="w-3.5 h-3.5 shrink-0" />
+      <span>Cover</span>
+    </button>
+    <button
+      class="py-2.5 flex items-center justify-center gap-1 border-b-2 transition cursor-pointer {editor.activeLeftTab === 'brand'
+        ? 'border-amber-400 text-amber-300 bg-[#151822]'
+        : 'border-transparent text-zinc-400 hover:text-zinc-200'}"
+      onclick={() => switchLeftTab("brand")}
+      title="Brand template & audio settings"
+    >
+      <Palette class="w-3.5 h-3.5 shrink-0" />
+      <span>Brand</span>
     </button>
   </div>
 
@@ -231,20 +504,107 @@
         </div>
       </div>
 
-      <!-- Visual Assets Grid -->
+      <!-- Media Search, Sort & View Controls -->
+      <div class="px-2.5 py-2 border-b border-white/8 bg-[#12141c] space-y-1.5 shrink-0">
+        <div class="relative">
+          <Search class="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            placeholder={`Search media (${baseVisuals.length})...`}
+            class="w-full bg-zinc-900/90 border border-white/12 rounded-md pl-7 pr-6 py-1 text-xs text-zinc-100 placeholder:text-zinc-500 outline-none focus:border-amber-400/80 transition"
+            bind:value={mediaSearch}
+          />
+          {#if mediaSearch}
+            <button
+              type="button"
+              class="absolute right-1.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-200 cursor-pointer p-0.5"
+              onclick={() => (mediaSearch = "")}
+              title="Clear search"
+            >
+              <X class="w-3 h-3" />
+            </button>
+          {/if}
+        </div>
+
+        <div class="flex items-center gap-1.5">
+          <Select
+            size="xs"
+            prefix="Sort:"
+            value={mediaSortMode}
+            options={MEDIA_SORT_OPTIONS}
+            onchange={handleMediaSortChange}
+            class="flex-1 min-w-0"
+            minMenuWidth={150}
+            title="Order media files"
+          />
+
+          <button
+            type="button"
+            class="p-1 rounded-md bg-[#151821] hover:bg-[#1a1e29] border border-white/12 text-zinc-300 hover:text-amber-300 transition cursor-pointer shrink-0"
+            onclick={toggleMediaSortDir}
+            title={mediaSortDir === "asc"
+              ? "Ascending order (click to reverse)"
+              : "Descending order (click to reverse)"}
+          >
+            {#if mediaSortDir === "asc"}
+              <ArrowUpNarrowWide class="w-3.5 h-3.5" />
+            {:else}
+              <ArrowDownWideNarrow class="w-3.5 h-3.5" />
+            {/if}
+          </button>
+
+          <div class="flex items-center bg-[#151821] border border-white/12 rounded-md p-0.5 shrink-0">
+            <button
+              type="button"
+              class="p-1 rounded transition cursor-pointer {mediaViewMode === 'grid'
+                ? 'bg-white/12 text-amber-300'
+                : 'text-zinc-500 hover:text-zinc-200'}"
+              onclick={() => setMediaViewMode("grid")}
+              title="Grid view"
+            >
+              <LayoutGrid class="w-3 h-3" />
+            </button>
+            <button
+              type="button"
+              class="p-1 rounded transition cursor-pointer {mediaViewMode === 'list'
+                ? 'bg-white/12 text-amber-300'
+                : 'text-zinc-500 hover:text-zinc-200'}"
+              onclick={() => setMediaViewMode("list")}
+              title="List view"
+            >
+              <List class="w-3 h-3" />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Visual Assets Grid / List -->
       <div class="flex-1 overflow-y-auto p-2.5">
-        {#if visibleVisuals.length === 0}
+        {#if baseVisuals.length === 0}
           <div class="h-44 border border-dashed border-white/15 rounded-lg flex flex-col items-center justify-center text-center p-4 text-zinc-500 text-xs gap-2">
             <FolderPlus class="w-6 h-6 text-zinc-600" />
             <p>Drop photos, videos, audio, or .srt files here</p>
           </div>
-        {:else}
+        {:else if visibleVisuals.length === 0}
+          <div class="h-36 border border-dashed border-white/12 rounded-lg flex flex-col items-center justify-center text-center p-4 text-zinc-500 text-xs gap-2">
+            <Search class="w-5 h-5 text-zinc-600" />
+            <p>No media matching "{mediaSearch}"</p>
+            <button
+              type="button"
+              class="px-2 py-1 rounded bg-white/6 hover:bg-white/12 text-zinc-300 text-[11px] cursor-pointer"
+              onclick={() => (mediaSearch = "")}
+            >
+              Clear search
+            </button>
+          </div>
+        {:else if mediaViewMode === "grid"}
           <div class="grid grid-cols-2 gap-2">
             {#each visibleVisuals as file (file.path)}
               {@const url = editor.fileUrl(file.path)}
               {@const isVid = isVideoFilename(file.name)}
               {@const probe = editor.mediaProbes[file.name]}
               {@const assignedToSelected = editor.selectedScene?.mediaFile === file.name}
+              {@const usedCount = usedMediaCounts[file.name] ?? 0}
               <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
               <div
                 draggable="true"
@@ -256,7 +616,7 @@
                 class="group relative rounded-lg overflow-hidden bg-zinc-900 border transition cursor-pointer {assignedToSelected
                   ? 'border-amber-400 ring-1 ring-amber-400'
                   : 'border-white/10 hover:border-amber-400/60'}"
-                title="Click to assign to selected scene, or drag onto any timeline slot"
+                title={`${file.name} — Click to assign to selected scene, or drag onto any timeline slot`}
               >
                 <div class="aspect-video bg-black flex items-center justify-center overflow-hidden relative">
                   {#if isVid}
@@ -281,11 +641,90 @@
                       class="w-full h-full object-cover pointer-events-none"
                     />
                   {/if}
+                  {#if usedCount > 0}
+                    <span
+                      class="absolute top-1 right-1 px-1 py-0.5 rounded bg-black/75 text-[9px] mono-num text-emerald-300 border border-emerald-400/30"
+                      title={`Used in ${usedCount} scene${usedCount === 1 ? "" : "s"}`}
+                    >
+                      ×{usedCount}
+                    </span>
+                  {/if}
                   <div class="absolute inset-0 bg-amber-400/0 group-hover:bg-amber-400/15 transition"></div>
                 </div>
                 <div class="px-1.5 py-1 text-[10px] text-zinc-300 truncate bg-[#151822]">
                   {file.name}
                 </div>
+              </div>
+            {/each}
+          </div>
+        {:else}
+          <div class="flex flex-col gap-1">
+            {#each visibleVisuals as file (file.path)}
+              {@const url = editor.fileUrl(file.path)}
+              {@const isVid = isVideoFilename(file.name)}
+              {@const probe = editor.mediaProbes[file.name]}
+              {@const assignedToSelected = editor.selectedScene?.mediaFile === file.name}
+              {@const usedCount = usedMediaCounts[file.name] ?? 0}
+              <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
+              <div
+                draggable="true"
+                ondragstart={(e) => onMediaDragStart(e, file.name)}
+                onclick={() => {
+                  const target = editor.selectedScene || editor.activeSceneAtPlayhead;
+                  if (target) editor.assignMediaToScene(target.id, file.name);
+                }}
+                class="group flex items-center gap-2 p-1.5 rounded-lg border transition cursor-pointer {assignedToSelected
+                  ? 'border-amber-400 bg-amber-400/10 ring-1 ring-amber-400/40'
+                  : 'border-white/8 bg-[#151822]/80 hover:border-amber-400/50 hover:bg-[#191d29]'}"
+                title={`${file.name} — Click to assign to selected scene, or drag onto any timeline slot`}
+              >
+                <div class="w-12 h-8 rounded bg-black overflow-hidden relative shrink-0 border border-white/10">
+                  {#if isVid}
+                    {@const thumbUrl = editor.workspace
+                      ? videoFrameUrl(editor.workspace.serverPort, file.path, 0.25, 160)
+                      : url}
+                    <img
+                      src={thumbUrl}
+                      alt={file.name}
+                      loading="lazy"
+                      class="w-full h-full object-cover pointer-events-none"
+                    />
+                  {:else}
+                    <img
+                      src={url}
+                      alt={file.name}
+                      loading="lazy"
+                      class="w-full h-full object-cover pointer-events-none"
+                    />
+                  {/if}
+                </div>
+
+                <div class="min-w-0 flex-1">
+                  <div class="text-[11px] font-medium text-zinc-200 truncate leading-tight">
+                    {file.name}
+                  </div>
+                  <div class="mt-0.5 flex items-center gap-1.5 text-[10px] mono-num text-zinc-500">
+                    {#if isVid}
+                      <span class="text-sky-300 flex items-center gap-0.5">
+                        <Film class="w-2.5 h-2.5" />
+                        {probe?.duration ? `${probe.duration.toFixed(1)}s` : "VID"}
+                      </span>
+                    {:else}
+                      <span class="text-indigo-300/90">{fileExtLabel(file.name)}</span>
+                    {/if}
+                    <span>•</span>
+                    <span>{formatBytes(file.sizeBytes)}</span>
+                  </div>
+                </div>
+
+                {#if usedCount > 0}
+                  <span
+                    class="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/30 text-[9px] mono-num text-emerald-300 shrink-0"
+                    title={`Used in ${usedCount} scene${usedCount === 1 ? "" : "s"}`}
+                  >
+                    ×{usedCount}
+                  </span>
+                {/if}
               </div>
             {/each}
           </div>
@@ -357,7 +796,549 @@
       </div>
     </div>
 
-  <!-- Tab 3: Live Visual Brand & Template Studio -->
+  <!-- Tab 3: Thumbnail & Cover Studio -->
+  {:else if editor.activeLeftTab === "thumbnail" && resolvedThumb}
+    {@const thumb = resolvedThumb}
+    {@const titleWords = thumb.title.split(/\s+/).filter(Boolean)}
+    {@const highlightedSet = new Set(thumb.highlightText.split(/\s+/).filter(Boolean))}
+    {@const bgIsVideo = thumb.bgMode === "media" && isVideoFilename(thumb.bgMediaFile)}
+    {@const bgVideoDur = bgIsVideo ? Math.max(0.5, editor.mediaProbes[thumb.bgMediaFile]?.duration ?? 10) : 10}
+    <div class="flex-1 overflow-y-auto p-3 space-y-4 text-xs">
+      <!-- Header Actions -->
+      <div class="space-y-2">
+        <div class="flex items-center gap-1.5">
+          <button
+            type="button"
+            class="flex-1 px-2.5 py-1.5 rounded-md text-[11px] font-medium flex items-center justify-center gap-1.5 border transition cursor-pointer {editor.previewingThumbnail
+              ? 'bg-amber-400/20 border-amber-400/50 text-amber-200'
+              : 'bg-white/5 border-white/10 text-zinc-300 hover:bg-white/10'}"
+            onclick={() => {
+              editor.isPlaying = false;
+              editor.previewingThumbnail = !editor.previewingThumbnail;
+            }}
+            title="Show thumbnail live on canvas regardless of playhead time"
+          >
+            <Eye class="w-3.5 h-3.5" />
+            <span>{editor.previewingThumbnail ? "Previewing" : "Preview"}</span>
+          </button>
+
+          <button
+            type="button"
+            class="flex-1 px-2.5 py-1.5 rounded-md bg-amber-400 hover:bg-amber-300 text-zinc-950 font-semibold text-[11px] flex items-center justify-center gap-1.5 transition cursor-pointer"
+            onclick={() => editor.requestThumbnailExport()}
+            title="Save full-resolution thumbnail PNG to 07_exports/"
+          >
+            <Download class="w-3.5 h-3.5" />
+            <span>Export PNG</span>
+          </button>
+
+          <button
+            type="button"
+            class="p-1.5 rounded-md bg-white/5 hover:bg-white/12 border border-white/10 text-zinc-400 hover:text-white transition cursor-pointer shrink-0"
+            onclick={() => editor.resetThumbnail()}
+            title="Reset thumbnail styling to defaults"
+          >
+            <RotateCcw class="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        <label class="flex items-center justify-between px-2 py-1.5 rounded-md bg-white/[0.03] border border-white/8 cursor-pointer">
+          <span class="text-[11px] text-zinc-200">Embed on Frame 0 (MP4 Cover)</span>
+          <input
+            type="checkbox"
+            class="accent-amber-400"
+            checked={thumb.enabled}
+            onchange={(e) => editor.setCoverFrame0((e.currentTarget as HTMLInputElement).checked)}
+          />
+        </label>
+      </div>
+
+      <!-- Text & Content -->
+      <section class="space-y-2 pt-2 border-t border-white/8">
+        <div class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Content & Text</div>
+
+        <label class="space-y-1 block">
+          <span class="text-[11px] text-zinc-400">Cover Title</span>
+          <textarea
+            rows="2"
+            placeholder="Enter thumbnail headline..."
+            class="w-full bg-zinc-900 border border-white/12 rounded-md px-2 py-1.5 text-xs text-white rtl-input leading-relaxed outline-none focus:border-amber-400"
+            value={thumb.title}
+            oninput={(e) =>
+              editor.updateThumbnail({ title: (e.currentTarget as HTMLTextAreaElement).value }, false)}
+          ></textarea>
+        </label>
+
+        {#if titleWords.length > 0}
+          <div class="space-y-1">
+            <span class="text-[10px] text-zinc-500 block">Tap words to highlight in accent color:</span>
+            <div class="flex flex-wrap gap-1 justify-end">
+              {#each titleWords as word, idx (`${word}-${idx}`)}
+                {@const isHi = highlightedSet.has(word)}
+                <button
+                  type="button"
+                  class="px-1.5 py-0.5 rounded text-[11px] rtl-input border cursor-pointer transition {isHi
+                    ? 'bg-amber-400 text-zinc-950 font-semibold border-amber-300'
+                    : 'bg-zinc-900 text-zinc-300 border-white/10 hover:border-amber-400/50'}"
+                  onclick={() => toggleThumbHighlightWord(word)}
+                >
+                  {word}
+                </button>
+              {/each}
+            </div>
+          </div>
+        {/if}
+
+        <label class="space-y-1 block">
+          <span class="text-[11px] text-zinc-400">Subtitle / Hook Line</span>
+          <input
+            type="text"
+            placeholder="Optional secondary line..."
+            class="w-full bg-zinc-900 border border-white/12 rounded-md px-2 py-1 text-xs text-white rtl-input outline-none focus:border-amber-400"
+            value={thumb.subtitle}
+            oninput={(e) =>
+              editor.updateThumbnail({ subtitle: (e.currentTarget as HTMLInputElement).value }, false)}
+          />
+        </label>
+
+        <label class="space-y-1 block">
+          <span class="text-[11px] text-zinc-400">Top Badge / Part Pill</span>
+          <input
+            type="text"
+            placeholder="e.g. الجزء ١  or  EP 01"
+            class="w-full bg-zinc-900 border border-white/12 rounded-md px-2 py-1 text-xs text-white rtl-input outline-none focus:border-amber-400"
+            value={thumb.badgeText}
+            oninput={(e) =>
+              editor.updateThumbnail({ badgeText: (e.currentTarget as HTMLInputElement).value }, false)}
+          />
+        </label>
+      </section>
+
+      <!-- Layout & Composition -->
+      <section class="space-y-2.5 pt-2 border-t border-white/8">
+        <div class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Layout & Placement</div>
+
+        <div class="space-y-1">
+          <span class="text-[11px] text-zinc-400 block">Style Preset</span>
+          <Select
+            size="xs"
+            value={thumb.layout}
+            options={THUMB_LAYOUT_OPTIONS}
+            onchange={(v) => editor.updateThumbnail({ layout: v as ThumbnailLayout })}
+          />
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <div class="space-y-1">
+            <span class="text-[11px] text-zinc-400 block">Vertical Anchor</span>
+            <div class="grid grid-cols-3 bg-[#151821] border border-white/12 rounded-md p-0.5 text-[10px]">
+              {#each (["top", "center", "bottom"] as const) as pos}
+                <button
+                  type="button"
+                  class="py-1 rounded capitalize cursor-pointer transition {thumb.positionY === pos
+                    ? 'bg-amber-400/20 text-amber-300 font-medium'
+                    : 'text-zinc-400 hover:text-zinc-200'}"
+                  onclick={() => editor.updateThumbnail({ positionY: pos as ThumbnailPositionY })}
+                >
+                  {pos}
+                </button>
+              {/each}
+            </div>
+          </div>
+
+          <div class="space-y-1">
+            <span class="text-[11px] text-zinc-400 block">Text Align</span>
+            <div class="grid grid-cols-3 bg-[#151821] border border-white/12 rounded-md p-0.5">
+              <button
+                type="button"
+                class="py-1 rounded flex items-center justify-center cursor-pointer transition {thumb.align === 'left'
+                  ? 'bg-amber-400/20 text-amber-300'
+                  : 'text-zinc-400 hover:text-zinc-200'}"
+                onclick={() => editor.updateThumbnail({ align: "left" as ThumbnailAlign })}
+                title="Align left"
+              >
+                <AlignLeft class="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                class="py-1 rounded flex items-center justify-center cursor-pointer transition {thumb.align === 'center'
+                  ? 'bg-amber-400/20 text-amber-300'
+                  : 'text-zinc-400 hover:text-zinc-200'}"
+                onclick={() => editor.updateThumbnail({ align: "center" as ThumbnailAlign })}
+                title="Align center"
+              >
+                <AlignCenter class="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                class="py-1 rounded flex items-center justify-center cursor-pointer transition {thumb.align === 'right'
+                  ? 'bg-amber-400/20 text-amber-300'
+                  : 'text-zinc-400 hover:text-zinc-200'}"
+                onclick={() => editor.updateThumbnail({ align: "right" as ThumbnailAlign })}
+                title="Align right (RTL)"
+              >
+                <AlignRight class="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <label class="space-y-1 block">
+          <div class="flex justify-between text-[11px] text-zinc-400">
+            <span>Fine Vertical Offset</span>
+            <span class="mono-num">{Math.round(thumb.offsetY)}px</span>
+          </div>
+          <input
+            type="range"
+            min="-400"
+            max="400"
+            step="5"
+            value={thumb.offsetY}
+            oninput={(e) =>
+              editor.updateThumbnail({ offsetY: Number((e.currentTarget as HTMLInputElement).value) }, false)}
+            class="w-full accent-amber-400"
+          />
+        </label>
+
+        <div class="space-y-1.5 pt-0.5">
+          <label class="flex items-center justify-between cursor-pointer">
+            <span class="text-zinc-300">Show Brand Top Logo</span>
+            <input
+              type="checkbox"
+              class="accent-amber-400"
+              checked={thumb.showLogo}
+              onchange={(e) =>
+                editor.updateThumbnail({ showLogo: (e.currentTarget as HTMLInputElement).checked })}
+            />
+          </label>
+          <label class="flex items-center justify-between cursor-pointer">
+            <span class="text-zinc-300">Accent Frame Border</span>
+            <input
+              type="checkbox"
+              class="accent-amber-400"
+              checked={thumb.showFrameBorder}
+              onchange={(e) =>
+                editor.updateThumbnail({ showFrameBorder: (e.currentTarget as HTMLInputElement).checked })}
+            />
+          </label>
+        </div>
+      </section>
+
+      <!-- Background & Lighting -->
+      <section class="space-y-2.5 pt-2 border-t border-white/8">
+        <div class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Background & Scrim</div>
+
+        <div class="grid grid-cols-3 bg-[#151821] border border-white/12 rounded-md p-0.5 text-[11px]">
+          {#each ([
+            { id: "frame0", label: "Frame 0" },
+            { id: "media", label: "Media" },
+            { id: "solid", label: "Solid" }
+          ] as const) as opt}
+            <button
+              type="button"
+              class="py-1 rounded cursor-pointer transition {thumb.bgMode === opt.id
+                ? 'bg-amber-400/20 text-amber-300 font-medium'
+                : 'text-zinc-400 hover:text-zinc-200'}"
+              onclick={() => editor.updateThumbnail({ bgMode: opt.id as ThumbnailBgMode })}
+            >
+              {opt.label}
+            </button>
+          {/each}
+        </div>
+
+        {#if thumb.bgMode === "media"}
+          <div class="space-y-2 p-2 rounded-md bg-black/25 border border-white/8">
+            <Select
+              size="xs"
+              value={thumb.bgMediaFile}
+              options={thumbMediaOptions}
+              onchange={(v) => editor.updateThumbnail({ bgMediaFile: v })}
+            />
+
+            {#if bgIsVideo}
+              <label class="space-y-1 block">
+                <div class="flex justify-between text-[10px] text-zinc-400">
+                  <span>Video Frame Time</span>
+                  <span class="mono-num">{thumb.bgVideoTimeSec.toFixed(2)}s</span>
+                </div>
+                <input
+                  type="range"
+                  min="0"
+                  max={bgVideoDur}
+                  step="0.05"
+                  value={Math.min(thumb.bgVideoTimeSec, bgVideoDur)}
+                  oninput={(e) =>
+                    editor.updateThumbnail(
+                      { bgVideoTimeSec: Number((e.currentTarget as HTMLInputElement).value) },
+                      false
+                    )}
+                  class="w-full accent-amber-400"
+                />
+              </label>
+            {/if}
+
+            <label class="space-y-1 block">
+              <div class="flex justify-between text-[10px] text-zinc-400">
+                <span>Zoom</span>
+                <span class="mono-num">{Math.round(thumb.bgScale * 100)}%</span>
+              </div>
+              <input
+                type="range"
+                min="0.6"
+                max="2.5"
+                step="0.02"
+                value={thumb.bgScale}
+                oninput={(e) =>
+                  editor.updateThumbnail({ bgScale: Number((e.currentTarget as HTMLInputElement).value) }, false)}
+                class="w-full accent-amber-400"
+              />
+            </label>
+
+            <div class="grid grid-cols-2 gap-2">
+              <label class="space-y-1">
+                <div class="flex justify-between text-[10px] text-zinc-400">
+                  <span>Pan X</span>
+                  <span class="mono-num">{Math.round(thumb.bgCropX)}</span>
+                </div>
+                <input
+                  type="range"
+                  min="-400"
+                  max="400"
+                  step="5"
+                  value={thumb.bgCropX}
+                  oninput={(e) =>
+                    editor.updateThumbnail({ bgCropX: Number((e.currentTarget as HTMLInputElement).value) }, false)}
+                  class="w-full accent-amber-400"
+                />
+              </label>
+              <label class="space-y-1">
+                <div class="flex justify-between text-[10px] text-zinc-400">
+                  <span>Pan Y</span>
+                  <span class="mono-num">{Math.round(thumb.bgCropY)}</span>
+                </div>
+                <input
+                  type="range"
+                  min="-400"
+                  max="400"
+                  step="5"
+                  value={thumb.bgCropY}
+                  oninput={(e) =>
+                    editor.updateThumbnail({ bgCropY: Number((e.currentTarget as HTMLInputElement).value) }, false)}
+                  class="w-full accent-amber-400"
+                />
+              </label>
+            </div>
+          </div>
+        {:else if thumb.bgMode === "solid"}
+          <label class="flex items-center justify-between gap-2">
+            <span class="text-[11px] text-zinc-400">Backdrop Color</span>
+            <input
+              type="color"
+              value={thumb.bgColor.startsWith("#") ? thumb.bgColor : "#0C0C0B"}
+              oninput={(e) =>
+                editor.updateThumbnail({ bgColor: (e.currentTarget as HTMLInputElement).value }, false)}
+              class="w-20 h-7 rounded bg-zinc-900 border border-white/15 cursor-pointer"
+            />
+          </label>
+        {/if}
+
+        <div class="space-y-1">
+          <span class="text-[11px] text-zinc-400 block">Scrim / Vignette</span>
+          <Select
+            size="xs"
+            value={thumb.scrimStyle}
+            options={THUMB_SCRIM_OPTIONS}
+            onchange={(v) => editor.updateThumbnail({ scrimStyle: v as ThumbnailScrimStyle })}
+          />
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <label class="space-y-1">
+            <div class="flex justify-between text-[10px] text-zinc-400">
+              <span>Dim</span>
+              <span class="mono-num">{Math.round(thumb.dimOpacity * 100)}%</span>
+            </div>
+            <input
+              type="range"
+              min="0"
+              max="0.92"
+              step="0.02"
+              value={thumb.dimOpacity}
+              oninput={(e) =>
+                editor.updateThumbnail({ dimOpacity: Number((e.currentTarget as HTMLInputElement).value) }, false)}
+              class="w-full accent-amber-400"
+            />
+          </label>
+
+          <label class="space-y-1">
+            <div class="flex justify-between text-[10px] text-zinc-400">
+              <span>Blur</span>
+              <span class="mono-num">{thumb.blurPx.toFixed(0)}px</span>
+            </div>
+            <input
+              type="range"
+              min="0"
+              max="24"
+              step="1"
+              value={thumb.blurPx}
+              oninput={(e) =>
+                editor.updateThumbnail({ blurPx: Number((e.currentTarget as HTMLInputElement).value) }, false)}
+              class="w-full accent-amber-400"
+            />
+          </label>
+        </div>
+      </section>
+
+      <!-- Typography & Colors -->
+      <section class="space-y-2.5 pt-2 border-t border-white/8">
+        <div class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Typography & Colors</div>
+
+        <div class="space-y-1">
+          <span class="text-[11px] text-zinc-400 block">Font Family</span>
+          <div class="flex items-center gap-1.5">
+            <Select
+              size="xs"
+              value={thumb.fontFamily}
+              options={fontFamilies.map((fam) => ({ value: fam, label: fam }))}
+              class="flex-1 min-w-0"
+              onchange={(v) => editor.updateThumbnail({ fontFamily: v })}
+            />
+            <button
+              type="button"
+              class="p-1.5 rounded-md bg-white/6 hover:bg-amber-400/20 border border-white/10 text-zinc-300 hover:text-amber-300 transition cursor-pointer shrink-0"
+              onclick={() => pickWorkspaceAssets("fonts")}
+              title="Import custom font (.ttf, .otf, .woff, .woff2)"
+            >
+              <Plus class="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <label class="space-y-1">
+            <div class="flex justify-between text-[10px] text-zinc-400">
+              <span>Title Size</span>
+              <span class="mono-num">{Math.round(thumb.titleSize)}px</span>
+            </div>
+            <input
+              type="range"
+              min="32"
+              max="160"
+              step="2"
+              value={thumb.titleSize}
+              oninput={(e) =>
+                editor.updateThumbnail({ titleSize: Number((e.currentTarget as HTMLInputElement).value) }, false)}
+              class="w-full accent-amber-400"
+            />
+          </label>
+
+          <label class="space-y-1">
+            <div class="flex justify-between text-[10px] text-zinc-400">
+              <span>Subtitle Size</span>
+              <span class="mono-num">{Math.round(thumb.subtitleSize)}px</span>
+            </div>
+            <input
+              type="range"
+              min="18"
+              max="84"
+              step="2"
+              value={thumb.subtitleSize}
+              oninput={(e) =>
+                editor.updateThumbnail({ subtitleSize: Number((e.currentTarget as HTMLInputElement).value) }, false)}
+              class="w-full accent-amber-400"
+            />
+          </label>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <label class="space-y-1">
+            <div class="flex justify-between text-[10px] text-zinc-400">
+              <span>Line Height</span>
+              <span class="mono-num">{thumb.lineHeight.toFixed(2)}</span>
+            </div>
+            <input
+              type="range"
+              min="0.95"
+              max="1.65"
+              step="0.03"
+              value={thumb.lineHeight}
+              oninput={(e) =>
+                editor.updateThumbnail({ lineHeight: Number((e.currentTarget as HTMLInputElement).value) }, false)}
+              class="w-full accent-amber-400"
+            />
+          </label>
+
+          <label class="space-y-1">
+            <div class="flex justify-between text-[10px] text-zinc-400">
+              <span>Outline</span>
+              <span class="mono-num">{Math.round(thumb.strokeWidth)}px</span>
+            </div>
+            <input
+              type="range"
+              min="0"
+              max="16"
+              step="1"
+              value={thumb.strokeWidth}
+              oninput={(e) =>
+                editor.updateThumbnail({ strokeWidth: Number((e.currentTarget as HTMLInputElement).value) }, false)}
+              class="w-full accent-amber-400"
+            />
+          </label>
+        </div>
+
+        <label class="space-y-1 block">
+          <div class="flex justify-between text-[10px] text-zinc-400">
+            <span>Drop Shadow</span>
+            <span class="mono-num">{Math.round(thumb.shadowStrength * 100)}%</span>
+          </div>
+          <input
+            type="range"
+            min="0"
+            max="1"
+            step="0.05"
+            value={thumb.shadowStrength}
+            oninput={(e) =>
+              editor.updateThumbnail({ shadowStrength: Number((e.currentTarget as HTMLInputElement).value) }, false)}
+            class="w-full accent-amber-400"
+          />
+        </label>
+
+        <div class="grid grid-cols-3 gap-2">
+          <label class="space-y-1">
+            <span class="text-[10px] text-zinc-400">Text</span>
+            <input
+              type="color"
+              value={thumb.textColor.startsWith("#") ? thumb.textColor : "#FAF4E8"}
+              oninput={(e) =>
+                editor.updateThumbnail({ textColor: (e.currentTarget as HTMLInputElement).value }, false)}
+              class="w-full h-7 rounded bg-zinc-900 border border-white/15 cursor-pointer"
+            />
+          </label>
+          <label class="space-y-1">
+            <span class="text-[10px] text-zinc-400">Accent</span>
+            <input
+              type="color"
+              value={thumb.accentColor.startsWith("#") ? thumb.accentColor : "#F5C518"}
+              oninput={(e) =>
+                editor.updateThumbnail({ accentColor: (e.currentTarget as HTMLInputElement).value }, false)}
+              class="w-full h-7 rounded bg-zinc-900 border border-white/15 cursor-pointer"
+            />
+          </label>
+          <label class="space-y-1">
+            <span class="text-[10px] text-zinc-400">Outline</span>
+            <input
+              type="color"
+              value={thumb.strokeColor.startsWith("#") ? thumb.strokeColor : "#0C0C0B"}
+              oninput={(e) =>
+                editor.updateThumbnail({ strokeColor: (e.currentTarget as HTMLInputElement).value }, false)}
+              class="w-full h-7 rounded bg-zinc-900 border border-white/15 cursor-pointer"
+            />
+          </label>
+        </div>
+      </section>
+    </div>
+
+  <!-- Tab 4: Live Visual Brand & Template Studio -->
   {:else if editor.activeLeftTab === "brand"}
     {@const prof = editor.activeProfile}
     <div class="flex-1 overflow-y-auto p-3 space-y-4 text-xs">
@@ -411,16 +1392,27 @@
 
         <div class="space-y-1 block">
           <span class="text-[11px] text-zinc-400 block">Caption Font Family</span>
-          <Select
-            size="xs"
-            value={prof.typography.bodyUi}
-            options={fontFamilies.map((fam) => ({ value: fam, label: fam }))}
-            onchange={(v) => {
-              editor.mutateActiveProfile((p) => {
-                p.typography.bodyUi = v;
-              });
-            }}
-          />
+          <div class="flex items-center gap-1.5">
+            <Select
+              size="xs"
+              value={prof.typography.bodyUi}
+              options={fontFamilies.map((fam) => ({ value: fam, label: fam }))}
+              class="flex-1 min-w-0"
+              onchange={(v) => {
+                editor.mutateActiveProfile((p) => {
+                  p.typography.bodyUi = v;
+                });
+              }}
+            />
+            <button
+              type="button"
+              class="p-1.5 rounded-md bg-white/6 hover:bg-amber-400/20 border border-white/10 text-zinc-300 hover:text-amber-300 transition cursor-pointer shrink-0"
+              onclick={() => pickWorkspaceAssets("fonts")}
+              title="Import custom font into _brand/fonts/"
+            >
+              <Plus class="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
 
         <div class="grid grid-cols-2 gap-2">
@@ -503,6 +1495,68 @@
               class="w-full h-7 rounded bg-zinc-900 border border-white/15 cursor-pointer"
             />
           </label>
+        </div>
+        <div class="space-y-2 pt-2 border-t border-white/6">
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] text-zinc-400">Background Texture</span>
+            <button
+              type="button"
+              class="px-1.5 py-0.5 rounded bg-white/6 hover:bg-amber-400/20 border border-white/10 text-[10px] text-zinc-300 hover:text-amber-200 flex items-center gap-1 cursor-pointer transition"
+              onclick={() => pickWorkspaceAssets("textures")}
+              title="Import image textures into _assets/textures/"
+            >
+              <Plus class="w-3 h-3" />
+              <span>Import</span>
+            </button>
+          </div>
+          <Select
+            size="xs"
+            value={prof.background?.texture || ""}
+            options={textureOptions}
+            onchange={(v) => {
+              editor.mutateActiveProfile((p) => {
+                p.background = { ...p.background, texture: v || undefined };
+              });
+            }}
+          />
+          {#if prof.background?.texture}
+            <label class="flex items-center justify-between cursor-pointer">
+              <span class="text-[11px] text-zinc-300">Full Background (Opaque)</span>
+              <input
+                type="checkbox"
+                class="accent-amber-400"
+                checked={Boolean(prof.background?.fullBackground)}
+                onchange={(e) => {
+                  const checked = (e.currentTarget as HTMLInputElement).checked;
+                  editor.mutateActiveProfile((p) => {
+                    p.background = { ...p.background, fullBackground: checked };
+                  });
+                }}
+              />
+            </label>
+            {#if !prof.background?.fullBackground}
+              <label class="space-y-1 block">
+                <div class="flex justify-between text-[11px] text-zinc-400">
+                  <span>Texture Opacity</span>
+                  <span class="mono-num">{Math.round((prof.background?.textureOpacity ?? 0.35) * 100)}%</span>
+                </div>
+                <input
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.02"
+                  value={prof.background?.textureOpacity ?? 0.35}
+                  oninput={(e) => {
+                    const v = Number((e.currentTarget as HTMLInputElement).value);
+                    editor.mutateActiveProfile((p) => {
+                      p.background = { ...p.background, textureOpacity: v };
+                    });
+                  }}
+                  class="w-full accent-amber-400"
+                />
+              </label>
+            {/if}
+          {/if}
         </div>
       </section>
 
@@ -628,12 +1682,23 @@
             />
           </label>
 
-          <Select
-            size="xs"
-            value={editor.storyboard.settings.bgmFile || ""}
-            options={bgmOptions}
-            onchange={(v) => editor.updateSettings({ bgmFile: v })}
-          />
+          <div class="flex items-center gap-1.5">
+            <Select
+              size="xs"
+              value={editor.storyboard.settings.bgmFile || ""}
+              options={bgmOptions}
+              class="flex-1 min-w-0"
+              onchange={(v) => editor.updateSettings({ bgmFile: v })}
+            />
+            <button
+              type="button"
+              class="p-1.5 rounded-md bg-white/6 hover:bg-amber-400/20 border border-white/10 text-zinc-300 hover:text-amber-300 transition cursor-pointer shrink-0"
+              onclick={() => pickWorkspaceAssets("music")}
+              title="Import BGM track into _assets/music/"
+            >
+              <Plus class="w-3.5 h-3.5" />
+            </button>
+          </div>
 
           <label class="space-y-1 block">
             <div class="flex justify-between text-[11px] text-zinc-400">
@@ -652,18 +1717,80 @@
             />
           </label>
 
-          <label class="flex items-center justify-between cursor-pointer">
-            <span class="text-zinc-300">Enable Transition SFX</span>
-            <input
-              type="checkbox"
-              class="accent-amber-400"
-              checked={editor.storyboard.settings.enableSfx}
-              onchange={(e) =>
-                editor.updateSettings({ enableSfx: (e.currentTarget as HTMLInputElement).checked })}
-            />
-          </label>
+          <div class="flex items-center justify-between gap-2">
+            <label class="flex items-center gap-2 cursor-pointer flex-1">
+              <input
+                type="checkbox"
+                class="accent-amber-400"
+                checked={editor.storyboard.settings.enableSfx}
+                onchange={(e) =>
+                  editor.updateSettings({ enableSfx: (e.currentTarget as HTMLInputElement).checked })}
+              />
+              <span class="text-zinc-300">
+                Transition SFX <span class="text-zinc-500 mono-num text-[10px]">({editor.workspace?.sfx.length ?? 0})</span>
+              </span>
+            </label>
+            <button
+              type="button"
+              class="px-1.5 py-0.5 rounded bg-white/6 hover:bg-amber-400/20 border border-white/10 text-[10px] text-zinc-300 hover:text-amber-200 flex items-center gap-1 cursor-pointer transition shrink-0"
+              onclick={() => pickWorkspaceAssets("sfx")}
+              title="Import SFX audio into _assets/sfx/"
+            >
+              <Plus class="w-3 h-3" />
+              <span>Import</span>
+            </button>
+          </div>
+
+          {#if editor.storyboard.settings.enableSfx}
+            <label class="space-y-1 block">
+              <div class="flex justify-between text-[11px] text-zinc-400">
+                <span>SFX Volume</span>
+                <span class="mono-num">{Math.round((editor.storyboard.settings.sfxVolume ?? 0.35) * 100)}%</span>
+              </div>
+              <input
+                type="range"
+                min="0"
+                max="1"
+                step="0.02"
+                value={editor.storyboard.settings.sfxVolume ?? 0.35}
+                oninput={(e) =>
+                  editor.updateSettings({ sfxVolume: Number((e.currentTarget as HTMLInputElement).value) })}
+                class="w-full accent-amber-400"
+              />
+            </label>
+            {#if (editor.workspace?.sfx.length ?? 0) === 0}
+              <p class="text-[10px] text-amber-300/80">
+                Click <strong class="text-amber-200">+ Import</strong> above to add transition sound effects.
+              </p>
+            {/if}
+          {/if}
         </section>
       {/if}
+
+      <!-- Workspace Shared Asset Folders -->
+      <section class="space-y-2 pt-2 border-t border-white/8">
+        <div class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Workspace Asset Library</div>
+        <div class="grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            class="px-2 py-1.5 rounded bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] text-zinc-300 flex items-center justify-center gap-1.5 cursor-pointer transition"
+            onclick={() => editor.openWorkspaceSubfolder("_assets")}
+            title="Open _assets folder (music, sfx, textures) in file manager"
+          >
+            <FolderOpen class="w-3.5 h-3.5 text-amber-400" />
+            <span>Open _assets</span>
+          </button>
+          <button
+            type="button"
+            class="px-2 py-1.5 rounded bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] text-zinc-300 flex items-center justify-center gap-1.5 cursor-pointer transition"
+            onclick={() => editor.refreshWorkspace()}
+            title="Re-scan BGM, SFX, textures, and fonts from disk"
+          >
+            <RefreshCw class="w-3.5 h-3.5 text-sky-400" />
+            <span>Refresh</span>
+          </button>
+        </div>
+      </section>
     </div>
   {/if}
 </aside>

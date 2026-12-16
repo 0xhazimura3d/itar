@@ -131,13 +131,16 @@
       } else if (e.key === "ArrowDown") {
         e.preventDefault();
         editor.jumpToScene(1);
-      } else if (e.key.toLowerCase() === "s") {
+      } else if (e.key.toLowerCase() === "a" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        editor.addSceneNext();
+      } else if (e.key.toLowerCase() === "s" && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         editor.splitSceneAt(editor.currentTime);
-      } else if (e.key.toLowerCase() === "m" && editor.selectedSceneId) {
+      } else if (e.key.toLowerCase() === "m" && !e.ctrlKey && !e.metaKey && !e.altKey && editor.selectedSceneId) {
         e.preventDefault();
         editor.mergeSceneWithNext(editor.selectedSceneId);
-      } else if (e.key.toLowerCase() === "n") {
+      } else if (e.key.toLowerCase() === "n" && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         editor.snapEnabled = !editor.snapEnabled;
       } else if (e.key === "=" || e.key === "+") {
@@ -308,6 +311,7 @@
       <div class="hidden md:flex items-center gap-3 text-[10px] mono-num">
         <span>Space: Play</span>
         <span>←/→: Frame (Alt: 1ms)</span>
+        <span>A: Add Scene</span>
         <span>S: Split</span>
         <span>M: Merge</span>
         <span>N: Snap</span>

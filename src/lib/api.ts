@@ -103,6 +103,15 @@ export const api = {
       customName: customName || null
     }),
 
+  importWorkspaceAsset: (
+    category: "music" | "sfx" | "textures" | "fonts",
+    sourcePath: string
+  ) =>
+    invoke<AssetFile>("cmd_import_workspace_asset", {
+      category,
+      sourcePath
+    }),
+
   saveDroppedFile: (
     episodeId: string,
     subdir: "01_script-srt" | "02_audio" | "03_ai-visuals",

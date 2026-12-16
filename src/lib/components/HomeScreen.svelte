@@ -317,14 +317,24 @@
     <div class="pt-4 border-t border-white/8 space-y-2">
       <div class="flex items-center justify-between">
         <span class="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Workspace</span>
-        <button
-          type="button"
-          class="p-1 rounded hover:bg-white/8 text-zinc-400 hover:text-white transition cursor-pointer"
-          onclick={handleRefresh}
-          title="Refresh workspace projects"
-        >
-          <RefreshCw class="w-3 h-3 {refreshing ? 'animate-spin text-amber-300' : ''}" />
-        </button>
+        <div class="flex items-center gap-0.5">
+          <button
+            type="button"
+            class="p-1 rounded hover:bg-white/8 text-zinc-400 hover:text-amber-300 transition cursor-pointer"
+            onclick={() => editor.openWorkspaceSubfolder("")}
+            title="Open workspace folder in file manager"
+          >
+            <FolderOpen class="w-3 h-3" />
+          </button>
+          <button
+            type="button"
+            class="p-1 rounded hover:bg-white/8 text-zinc-400 hover:text-white transition cursor-pointer"
+            onclick={handleRefresh}
+            title="Refresh workspace projects"
+          >
+            <RefreshCw class="w-3 h-3 {refreshing ? 'animate-spin text-amber-300' : ''}" />
+          </button>
+        </div>
       </div>
       <div
         class="p-2.5 rounded-lg bg-[#151821] border border-white/8 space-y-1"
