@@ -1100,6 +1100,19 @@ class EditorStore {
     const start = roundMs(Math.max(0, timeSec));
     const end = roundMs(start + 3.0);
     const newId = this.generateSceneId();
+    const defaultLabels: Record<SceneType, string> = {
+      "media-slot": "New Visual Slot",
+      "pinned-photo": "Evidence Polaroid",
+      "document-highlight": "Document Highlight",
+      "dossier-card": "Dossier Card",
+      "board-intro": "Board Intro",
+      "hook-title": "Hook Title",
+      "quote-card": "Quote Card",
+      "stat-callout": "Stat Callout",
+      "comparison-split": "Comparison Split",
+      "outro-cta": "Outro CTA",
+      "brand-outro": "Brand Outro"
+    };
     const item: SceneItem = {
       id: newId,
       type,
@@ -1107,7 +1120,7 @@ class EditorStore {
       end,
       locked: false,
       surface: "carbon",
-      label: type === "media-slot" ? "New Visual Slot" : type,
+      label: defaultLabels[type] ?? "Scene",
       cueText: "",
       motion: "zoom-in-slow",
       mediaFile: "",

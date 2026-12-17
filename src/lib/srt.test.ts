@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   bootstrapScenesFromCaptions,
+  buildTimedWords,
   formatTimecodeMs,
   parseSrt,
   parseTimecodeMs,
@@ -52,5 +53,16 @@ describe("SRT & Millisecond Timecode Utils", () => {
     const { scenes } = bootstrapScenesFromCaptions(captions, [lockedScene], undefined, 8);
     expect(scenes.some((s) => s.id === "locked-01" && s.mediaFile === "hero.mp4")).toBe(true);
     expect(scenes.length).toBe(2);
+  });
+
+  test("builds contiguous monotonic spoken word timings for Arabic captions", () => {
+    const timed = buildTimedWords("حماس تقول أنها تؤمن", 1.0, 3.0);
+    expect(timed.length).toBe(4);
+    expect(timed[0].start).toBe(1.0);
+    expect(timed[timed.length - 1].end).toBe(3.0);
+    for (let i = 0; i < timed.length; i++) {
+      expect(timed[i].end).toBeGreaterThan(timed[i].start);
+      if (i > 0) expect(timed[i].start).toBe(timed[i - 1].end);
+    }
   });
 });

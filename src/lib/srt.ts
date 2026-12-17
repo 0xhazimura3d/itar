@@ -96,6 +96,9 @@ export function parseSrt(raw: string): RawSrtEntry[] {
   return entries;
 }
 
+const ARABIC_DIACRITICS_RE = /[\u064B-\u065F\u0670\u06D6-\u06ED]/g;
+const PUNCT_EDGE_RE = /[.,،؛;:!?؟…]+$/;
+
 export function buildTimedWords(text: string, start: number, end: number): CaptionWord[] {
   const rawWords = text
     .trim()
@@ -103,7 +106,11 @@ export function buildTimedWords(text: string, start: number, end: number): Capti
     .filter(Boolean);
   if (rawWords.length === 0) return [];
   const totalDur = Math.max(0.05, end - start);
-  const weights = rawWords.map((w) => Math.max(2, w.length));
+  const weights = rawWords.map((w) => {
+    const clean = w.replace(ARABIC_DIACRITICS_RE, "").replace(/[^\p{L}\p{N}]/gu, "");
+    const pauseBonus = PUNCT_EDGE_RE.test(w) ? 1.15 : 0;
+    return 1.6 + Math.max(1, clean.length) * 0.85 + pauseBonus;
+  });
   const sumW = weights.reduce((a, b) => a + b, 0);
   let cursor = start;
 

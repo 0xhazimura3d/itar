@@ -16,8 +16,8 @@
   import { api } from "../api";
   import { editor } from "../editor.svelte";
   import { isVideoFilename } from "../renderer/mediaCache";
-  import { roundMs } from "../srt";
-  import type { MotionPreset, SceneType, TransitionType } from "../types";
+  import { buildTimedWords, roundMs } from "../srt";
+  import type { CaptionBeat, MotionPreset, SceneType, TransitionType } from "../types";
   import Select, { type SelectOption } from "./ui/Select.svelte";
 
   let bakingSlice = $state(false);
@@ -132,6 +132,31 @@
     } finally {
       bakingSlice = false;
     }
+  }
+
+  function getResolvedCaptionWords(cap: CaptionBeat) {
+    const tokens = cap.text.trim().split(/\s+/).filter(Boolean);
+    if (cap.words && cap.words.length === tokens.length && cap.words.length > 0) {
+      return cap.words;
+    }
+    return buildTimedWords(cap.text, cap.start, cap.end);
+  }
+
+  function updateCaptionWordStart(cap: CaptionBeat, wordIdx: number, rawStart: number) {
+    const list = getResolvedCaptionWords(cap).map((w) => ({ ...w }));
+    if (wordIdx < 0 || wordIdx >= list.length) return;
+    const minT = wordIdx === 0 ? cap.start : roundMs(list[wordIdx - 1].start + 0.02);
+    const maxT =
+      wordIdx === list.length - 1 ? roundMs(cap.end - 0.02) : roundMs(list[wordIdx + 1].end - 0.02);
+    const nextStart = roundMs(Math.max(minT, Math.min(maxT, rawStart)));
+    list[wordIdx].start = nextStart;
+    if (wordIdx > 0) {
+      list[wordIdx - 1].end = nextStart;
+    }
+    if (list[wordIdx].end <= nextStart) {
+      list[wordIdx].end = roundMs(Math.min(cap.end, nextStart + 0.05));
+    }
+    editor.updateCaption(cap.id, { words: list });
   }
 </script>
 
@@ -552,6 +577,7 @@
           <span class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Polaroid Caption</span>
           <input
             type="text"
+            placeholder="Shown on bottom torn paper (or photo chin when SRT is active)..."
             class="w-full bg-zinc-900 border border-white/12 rounded px-2 py-1.5 text-xs text-white rtl-input"
             value={String(scene.props?.caption || "")}
             oninput={(e) =>
@@ -742,6 +768,7 @@
       {@const cap = editor.selectedCaption}
       {@const capDur = roundMs(cap.end - cap.start)}
       {@const words = cap.text.trim().split(/\s+/).filter(Boolean)}
+      {@const timedWords = getResolvedCaptionWords(cap)}
 
       <section class="space-y-2">
         <span class="text-[11px] text-zinc-400 block">Caption Text (RTL / Bilingual)</span>
@@ -770,6 +797,66 @@
           </div>
         </div>
       </section>
+
+      {#if timedWords.length > 0}
+        <section class="space-y-1.5 pt-2.5 border-t border-white/8">
+          <div class="flex items-center justify-between">
+            <span class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">
+              Spoken Word Sync
+            </span>
+            <button
+              class="text-[10px] text-zinc-400 hover:text-amber-300 flex items-center gap-0.5 cursor-pointer"
+              onclick={() =>
+                editor.updateCaption(cap.id, {
+                  words: buildTimedWords(cap.text, cap.start, cap.end)
+                })}
+              title="Auto-distribute word timings evenly across caption duration"
+            >
+              <RotateCcw class="w-2.5 h-2.5" />
+              Auto
+            </button>
+          </div>
+          <div class="space-y-1 max-h-36 overflow-y-auto pr-0.5">
+            {#each timedWords as tw, wi}
+              {@const isWordActive = editor.currentTime >= tw.start && editor.currentTime < tw.end}
+              <div
+                class="flex items-center gap-1.5 px-1.5 py-1 rounded border text-[11px] {isWordActive
+                  ? 'bg-amber-400/15 border-amber-400/45'
+                  : 'bg-zinc-900/70 border-white/8'}"
+              >
+                <button
+                  class="flex-1 text-right rtl-input truncate cursor-pointer {isWordActive
+                    ? 'text-amber-300 font-semibold'
+                    : 'text-zinc-200 hover:text-white'}"
+                  onclick={() => editor.seek(tw.start)}
+                  title="Seek playhead to this word"
+                >
+                  {tw.word}
+                </button>
+                <input
+                  type="number"
+                  step="0.01"
+                  min={cap.start}
+                  max={cap.end}
+                  class="w-16 bg-zinc-950 border border-white/10 rounded px-1 py-0.5 text-[10px] mono-num text-zinc-200 text-center"
+                  value={tw.start}
+                  onchange={(e) => {
+                    const v = parseFloat((e.currentTarget as HTMLInputElement).value);
+                    if (!Number.isNaN(v)) updateCaptionWordStart(cap, wi, v);
+                  }}
+                />
+                <button
+                  class="px-1.5 py-0.5 rounded bg-white/6 hover:bg-amber-400/20 hover:text-amber-200 text-[9px] text-zinc-400 cursor-pointer shrink-0"
+                  onclick={() => updateCaptionWordStart(cap, wi, editor.currentTime)}
+                  title="Set this word's spoken start time to current playhead"
+                >
+                  Now
+                </button>
+              </div>
+            {/each}
+          </div>
+        </section>
+      {/if}
 
       <section class="space-y-2 pt-2.5 border-t border-white/8">
         <div class="flex items-center justify-between">

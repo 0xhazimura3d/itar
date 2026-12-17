@@ -171,7 +171,7 @@ export function getVideoUnderlayState(
   let targetScene: SceneItem | null = null;
   let blurPx = 0;
 
-  if (activeScene.type === "media-slot") {
+  if (activeScene.type === "media-slot" || activeScene.type === "pinned-photo") {
     targetScene = activeScene;
   } else if (
     activeScene.type === "brand-outro" &&
@@ -279,6 +279,7 @@ export function getTransitionMediaAtTime(
     videoTimeSec: number;
   }> = [];
 
+  const pushedIds = new Set<string>();
   const pushScene = (sc: SceneItem, sampleTime: number) => {
     let target = sc;
     if (
@@ -288,11 +289,12 @@ export function getTransitionMediaAtTime(
       const prev = [...scenes].reverse().find((s) => s.start < sc.start && s.mediaFile);
       if (prev) target = prev;
     }
-    if (!target.mediaFile) return;
+    if (!target.mediaFile || pushedIds.has(target.id)) return;
     const url = data.resolveVisualUrl(target.mediaFile);
     if (!url) return;
     const absPath = data.resolveVisualPath?.(target.mediaFile) ?? "";
     const clipDur = data.mediaDurations?.[target.mediaFile];
+    pushedIds.add(target.id);
     items.push({
       sceneId: target.id,
       mediaFile: target.mediaFile,
@@ -303,17 +305,65 @@ export function getTransitionMediaAtTime(
     });
   };
 
-  pushScene(active, timeSec);
+  const pushPinnedStack = (idx: number, sampleTime: number) => {
+    const stackDepth = clamp(data.profile.board?.stackDepth ?? 3, 1, 5);
+    const stack = getPinnedPhotoStack(scenes, idx, stackDepth);
+    for (let i = 0; i < stack.length; i++) {
+      const entry = stack[i];
+      const isTop = i === stack.length - 1;
+      const t = isTop ? sampleTime : Math.max(entry.scene.start, entry.scene.end - 0.001);
+      pushScene(entry.scene, t);
+    }
+  };
+
+  if (active.type === "pinned-photo") {
+    pushPinnedStack(resolvedIdx, timeSec);
+  } else {
+    pushScene(active, timeSec);
+  }
 
   const transType = active.transition || "none";
   const transDur = Math.max(0.05, Math.min(active.transitionDuration ?? 0.35, (active.end - active.start) * 0.85));
   const localSec = timeSec - active.start;
   if (transType !== "none" && localSec >= 0 && localSec < transDur && resolvedIdx > 0) {
     const prevScene = scenes[resolvedIdx - 1];
-    pushScene(prevScene, Math.min(prevScene.end - 0.001, timeSec));
+    const prevSample = Math.min(prevScene.end - 0.001, timeSec);
+    if (prevScene.type === "pinned-photo") {
+      pushPinnedStack(resolvedIdx - 1, prevSample);
+    } else {
+      pushScene(prevScene, prevSample);
+    }
   }
 
   return items;
+}
+
+const PINNED_STACK_POSES: Array<{ deg: number; dx: number; dy: number }> = [
+  { deg: -4.2, dx: -18, dy: -8 },
+  { deg: 3.6, dx: 20, dy: 6 },
+  { deg: -1.6, dx: -6, dy: 14 },
+  { deg: 4.5, dx: -14, dy: 4 },
+  { deg: -3.2, dx: 16, dy: -6 },
+  { deg: 1.9, dx: 4, dy: 12 }
+];
+
+function getPinnedPhotoStack(
+  scenes: SceneItem[],
+  sceneIndex: number,
+  maxDepth = 3
+): Array<{ scene: SceneItem; index: number; pose: { deg: number; dx: number; dy: number } }> {
+  const stack: Array<{ scene: SceneItem; index: number; pose: { deg: number; dx: number; dy: number } }> = [];
+  const cap = Math.max(1, maxDepth);
+  for (let i = sceneIndex; i >= 0 && stack.length < cap; i--) {
+    const sc = scenes[i];
+    if (!sc || sc.type !== "pinned-photo") break;
+    stack.unshift({
+      scene: sc,
+      index: i,
+      pose: PINNED_STACK_POSES[i % PINNED_STACK_POSES.length]
+    });
+  }
+  return stack;
 }
 
 function drawCoverSource(
@@ -446,13 +496,14 @@ function resolveCachedVideoFrameImg(
   scene: SceneItem,
   data: RenderContextData,
   cache: MediaCache,
-  timeSec: number
+  timeSec: number,
+  allowGlobalOverride = true
 ): HTMLImageElement | null {
   const perSceneImg = data.overrideVideoImages?.[scene.id];
   if (perSceneImg && perSceneImg.naturalWidth > 0) {
     return perSceneImg;
   }
-  if (data.overrideVideoImage && data.overrideVideoImage.naturalWidth > 0) {
+  if (allowGlobalOverride && data.overrideVideoImage && data.overrideVideoImage.naturalWidth > 0) {
     return data.overrideVideoImage;
   }
   const mf = scene.mediaFile;
@@ -705,69 +756,420 @@ function drawMediaScene(
   }
 }
 
-function drawPinnedPhotoScene(
+const RTL_CHAR_RE = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
+
+function isRtlText(text: string): boolean {
+  return RTL_CHAR_RE.test(text);
+}
+
+function computeKenBurns(
+  motion: SceneItem["motion"],
+  progress: number,
+  amplitude = 1
+): { scale: number; x: number; y: number } {
+  switch (motion || "zoom-in") {
+    case "zoom-in-slow":
+      return {
+        scale: lerp(1.02, 1.09, progress),
+        x: 0,
+        y: lerp(0, -10 * amplitude, progress)
+      };
+    case "zoom-out":
+      return {
+        scale: lerp(1.14, 1.02, progress),
+        x: 0,
+        y: lerp(-8 * amplitude, 0, progress)
+      };
+    case "pan-left":
+      return {
+        scale: 1.12,
+        x: lerp(28 * amplitude, -28 * amplitude, progress),
+        y: 0
+      };
+    case "pan-right":
+      return {
+        scale: 1.12,
+        x: lerp(-28 * amplitude, 28 * amplitude, progress),
+        y: 0
+      };
+    case "static":
+      return { scale: 1, x: 0, y: 0 };
+    case "zoom-in":
+    default:
+      return {
+        scale: lerp(1.03, 1.15, progress),
+        x: 0,
+        y: lerp(0, -16 * amplitude, progress)
+      };
+  }
+}
+
+function tornEdgeOffset(index: number, seed: number, maxAmp: number): number {
+  const n1 = Math.sin(index * 1.91 + seed * 3.17) * 0.55;
+  const n2 = Math.cos(index * 4.73 + seed * 1.31) * 0.3;
+  const n3 = Math.sin(index * 9.37 + seed * 7.13) * 0.15;
+  return (n1 + n2 + n3) * maxAmp;
+}
+
+function traceTornRectangularPaperPath(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  seed: number,
+  outset = 0
+) {
+  const hw = w / 2 + outset;
+  const hh = h / 2 + outset;
+  // Smooth wavy deckled top & bottom torn edges with clean straight vertical sides (matches reference look)
+  const hStep = 24;
+  const hCount = Math.max(12, Math.round((hw * 2) / hStep));
+
+  ctx.beginPath();
+  // Top torn edge (left -> right)
+  for (let i = 0; i <= hCount; i++) {
+    const t = i / hCount;
+    const x = -hw + t * (hw * 2);
+    const edgeFade = i === 0 || i === hCount ? 0.25 : 1;
+    const jag = tornEdgeOffset(i, seed + 1.1, 7.2) * edgeFade;
+    const y = -hh + jag;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+
+  // Clean straight right side
+  const brJag = tornEdgeOffset(0, seed + 11.3, 7.2) * 0.25;
+  ctx.lineTo(hw, hh + brJag);
+
+  // Bottom torn edge (right -> left)
+  for (let i = 1; i <= hCount; i++) {
+    const t = i / hCount;
+    const x = hw - t * (hw * 2);
+    const edgeFade = i === hCount ? 0.25 : 1;
+    const jag = tornEdgeOffset(i, seed + 11.3, 7.6) * edgeFade;
+    ctx.lineTo(x, hh + jag);
+  }
+
+  // Clean straight left side closes back to start
+  ctx.closePath();
+}
+
+function drawTornRectangularPaper(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  paperBg: string,
+  seed: number
+) {
+  // Deep soft drop shadow behind the torn paper sheet
+  ctx.save();
+  ctx.shadowColor = "rgba(0, 0, 0, 0.5)";
+  ctx.shadowBlur = 34;
+  ctx.shadowOffsetX = 0;
+  ctx.shadowOffsetY = 14;
+  traceTornRectangularPaperPath(ctx, w, h, seed, 0);
+  ctx.fillStyle = paperBg;
+  ctx.fill();
+  ctx.restore();
+
+  // Warm cream-to-parchment vertical gradient clipped inside the torn silhouette
+  ctx.save();
+  traceTornRectangularPaperPath(ctx, w, h, seed, 0);
+  ctx.save();
+  ctx.clip();
+  const paperGrad = ctx.createLinearGradient(0, -h / 2, 0, h / 2);
+  paperGrad.addColorStop(0, "rgba(255, 253, 245, 0.45)");
+  paperGrad.addColorStop(0.45, "rgba(255, 250, 238, 0.08)");
+  paperGrad.addColorStop(1, "rgba(155, 132, 92, 0.24)");
+  ctx.fillStyle = paperGrad;
+  ctx.fillRect(-w / 2 - 12, -h / 2 - 12, w + 24, h + 24);
+
+  const edgeVignette = ctx.createLinearGradient(-w / 2, 0, w / 2, 0);
+  edgeVignette.addColorStop(0, "rgba(110, 88, 56, 0.08)");
+  edgeVignette.addColorStop(0.06, "rgba(110, 88, 56, 0)");
+  edgeVignette.addColorStop(0.94, "rgba(110, 88, 56, 0)");
+  edgeVignette.addColorStop(1, "rgba(110, 88, 56, 0.08)");
+  ctx.fillStyle = edgeVignette;
+  ctx.fillRect(-w / 2 - 12, -h / 2 - 12, w + 24, h + 24);
+  ctx.restore();
+
+  // Subtle crisp top highlight along paper edge
+  ctx.strokeStyle = "rgba(255, 252, 244, 0.35)";
+  ctx.lineWidth = 1.25;
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawRedPushpin(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  radius: number,
+  pinColor?: string
+) {
+  const baseRed = pinColor || "#CC1F28";
+  ctx.save();
+  ctx.translate(x, y);
+
+  // Soft directional cast shadow on the polaroid paper
+  ctx.save();
+  ctx.translate(radius * 0.34, radius * 0.44);
+  ctx.scale(1.18, 0.88);
+  const shadowGrad = ctx.createRadialGradient(0, 0, radius * 0.15, 0, 0, radius * 1.15);
+  shadowGrad.addColorStop(0, "rgba(0, 0, 0, 0.52)");
+  shadowGrad.addColorStop(0.65, "rgba(0, 0, 0, 0.24)");
+  shadowGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+  ctx.fillStyle = shadowGrad;
+  ctx.beginPath();
+  ctx.arc(0, 0, radius * 1.15, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Tiny needle contact shadow & metallic glint beneath the pin base
+  ctx.fillStyle = "rgba(20, 8, 8, 0.65)";
+  ctx.beginPath();
+  ctx.arc(radius * 0.08, radius * 0.18, radius * 0.18, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Outer lower plastic collar / flange
+  const flangeGrad = ctx.createRadialGradient(
+    -radius * 0.22,
+    -radius * 0.25,
+    radius * 0.1,
+    0,
+    0,
+    radius
+  );
+  flangeGrad.addColorStop(0, "#E8383F");
+  flangeGrad.addColorStop(0.65, baseRed);
+  flangeGrad.addColorStop(1, "#6E0C12");
+  ctx.fillStyle = flangeGrad;
+  ctx.beginPath();
+  ctx.arc(0, 0, radius, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Subtle rim highlight on collar
+  ctx.strokeStyle = "rgba(255, 190, 190, 0.26)";
+  ctx.lineWidth = Math.max(1.2, radius * 0.07);
+  ctx.stroke();
+
+  // Raised 3D pushpin dome head (offset slightly up-left for perspective)
+  const headX = -radius * 0.1;
+  const headY = -radius * 0.14;
+  const headR = radius * 0.74;
+
+  // Inner neck shadow under dome
+  ctx.fillStyle = "rgba(70, 6, 10, 0.42)";
+  ctx.beginPath();
+  ctx.arc(headX + radius * 0.1, headY + radius * 0.14, headR * 1.02, 0, Math.PI * 2);
+  ctx.fill();
+
+  const domeGrad = ctx.createRadialGradient(
+    headX - headR * 0.34,
+    headY - headR * 0.36,
+    headR * 0.08,
+    headX,
+    headY,
+    headR
+  );
+  domeGrad.addColorStop(0, "#FF7A7A");
+  domeGrad.addColorStop(0.28, "#E82B33");
+  domeGrad.addColorStop(0.78, "#B8141C");
+  domeGrad.addColorStop(1, "#700A10");
+  ctx.fillStyle = domeGrad;
+  ctx.beginPath();
+  ctx.arc(headX, headY, headR, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Subtle molded inner ring on pushpin cap
+  ctx.strokeStyle = "rgba(255, 225, 225, 0.24)";
+  ctx.lineWidth = Math.max(1, radius * 0.055);
+  ctx.beginPath();
+  ctx.arc(headX, headY, headR * 0.72, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Crisp glossy specular highlight
+  ctx.fillStyle = "rgba(255, 255, 255, 0.72)";
+  ctx.beginPath();
+  ctx.ellipse(
+    headX - headR * 0.3,
+    headY - headR * 0.32,
+    headR * 0.28,
+    headR * 0.17,
+    -Math.PI / 5,
+    0,
+    Math.PI * 2
+  );
+  ctx.fill();
+
+  // Soft bottom-right reflected bounce light
+  ctx.fillStyle = "rgba(255, 160, 160, 0.26)";
+  ctx.beginPath();
+  ctx.arc(headX + headR * 0.28, headY + headR * 0.32, headR * 0.16, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+}
+
+const IGNORED_DEFAULT_LABELS = new Set([
+  "pinned-photo",
+  "pinned photo",
+  "evidence polaroid",
+  "media-slot",
+  "new visual slot",
+  "document-highlight",
+  "dossier-card",
+  "board-intro",
+  "hook-title",
+  "quote-card",
+  "stat-callout",
+  "comparison-split",
+  "outro-cta",
+  "brand-outro"
+]);
+
+function isIgnoredSceneLabel(text: string): boolean {
+  const clean = text.trim().toLowerCase();
+  if (!clean) return true;
+  if (IGNORED_DEFAULT_LABELS.has(clean)) return true;
+  return /^(scene|slot)[\s_-]*\d+$/i.test(clean);
+}
+
+function computePolaroidMediaMotion(
+  motion: SceneItem["motion"],
+  progress: number
+): { scale: number; x: number; y: number } {
+  switch (motion || "zoom-in-slow") {
+    case "zoom-in":
+      return {
+        scale: lerp(1.03, 1.2, progress),
+        x: 0,
+        y: lerp(0, -14, progress)
+      };
+    case "zoom-out":
+      return {
+        scale: lerp(1.2, 1.03, progress),
+        x: 0,
+        y: lerp(-12, 0, progress)
+      };
+    case "pan-left":
+      return {
+        scale: 1.15,
+        x: lerp(30, -30, progress),
+        y: 0
+      };
+    case "pan-right":
+      return {
+        scale: 1.15,
+        x: lerp(-30, 30, progress),
+        y: 0
+      };
+    case "static":
+      return { scale: 1, x: 0, y: 0 };
+    case "zoom-in-slow":
+    default:
+      return {
+        scale: lerp(1.02, 1.14, progress),
+        x: 0,
+        y: lerp(0, -10, progress)
+      };
+  }
+}
+
+function drawSinglePolaroidCard(
   ctx: CanvasRenderingContext2D,
   scene: SceneItem,
-  sceneIndex: number,
+  pose: { deg: number; dx: number; dy: number },
+  depthFromTop: number,
   data: RenderContextData,
   cache: MediaCache,
-  timeSec: number
+  sampleTime: number
 ) {
   const { width, height, profile, storyboard } = data;
   const isPortrait = storyboard.format === "9x16";
-  drawEvidenceBoardBackdrop(ctx, data, cache, false);
+  const isTopCard = depthFromTop === 0;
 
-  const localSec = Math.max(0, timeSec - scene.start);
-  const enter = easeOutCubic(clamp(localSec / 0.34, 0, 1));
-  const tiltDeg = (sceneIndex % 2 === 0 ? -1 : 1) * (2.2 + (sceneIndex % 3) * 0.6);
+  const localSec = Math.max(0, sampleTime - scene.start);
+  const dur = Math.max(0.05, scene.end - scene.start);
+  const progress = isTopCard ? clamp(localSec / dur, 0, 1) : 1;
+  // Keep top card immediately visible when paused at exact scene start; animate smoothly during playback/export
+  const animateEnter = isTopCard && (data.isPlaying || data.isExport);
+  const enter = animateEnter ? easeOutCubic(clamp(localSec / 0.34, 0, 1)) : 1;
+  const pinEnter = animateEnter ? easeOutCubic(clamp((localSec - 0.1) / 0.2, 0, 1)) : 1;
 
-  const cardW = isPortrait ? 830 : 940;
-  const cardH = isPortrait ? 860 : 620;
-  const cx = width / 2;
-  const cy = isPortrait ? height * 0.45 : height * 0.48;
+  // Slow continuous polaroid rotation while active, ending cleanly at pose.deg when stacked underneath
+  const isStatic = scene.motion === "static";
+  const driftDir = pose.deg >= 0 ? 1 : -1;
+  const startDeg = pose.deg - driftDir * 2.6;
+  const currentDeg = isStatic ? pose.deg : lerp(startDeg, pose.deg, progress);
+  const slowDriftScale = isStatic || !isTopCard ? 1 : lerp(0.99, 1.02, progress);
+
+  // Position polaroid stack cleanly in upper-center so bigger bottom torn paper never collides
+  const cardW = isPortrait ? 820 : 820;
+  const cardH = isPortrait ? 840 : 550;
+  const cx = width / 2 + pose.dx * (isPortrait ? 1 : 1.15);
+  const cy = (isPortrait ? height * 0.385 : height * 0.365) + pose.dy * (isPortrait ? 1 : 0.85);
 
   ctx.save();
-  ctx.translate(cx, cy + (1 - enter) * 70);
-  ctx.rotate((tiltDeg * Math.PI) / 180);
-  ctx.scale(lerp(0.92, 1, enter), lerp(0.92, 1, enter));
-  ctx.globalAlpha = enter;
+  // Top card drops gently down onto the stack like placing & pinning a new Polaroid
+  const dropOffsetY = isTopCard ? (1 - enter) * -54 : 0;
+  const dropScale = (isTopCard ? lerp(1.06, 1, enter) : 1 - depthFromTop * 0.014) * slowDriftScale;
+  ctx.translate(cx, cy + dropOffsetY);
+  ctx.rotate((currentDeg * Math.PI) / 180);
+  ctx.scale(dropScale, dropScale);
+  ctx.globalAlpha = isTopCard ? lerp(0.18, 1, enter) : 1;
 
-  // Polaroid drop shadow & cream paper frame
-  ctx.shadowColor = "rgba(0, 0, 0, 0.55)";
-  ctx.shadowBlur = 42;
-  ctx.shadowOffsetY = 22;
+  // Polaroid drop shadow & archival cream paper frame
+  ctx.save();
+  ctx.shadowColor = isTopCard ? "rgba(0, 0, 0, 0.58)" : "rgba(0, 0, 0, 0.44)";
+  ctx.shadowBlur = isTopCard ? 44 : 28;
+  ctx.shadowOffsetX = 0;
+  ctx.shadowOffsetY = isTopCard ? 22 : 12;
   ctx.fillStyle = profile.color.paperCard || "#FAF5E8";
-  drawRoundedRect(ctx, -cardW / 2, -cardH / 2, cardW, cardH, 10);
+  drawRoundedRect(ctx, -cardW / 2, -cardH / 2, cardW, cardH, 6);
   ctx.fill();
-  ctx.shadowColor = "transparent";
+  ctx.restore();
 
-  // Inner photo viewport
-  const pad = 28;
-  const captionArea = 104;
+  // Subtle archival paper sheen & outer border on polaroid frame
+  ctx.save();
+  drawRoundedRect(ctx, -cardW / 2, -cardH / 2, cardW, cardH, 6);
+  const frameGrad = ctx.createLinearGradient(0, -cardH / 2, 0, cardH / 2);
+  frameGrad.addColorStop(0, "rgba(255, 255, 255, 0.28)");
+  frameGrad.addColorStop(0.55, "rgba(255, 250, 240, 0)");
+  frameGrad.addColorStop(1, "rgba(118, 92, 62, 0.14)");
+  ctx.fillStyle = frameGrad;
+  ctx.fill();
+  ctx.strokeStyle = "rgba(42, 30, 18, 0.18)";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.restore();
+
+  // Inner photo/video viewport (classic Polaroid margins: even top/sides, thicker bottom chin)
+  const pad = isPortrait ? 28 : 22;
+  const topPad = isPortrait ? 34 : 26;
+  const bottomChin = isPortrait ? 98 : 68;
   const photoX = -cardW / 2 + pad;
-  const photoY = -cardH / 2 + pad;
+  const photoY = -cardH / 2 + topPad;
   const photoW = cardW - pad * 2;
-  const photoH = cardH - pad - captionArea;
+  const photoH = cardH - topPad - bottomChin;
 
   ctx.save();
   ctx.beginPath();
   ctx.rect(photoX, photoY, photoW, photoH);
   ctx.clip();
 
-  ctx.fillStyle = "#1c1816";
+  ctx.fillStyle = "#161311";
   ctx.fillRect(photoX, photoY, photoW, photoH);
 
   const url = data.resolveVisualUrl(scene.mediaFile);
+  const isVid = isVideoFilename(scene.mediaFile);
   const userScale = Number(scene.props?.cropScale) || 1;
   const userX = Number(scene.props?.cropX) || 0;
   const userY = Number(scene.props?.cropY) || 0;
-  const dur = Math.max(0.05, scene.end - scene.start);
-  const progress = clamp(localSec / dur, 0, 1);
-  const kb = scene.motion === "static" ? 1 : lerp(1.01, 1.08, progress);
+  const kb = computePolaroidMediaMotion(scene.motion || "zoom-in-slow", progress);
 
   if (url) {
-    if (isVideoFilename(scene.mediaFile)) {
-      const frameImg = resolveCachedVideoFrameImg(scene, data, cache, timeSec);
+    if (isVid) {
+      const frameImg = resolveCachedVideoFrameImg(scene, data, cache, sampleTime, isTopCard);
       if (frameImg) {
         drawCoverSource(
           ctx,
@@ -778,46 +1180,151 @@ function drawPinnedPhotoScene(
           photoY,
           photoW,
           photoH,
-          userScale,
-          userX,
-          userY
+          kb.scale * userScale,
+          kb.x + userX,
+          kb.y + userY
         );
+      } else if (isTopCard && scene.mediaFile && data.preparingVideos?.[scene.mediaFile]) {
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = "rgba(245, 197, 24, 0.8)";
+        ctx.font = getMonoFont(profile, 700, isPortrait ? 24 : 20);
+        ctx.fillText(`DECODING VIDEO: ${scene.mediaFile}...`, 0, photoY + photoH / 2);
       }
     } else {
       const img = cache.getImage(url);
       if (img?.loaded) {
-        drawCoverSource(ctx, img.el, img.el.naturalWidth, img.el.naturalHeight, photoX, photoY, photoW, photoH, kb * userScale, userX, userY);
+        drawCoverSource(
+          ctx,
+          img.el,
+          img.el.naturalWidth,
+          img.el.naturalHeight,
+          photoX,
+          photoY,
+          photoW,
+          photoH,
+          kb.scale * userScale,
+          kb.x + userX,
+          kb.y + userY
+        );
       }
     }
-  }
-  ctx.restore();
+  } else if (isTopCard) {
+    // Clean empty Polaroid film frame placeholder
+    const phGrad = ctx.createLinearGradient(photoX, photoY, photoX, photoY + photoH);
+    phGrad.addColorStop(0, "#1c1917");
+    phGrad.addColorStop(1, "#110f0d");
+    ctx.fillStyle = phGrad;
+    ctx.fillRect(photoX, photoY, photoW, photoH);
 
-  // Red pushpin at top center
-  const pinY = -cardH / 2 + 16;
-  ctx.fillStyle = "rgba(0,0,0,0.35)";
-  ctx.beginPath();
-  ctx.arc(3, pinY + 5, 16, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = profile.color.accentSecondary || "#C4222B";
-  ctx.beginPath();
-  ctx.arc(0, pinY, 16, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = "rgba(255,255,255,0.45)";
-  ctx.beginPath();
-  ctx.arc(-5, pinY - 5, 5, 0, Math.PI * 2);
-  ctx.fill();
+    ctx.strokeStyle = "rgba(245, 197, 24, 0.22)";
+    ctx.setLineDash([12, 8]);
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(photoX + 36, photoY + 36, photoW - 72, photoH - 72);
+    ctx.setLineDash([]);
 
-  // Caption line below photo
-  const capText = String(scene.props?.caption || scene.label || "");
-  if (capText) {
-    ctx.direction = "rtl";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillStyle = profile.color.inkOnLight || "#1E120D";
-    ctx.font = getDisplayFont(profile, 700, 36);
-    ctx.fillText(capText.slice(0, 46), 0, cardH / 2 - captionArea / 2 + 4);
+    ctx.fillStyle = "rgba(250, 244, 232, 0.45)";
+    ctx.font = getMonoFont(profile, 700, isPortrait ? 25 : 21);
+    ctx.fillText(`DROP PHOTO OR VIDEO • ${scene.id.toUpperCase()}`, 0, photoY + photoH / 2);
   }
+
+  // Subtle inner recessed photo vignette so media sits physically inside the Polaroid
+  const innerShade = ctx.createRadialGradient(
+    photoX + photoW / 2,
+    photoY + photoH / 2,
+    Math.min(photoW, photoH) * 0.34,
+    photoX + photoW / 2,
+    photoY + photoH / 2,
+    Math.max(photoW, photoH) * 0.72
+  );
+  innerShade.addColorStop(0, "rgba(0, 0, 0, 0)");
+  innerShade.addColorStop(1, "rgba(18, 12, 8, 0.24)");
+  ctx.fillStyle = innerShade;
+  ctx.fillRect(photoX, photoY, photoW, photoH);
   ctx.restore();
+
+  // Crisp inner viewport bevel hairline
+  ctx.strokeStyle = "rgba(24, 16, 10, 0.28)";
+  ctx.lineWidth = 2;
+  ctx.strokeRect(photoX, photoY, photoW, photoH);
+
+  // Optional Polaroid chin note:
+  // Only show explicit props.caption in the chin when an active SRT beat already occupies the bottom torn paper;
+  // otherwise props.caption renders on the bottom torn paper itself.
+  const hasActiveSrtHere = Boolean(
+    storyboard.settings.enableCaptions &&
+      storyboard.captions.some(
+        (c) =>
+          (sampleTime >= c.start && sampleTime < c.end) ||
+          (sampleTime >= c.end && sampleTime < c.end + 0.32)
+      )
+  );
+  const explicitPolaroidCaption = String(scene.props?.caption || "").trim();
+  const dateBadge = String(scene.props?.dateBadge || "").trim();
+  const chinText = hasActiveSrtHere ? explicitPolaroidCaption || dateBadge : dateBadge;
+
+  if (chinText) {
+    ctx.save();
+    ctx.direction = isRtlText(chinText) ? "rtl" : "ltr";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = profile.color.inkOnLightSecondary || "#49443E";
+    ctx.font = getDisplayFont(profile, 700, isPortrait ? 30 : 24);
+    ctx.fillText(chinText.slice(0, 52), 0, cardH / 2 - bottomChin / 2 + 2, cardW - pad * 2.5);
+    ctx.restore();
+  }
+
+  // Subtle depth shading over older stacked cards so the newest top Polaroid stands out clearly
+  if (depthFromTop > 0) {
+    ctx.save();
+    drawRoundedRect(ctx, -cardW / 2, -cardH / 2, cardW, cardH, 6);
+    ctx.fillStyle = `rgba(14, 10, 8, ${(Math.min(0.32, depthFromTop * 0.13)).toFixed(2)})`;
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // 3D Red Pushpin at top-center pinning the Polaroid to the board
+  const pinY = -cardH / 2 + (isPortrait ? 18 : 14);
+  const pinRadius = isPortrait ? 23 : 19;
+  if (pinEnter > 0.02) {
+    ctx.save();
+    ctx.globalAlpha *= pinEnter;
+    const pinScale = lerp(1.25, 1, pinEnter);
+    ctx.translate(0, pinY);
+    ctx.scale(pinScale, pinScale);
+    drawRedPushpin(ctx, 0, 0, pinRadius, "#CC1F28");
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
+
+function drawPinnedPhotoScene(
+  ctx: CanvasRenderingContext2D,
+  scene: SceneItem,
+  sceneIndex: number,
+  data: RenderContextData,
+  cache: MediaCache,
+  timeSec: number
+) {
+  const { profile, storyboard } = data;
+  drawEvidenceBoardBackdrop(ctx, data, cache, false);
+
+  // Stack up to 3 consecutive Evidence Polaroids on top of each other with distinct slight rotations
+  const stackDepth = clamp(profile.board?.stackDepth ?? 3, 1, 5);
+  const stack = getPinnedPhotoStack(storyboard.scenes, sceneIndex, stackDepth);
+
+  for (let i = 0; i < stack.length; i++) {
+    const entry = stack[i];
+    const depthFromTop = stack.length - 1 - i;
+    const sampleT =
+      depthFromTop === 0
+        ? timeSec
+        : Math.max(entry.scene.start, entry.scene.end - 0.001);
+    drawSinglePolaroidCard(ctx, entry.scene, entry.pose, depthFromTop, data, cache, sampleT);
+  }
 }
 
 function drawDocumentHighlightScene(
@@ -974,139 +1481,278 @@ function drawCaptionsLayer(
   ctx: CanvasRenderingContext2D,
   data: RenderContextData,
   timeSec: number,
-  hidden: boolean
+  hidden: boolean,
+  activeScene?: SceneItem | null
 ) {
   const { width, height, profile, storyboard } = data;
   const cap = profile.captions;
   const isPortrait = storyboard.format === "9x16";
 
   if (hidden) return;
-  if (!storyboard.settings.enableCaptions || !storyboard.captions.length) return;
 
-  const style = cap.style || "cinematic-center";
-  const baseFontSize = isPortrait ? cap.fontSize9x16 || 60 : cap.fontSize16x9 || 42;
+  const isPinnedPhoto = activeScene?.type === "pinned-photo";
+  const profileStyle = cap.style || "cinematic-center";
+  const style = isPinnedPhoto ? "torn-paper" : profileStyle;
+  const forcedTornPaper = isPinnedPhoto && profileStyle !== "torn-paper";
 
-  const active = storyboard.captions.find((c) => timeSec >= c.start && timeSec < c.end);
-  const nearBeat =
+  const rawBaseFontSize = isPortrait ? cap.fontSize9x16 || 60 : cap.fontSize16x9 || 42;
+  const baseFontSize = forcedTornPaper
+    ? Math.min(rawBaseFontSize, isPortrait ? 60 : 44)
+    : rawBaseFontSize;
+
+  const captionsEnabled = Boolean(storyboard.settings.enableCaptions && storyboard.captions.length > 0);
+  const active = captionsEnabled
+    ? storyboard.captions.find((c) => timeSec >= c.start && timeSec < c.end)
+    : undefined;
+  const nearSrtBeat =
     active ||
-    (style === "torn-paper"
+    (captionsEnabled && style === "torn-paper"
       ? storyboard.captions.find((c) => timeSec >= c.end && timeSec < c.end + 0.32)
       : undefined);
 
-  if (!nearBeat) return;
+  // On Evidence Polaroid scenes, fall back to explicit Polaroid Caption, cueText, or custom scene label
+  // when no SRT beat is active at timeSec (never render internal scene type labels like "pinned-photo").
+  let fallbackPolaroidBeat: CaptionBeat | undefined;
+  if (!nearSrtBeat && isPinnedPhoto && activeScene) {
+    const explicitCap = String(activeScene.props?.caption || "").trim();
+    const rawCue = String(activeScene.cueText || "").trim();
+    const safeCue = isIgnoredSceneLabel(rawCue) ? "" : rawCue;
+    const rawLabel = String(activeScene.label || "").trim();
+    const safeLabel = isIgnoredSceneLabel(rawLabel) ? "" : rawLabel;
+    const text = explicitCap || safeCue || safeLabel;
+    if (text) {
+      fallbackPolaroidBeat = {
+        id: `polaroid-cap-${activeScene.id}`,
+        start: activeScene.start,
+        end: activeScene.end,
+        text
+      };
+    }
+  }
 
-  const fontSize = nearBeat.fontSizeOverride || baseFontSize;
-  const offsetX = nearBeat.offsetX || 0;
-  const offsetY = nearBeat.offsetY || 0;
+  const nearBeat = nearSrtBeat || fallbackPolaroidBeat;
+  // On Evidence Polaroid scenes, keep the torn rectangular paper permanently visible at the bottom
+  // even during gaps between caption beats or before captions are entered.
+  if (!nearBeat && !isPinnedPhoto) return;
 
-  const localSec = timeSec - nearBeat.start;
-  const remSec = nearBeat.end - timeSec;
-  const enterP = easeOutCubic(clamp(localSec / 0.15, 0, 1));
-  const exitP = active ? clamp(remSec / 0.09, 0, 1) : 1;
-  const alpha = Math.min(enterP, exitP);
+  const isFallbackStaticBeat = Boolean(fallbackPolaroidBeat && !nearSrtBeat);
+  const fontSize = nearBeat?.fontSizeOverride || baseFontSize;
+  const offsetX = nearBeat?.offsetX || 0;
+  const offsetY = nearBeat?.offsetY || 0;
+
+  const localSec = nearBeat ? Math.max(0, timeSec - nearBeat.start) : 1;
+  const remSec = nearBeat ? nearBeat.end - timeSec : 1;
+  const animateBeat = data.isPlaying || data.isExport;
+  const enterP = nearBeat && animateBeat ? easeOutCubic(clamp(localSec / 0.14, 0, 1)) : 1;
+  const exitP = active && animateBeat ? clamp(remSec / 0.09, 0, 1) : 1;
+  const textAlpha = style === "torn-paper"
+    ? Math.min(lerp(0.28, 1, enterP), exitP)
+    : Math.min(animateBeat ? lerp(0.15, 1, enterP) : 1, exitP);
 
   ctx.save();
-  ctx.globalAlpha = alpha;
-  ctx.direction = "rtl";
+  // Keep torn paper solid on Evidence Polaroid scenes; animate text alpha cleanly inside it
+  ctx.globalAlpha = isPinnedPhoto && style === "torn-paper" ? 1 : textAlpha;
+  const rtl = nearBeat ? isRtlText(nearBeat.text) : true;
+  ctx.direction = rtl ? "rtl" : "ltr";
 
   if (style === "torn-paper") {
-    const zone = isPortrait
-      ? cap.zone9x16 || { top: 1410, left: 44, width: 992, height: 320 }
-      : cap.zone16x9 || { top: height - 250, left: 220, width: width - 440, height: 185 };
+    const defaultTornZone = isPortrait
+      ? { top: 1360, left: 44, width: 992, height: 390 }
+      : { top: height - 285, left: 180, width: width - 360, height: 225 };
+    const profileZone = isPortrait ? cap.zone9x16 : cap.zone16x9;
+    const zoneIsNearBottom =
+      profileZone &&
+      (isPortrait ? profileZone.top >= 1220 : profileZone.top >= height - 340);
+    const zone = isPinnedPhoto
+      ? zoneIsNearBottom
+        ? profileZone
+        : defaultTornZone
+      : profileZone || defaultTornZone;
 
-    const cx = zone.left + zone.width / 2 + offsetX;
-    const cy = zone.top + zone.height / 2 + offsetY;
-    const stripW = zone.width;
-    const stripH = isPortrait ? 250 : 148;
+    // Validate beat.words against beat.text & timing window; rebuild automatically if missing or stale
+    const resolveBeatWords = (beat: CaptionBeat) => {
+      const expectedTokens = beat.text.trim().split(/\s+/).filter(Boolean);
+      const existing = beat.words;
+      if (
+        existing &&
+        existing.length === expectedTokens.length &&
+        existing.length > 0 &&
+        Number.isFinite(existing[0].start) &&
+        Number.isFinite(existing[existing.length - 1].end) &&
+        existing[0].start >= beat.start - 0.15 &&
+        existing[existing.length - 1].end <= beat.end + 0.15 &&
+        existing[existing.length - 1].end > existing[0].start
+      ) {
+        return existing;
+      }
+      return buildTimedWords(beat.text, beat.start, beat.end);
+    };
 
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.rotate((-1.1 * Math.PI) / 180);
+    const words = nearBeat ? resolveBeatWords(nearBeat) : [];
 
-    // Torn-paper polygon
-    ctx.shadowColor = "rgba(0, 0, 0, 0.42)";
-    ctx.shadowBlur = 28;
-    ctx.shadowOffsetY = 12;
-    ctx.fillStyle = cap.pillBg || "#F4EBDA";
-    ctx.beginPath();
-    const halfW = stripW / 2;
-    const halfH = stripH / 2;
-    ctx.moveTo(-halfW, -halfH + 4);
-    for (let x = -halfW + 30; x <= halfW; x += 34) {
-      const jag = ((Math.abs(Math.round(x)) * 17) % 10) - 5;
-      ctx.lineTo(x, -halfH + jag);
+    // Zero-flicker active spoken word index (works for BOTH SRT beats AND Polaroid Caption beats!)
+    let activeWordIdx = -1;
+    if (nearBeat && words.length > 0 && timeSec >= nearBeat.start - 0.001) {
+      activeWordIdx = 0;
+      for (let i = 0; i < words.length; i++) {
+        if (timeSec >= words[i].start) {
+          activeWordIdx = i;
+        } else {
+          break;
+        }
+      }
     }
-    ctx.lineTo(halfW, halfH - 4);
-    for (let x = halfW - 30; x >= -halfW; x -= 34) {
-      const jag = ((Math.abs(Math.round(x)) * 13) % 10) - 5;
-      ctx.lineTo(x, halfH + jag);
-    }
-    ctx.closePath();
-    ctx.fill();
-    ctx.shadowColor = "transparent";
-
-    // Karaoke words inside paper strip
-    const words =
-      nearBeat.words && nearBeat.words.length > 0
-        ? nearBeat.words
-        : buildTimedWords(nearBeat.text, nearBeat.start, nearBeat.end);
 
     ctx.font = getBodyFont(profile, 700, fontSize);
     ctx.textBaseline = "middle";
-    const gap = 16;
-    const maxLineW = stripW - 92;
+    // Natural word spacing (tight gold pill extends around the active word without adding huge gaps everywhere)
+    const wordGap = Math.round(fontSize * 0.36);
+    const pillPadX = Math.round(fontSize * 0.24);
+    const pillH = Math.round(fontSize * 1.32);
+    const stripW = zone.width;
+    const maxLineW = Math.max(240, stripW - 116);
 
-    // Group words into wrapped lines
-    const wordLines: Array<typeof words> = [];
-    let currentLine: typeof words = [];
+    // Group words into wrapped lines preserving each word's global index
+    type IndexedWord = { word: string; start: number; end: number; globalIdx: number; textW: number };
+    const wordLines: IndexedWord[][] = [];
+    let currentLine: IndexedWord[] = [];
     let lineW = 0;
-    for (const w of words) {
-      const ww = ctx.measureText(w.word).width + 20;
-      if (currentLine.length > 0 && lineW + gap + ww > maxLineW) {
+    words.forEach((w, idx) => {
+      const textW = ctx.measureText(w.word).width;
+      const item: IndexedWord = { ...w, globalIdx: idx, textW };
+      const needed = (currentLine.length > 0 ? wordGap : 0) + textW;
+      if (currentLine.length > 0 && lineW + needed > maxLineW) {
         wordLines.push(currentLine);
-        currentLine = [w];
-        lineW = ww;
+        currentLine = [item];
+        lineW = textW;
       } else {
-        currentLine.push(w);
-        lineW += (currentLine.length > 1 ? gap : 0) + ww;
+        currentLine.push(item);
+        lineW += needed;
       }
-    }
+    });
     if (currentLine.length) wordLines.push(currentLine);
 
     const lineStep = fontSize * 1.48;
-    const startY = -((wordLines.length - 1) * lineStep) / 2;
+    const padY = isPortrait ? 68 : 48;
+    const minStripH = isPortrait ? 295 : 190;
+    const stripH = Math.max(minStripH, wordLines.length * lineStep + padY * 2);
 
-    wordLines.forEach((wl, li) => {
-      const widths = wl.map((w) => ctx.measureText(w.word).width + 20);
-      const totalW = widths.reduce((a, b) => a + b, 0) + gap * (wl.length - 1);
-      // RTL: draw from right to left
-      let cursorX = totalW / 2;
-      const ly = startY + li * lineStep;
+    const cx = zone.left + zone.width / 2 + offsetX;
+    const cy = zone.top + zone.height / 2 + offsetY + (isPinnedPhoto ? 0 : (1 - enterP) * 14);
 
-      wl.forEach((w, wi) => {
-        const ww = widths[wi];
-        const wordCenterX = cursorX - ww / 2;
-        const isCurrent = active && timeSec >= w.start && timeSec < w.end;
-        const isSpoken = timeSec >= w.end;
+    const pillBgStr = (cap.pillBg || "").trim().toLowerCase();
+    const hasDarkPillBg =
+      pillBgStr.startsWith("rgba(20") ||
+      pillBgStr.startsWith("rgba(1") ||
+      pillBgStr.startsWith("rgba(0") ||
+      pillBgStr.startsWith("#0") ||
+      pillBgStr.startsWith("#1") ||
+      pillBgStr.startsWith("#2");
+    const usePaperPalette = forcedTornPaper || (isPinnedPhoto && hasDarkPillBg);
 
-        if (isCurrent) {
-          ctx.fillStyle = cap.highlightBg || "#F5C518";
-          drawRoundedRect(ctx, wordCenterX - ww / 2, ly - fontSize * 0.62, ww, fontSize * 1.24, 8);
-          ctx.fill();
-        }
+    const paperBg = usePaperPalette
+      ? profile.color.paperCard || "#F4EEDC"
+      : cap.pillBg || profile.color.paperCard || "#F4EEDC";
+    const spokenInk = usePaperPalette
+      ? "#111111"
+      : cap.pillText || profile.color.inkOnLight || "#111111";
+    const upcomingInk = usePaperPalette
+      ? "#837C71"
+      : cap.upcomingText || "#837C71";
+    const hlBg = usePaperPalette
+      ? "#F6C927"
+      : cap.highlightBg || "#F6C927";
+    const hlText = usePaperPalette
+      ? "#111111"
+      : cap.highlightText || "#111111";
 
-        ctx.fillStyle = isCurrent
-          ? cap.highlightText || "#1E120D"
-          : isSpoken
-          ? cap.pillText || "#1E120D"
-          : cap.upcomingText || "#8B8074";
-        ctx.textAlign = "center";
-        ctx.fillText(w.word, wordCenterX, ly);
-        cursorX -= ww + gap;
+    const paperSeed = isPinnedPhoto
+      ? 4.25
+      : (nearBeat?.id || "paper")
+          .split("")
+          .reduce((acc, ch) => acc + ch.charCodeAt(0), 0) *
+          0.17 +
+        1.5;
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    // Keep torn rectangular paper cleanly horizontal (like reference)
+
+    // Torn rectangular paper at bottom
+    drawTornRectangularPaper(ctx, stripW, stripH, paperBg, paperSeed);
+
+    if (wordLines.length > 0) {
+      ctx.save();
+      ctx.globalAlpha *= textAlpha;
+      const startY = -((wordLines.length - 1) * lineStep) / 2;
+
+      wordLines.forEach((wl, li) => {
+        const totalW = wl.reduce((acc, w) => acc + w.textW, 0) + wordGap * (wl.length - 1);
+        // RTL draws right-to-left; LTR draws left-to-right
+        let cursorX = rtl ? totalW / 2 : -totalW / 2;
+        const ly = startY + li * lineStep;
+
+        wl.forEach((w) => {
+          const wordCenterX = rtl ? cursorX - w.textW / 2 : cursorX + w.textW / 2;
+          const isCurrent = w.globalIdx === activeWordIdx;
+          const isSpoken = activeWordIdx >= 0 && w.globalIdx < activeWordIdx;
+
+          if (isCurrent) {
+            const wordAge = Math.max(0, timeSec - w.start);
+            const popP = animateBeat ? easeOutCubic(clamp(wordAge / 0.065, 0, 1)) : 1;
+            const popScale = lerp(0.94, 1, popP);
+            const pillW = w.textW + pillPadX * 2;
+
+            ctx.save();
+            ctx.translate(wordCenterX, ly);
+            ctx.scale(popScale, popScale);
+            ctx.shadowColor = "rgba(246, 201, 39, 0.32)";
+            ctx.shadowBlur = 10;
+            ctx.shadowOffsetY = 2;
+            ctx.fillStyle = hlBg;
+            drawRoundedRect(ctx, -pillW / 2, -pillH / 2, pillW, pillH, 10);
+            ctx.fill();
+            ctx.restore();
+          }
+
+          ctx.fillStyle = isCurrent ? hlText : isSpoken ? spokenInk : upcomingInk;
+          ctx.textAlign = "center";
+          ctx.fillText(w.word, wordCenterX, ly);
+          cursorX += rtl ? -(w.textW + wordGap) : w.textW + wordGap;
+        });
       });
-    });
+      ctx.restore();
+    }
 
     ctx.restore();
+
+    if (
+      nearBeat &&
+      !isFallbackStaticBeat &&
+      data.showSelectionGuides &&
+      !data.isExport &&
+      data.selectedCaptionId === nearBeat.id
+    ) {
+      ctx.save();
+      ctx.shadowColor = "transparent";
+      ctx.strokeStyle = "#f5c518";
+      ctx.lineWidth = 3;
+      ctx.setLineDash([10, 6]);
+      ctx.strokeRect(
+        cx - stripW / 2,
+        cy - stripH / 2,
+        stripW,
+        stripH
+      );
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+
+    ctx.restore();
+    return;
+  }
+
+  if (!nearBeat) {
     ctx.restore();
     return;
   }
@@ -1492,7 +2138,7 @@ export function renderFrame(
   const hideCaptions = Boolean(
     activeScene && (activeScene.hideCaptions || AUTO_HIDE_CAPTION_TYPES.has(activeScene.type))
   );
-  drawCaptionsLayer(ctx, data, timeSec, hideCaptions);
+  drawCaptionsLayer(ctx, data, timeSec, hideCaptions, activeScene);
 
   // Safe zones overlay (preview only)
   if (data.showSafeZones && !data.isExport) {
