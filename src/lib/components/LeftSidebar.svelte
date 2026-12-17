@@ -749,6 +749,15 @@
           >
             <span>+ Add Beat</span>
           </button>
+          {#if (editor.storyboard?.captions.length ?? 0) >= 2}
+            <button
+              class="px-2 py-1 rounded bg-white/6 hover:bg-emerald-500/20 hover:text-emerald-200 text-[11px] text-zinc-300 flex items-center justify-center gap-1 cursor-pointer transition"
+              onclick={() => editor.closeCaptionGaps()}
+              title="Close silence gaps between caption beats without shifting spoken word sync"
+            >
+              <span>Close Gaps</span>
+            </button>
+          {/if}
           {#if editor.episode?.activeSrtText}
             <button
               class="flex-1 px-2 py-1 rounded bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-[11px] text-amber-200 flex items-center justify-center gap-1 cursor-pointer"

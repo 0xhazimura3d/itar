@@ -782,7 +782,10 @@
 
         <div class="space-y-1">
           <span class="text-[10px] text-zinc-400 block">Tap a word to highlight in gold:</span>
-          <div class="flex flex-wrap gap-1 justify-end">
+          <div
+            class="flex flex-wrap gap-1"
+            dir={/[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/.test(cap.text) ? "rtl" : "ltr"}
+          >
             {#each words as w}
               <button
                 class="px-2 py-0.5 rounded text-xs rtl-input border cursor-pointer transition {cap.highlight === w

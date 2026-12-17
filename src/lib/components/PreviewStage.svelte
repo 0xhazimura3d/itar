@@ -93,21 +93,17 @@
 
   // Ensure any active video scene (including custom thumbnail video) has its cached JPEG filmstrip ready
   $effect(() => {
-    void editor.currentTime;
-    void JSON.stringify(editor.storyboard?.scenes);
     const thumbBgFile = editor.storyboard?.meta?.thumbnail?.bgMediaFile;
     if (thumbBgFile && isVideoFilename(thumbBgFile)) {
       void editor.ensureVideoPreview(thumbBgFile);
     }
-    const data = buildRenderData();
-    if (!data) return;
-    const v = getVideoUnderlayState(data, editor.currentTime);
-    if (v?.mediaFile) {
-      void editor.ensureVideoPreview(v.mediaFile);
+    const activeScene = editor.activeSceneAtPlayhead;
+    if (activeScene?.mediaFile && isVideoFilename(activeScene.mediaFile)) {
+      void editor.ensureVideoPreview(activeScene.mediaFile);
     }
   });
 
-  function drawNow() {
+  function drawNow(explicitTime?: number) {
     if (!canvasEl) return;
     const data = buildRenderData();
     if (!data) return;
@@ -117,13 +113,20 @@
     }
     const ctx = canvasEl.getContext("2d");
     if (!ctx) return;
-    renderFrame(ctx, data, editor.currentTime, mediaCache);
+    renderFrame(ctx, data, explicitTime ?? editor.currentTime, mediaCache);
   }
 
-  // Trigger redraw whenever reactive editor state changes
+  // Redraw on scrub/seek when paused (during playback, tick() drives 60fps rendering directly from audio clock)
   $effect(() => {
-    // Explicitly subscribe to all visual state dependencies
-    void editor.currentTime;
+    const t = editor.currentTime;
+    if (!untrack(() => editor.isPlaying)) {
+      needsRedraw = true;
+      drawNow(t);
+    }
+  });
+
+  // Trigger redraw whenever structural visual state changes (scene splits, caption edits, brand changes, etc.)
+  $effect(() => {
     void editor.storyboard?.format;
     void editor.storyboard?.profileId;
     void editor.storyboard?.settings.showSafeZones;
@@ -144,7 +147,7 @@
     void editor.videoPreviews;
     void editor.preparingVideos;
     needsRedraw = true;
-    drawNow();
+    drawNow(untrack(() => editor.currentTime));
   });
 
   // Exit thumbnail preview mode automatically when starting playback
@@ -426,24 +429,37 @@
       lastWallTime = now;
       const prevT = lastSfxCheckTime ?? editor.currentTime;
 
-      // Prefer voiceover audio clock when actively playing for rock-solid A/V sync
+      // Prefer voiceover audio clock when actively playing (skip while seeking so GStreamer never snaps back!)
       const voDur = voAudioEl && Number.isFinite(voAudioEl.duration) ? voAudioEl.duration : 0;
-      if (voAudioEl && voAudioEl.dataset.src && !voAudioEl.paused && !voAudioEl.ended && voDur > 0 && editor.currentTime < voDur) {
-        editor.currentTime = roundMs(voAudioEl.currentTime);
-      } else {
+      let frameTime = editor.currentTime;
+      if (
+        voAudioEl &&
+        voAudioEl.dataset.src &&
+        !voAudioEl.paused &&
+        !voAudioEl.ended &&
+        !voAudioEl.seeking &&
+        voAudioEl.readyState >= 2 &&
+        voDur > 0 &&
+        editor.currentTime < voDur
+      ) {
+        frameTime = roundMs(voAudioEl.currentTime);
+        editor.currentTime = frameTime;
+      } else if (!voAudioEl?.seeking) {
         const next = editor.currentTime + dt * editor.playbackRate;
         if (next >= editor.duration) {
-          editor.currentTime = editor.duration;
+          frameTime = editor.duration;
+          editor.currentTime = frameTime;
           editor.isPlaying = false;
         } else {
-          editor.currentTime = roundMs(next);
+          frameTime = roundMs(next);
+          editor.currentTime = frameTime;
         }
       }
       if (editor.isPlaying) {
-        triggerSfxForRange(prevT, editor.currentTime, false);
-        lastSfxCheckTime = editor.currentTime;
+        triggerSfxForRange(prevT, frameTime, false);
+        lastSfxCheckTime = frameTime;
       }
-      drawNow();
+      drawNow(frameTime);
     } else {
       lastWallTime = 0;
       if (needsRedraw) {

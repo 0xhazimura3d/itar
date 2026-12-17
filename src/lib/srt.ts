@@ -161,6 +161,16 @@ export function srtToCaptions(entries: RawSrtEntry[], maxWordsPerBeat = 5): Capt
     }
   }
 
+  // Bridge brief natural breath pauses (<= 0.6s) between consecutive beats by extending
+  // each beat's display end to the next beat's start while keeping word timestamps untouched
+  // so spoken highlights stay locked to audio without blank flashes on the caption track.
+  for (let i = 0; i < beats.length - 1; i++) {
+    const gap = beats[i + 1].start - beats[i].end;
+    if (gap > 0 && gap <= 0.6) {
+      beats[i].end = beats[i + 1].start;
+    }
+  }
+
   return beats;
 }
 

@@ -757,9 +757,29 @@ function drawMediaScene(
 }
 
 const RTL_CHAR_RE = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
+const LATIN_CHAR_RE = /[A-Za-z]/;
 
-function isRtlText(text: string): boolean {
-  return RTL_CHAR_RE.test(text);
+function isRtlText(text: string, fallbackRtl = false): boolean {
+  if (RTL_CHAR_RE.test(text)) return true;
+  if (LATIN_CHAR_RE.test(text)) return false;
+  return fallbackRtl;
+}
+
+function isEpisodeRtl(storyboard: Storyboard): boolean {
+  for (const c of storyboard.captions) {
+    if (RTL_CHAR_RE.test(c.text)) return true;
+  }
+  for (const s of storyboard.scenes) {
+    if (
+      RTL_CHAR_RE.test(String(s.props?.caption || "")) ||
+      RTL_CHAR_RE.test(String(s.cueText || "")) ||
+      RTL_CHAR_RE.test(String(s.props?.title || "")) ||
+      RTL_CHAR_RE.test(String(s.label || ""))
+    ) {
+      return true;
+    }
+  }
+  return RTL_CHAR_RE.test(storyboard.meta?.seriesTitle || "") || RTL_CHAR_RE.test(storyboard.meta?.brandTitle || "");
 }
 
 function computeKenBurns(
@@ -1366,33 +1386,36 @@ function drawDocumentHighlightScene(
     ctx.stroke();
   }
 
-  // Excerpt text with animated golden highlight bar
+  // Excerpt text with animated golden highlight bar (RTL sweeps right->left for Arabic, LTR sweeps left->right)
   const excerpt = String(scene.props?.excerpt || scene.cueText || scene.label || "");
-  ctx.direction = "rtl";
-  ctx.textAlign = "right";
+  const docRtl = isRtlText(excerpt, isEpisodeRtl(storyboard));
+  ctx.direction = docRtl ? "rtl" : "ltr";
+  ctx.textAlign = docRtl ? "right" : "left";
   ctx.textBaseline = "middle";
   ctx.font = getDisplayFont(profile, 700, isPortrait ? 52 : 44);
   const lines = wrapTextLines(ctx, excerpt, cardW - 140);
   const startY = -((lines.length - 1) * 76) / 2;
 
   const sweep = easeOutCubic(clamp((localSec - 0.25) / 0.9, 0, 1));
+  const anchorX = docRtl ? cardW / 2 - 70 : -cardW / 2 + 70;
   lines.forEach((ln, idx) => {
     const ly = startY + idx * 76;
     if (idx === Math.floor(lines.length / 2)) {
       const tw = ctx.measureText(ln).width;
       const hw = tw * sweep;
       ctx.fillStyle = "rgba(245, 197, 24, 0.55)";
-      ctx.fillRect(cardW / 2 - 70 - hw, ly - 32, hw + 12, 62);
+      const hx = docRtl ? anchorX - hw : anchorX - 6;
+      ctx.fillRect(hx, ly - 32, hw + 12, 62);
     }
     ctx.fillStyle = profile.color.inkOnLight || "#1E120D";
-    ctx.fillText(ln, cardW / 2 - 70, ly);
+    ctx.fillText(ln, anchorX, ly);
   });
 
   if (scene.props?.source) {
     ctx.font = getBodyFont(profile, 600, 28);
     ctx.fillStyle = profile.color.inkOnLightMuted || "#76726A";
-    ctx.textAlign = "left";
-    ctx.fillText(String(scene.props.source), -cardW / 2 + 64, cardH / 2 - 52);
+    ctx.textAlign = docRtl ? "left" : "right";
+    ctx.fillText(String(scene.props.source), docRtl ? -cardW / 2 + 64 : cardW / 2 - 64, cardH / 2 - 52);
   }
   ctx.restore();
 }
@@ -1504,20 +1527,28 @@ function drawCaptionsLayer(
   const active = captionsEnabled
     ? storyboard.captions.find((c) => timeSec >= c.start && timeSec < c.end)
     : undefined;
-  const nearSrtBeat =
-    active ||
-    (captionsEnabled && style === "torn-paper"
-      ? storyboard.captions.find((c) => timeSec >= c.end && timeSec < c.end + 0.32)
-      : undefined);
+  let nearSrtBeat: CaptionBeat | undefined = active;
+  if (!nearSrtBeat && captionsEnabled && style === "torn-paper") {
+    for (let i = storyboard.captions.length - 1; i >= 0; i--) {
+      const c = storyboard.captions[i];
+      if (timeSec >= c.end && timeSec < c.end + 0.16) {
+        nearSrtBeat = c;
+        break;
+      }
+    }
+  }
 
-  // On Evidence Polaroid scenes, fall back to explicit Polaroid Caption, cueText, or custom scene label
-  // when no SRT beat is active at timeSec (never render internal scene type labels like "pinned-photo").
+  // On Evidence Polaroid scenes:
+  // - If there is no active SRT beat at timeSec, always allow an explicit user-typed Polaroid Caption
+  //   (props.caption) so newly added Polaroids with a manual caption work even if SRT exists elsewhere.
+  // - Only fall back to cueText / custom label when the episode does NOT have SRT captions enabled,
+  //   so scene-level notes never flash during pauses between SRT beats.
   let fallbackPolaroidBeat: CaptionBeat | undefined;
   if (!nearSrtBeat && isPinnedPhoto && activeScene) {
     const explicitCap = String(activeScene.props?.caption || "").trim();
-    const rawCue = String(activeScene.cueText || "").trim();
+    const rawCue = !captionsEnabled ? String(activeScene.cueText || "").trim() : "";
     const safeCue = isIgnoredSceneLabel(rawCue) ? "" : rawCue;
-    const rawLabel = String(activeScene.label || "").trim();
+    const rawLabel = !captionsEnabled ? String(activeScene.label || "").trim() : "";
     const safeLabel = isIgnoredSceneLabel(rawLabel) ? "" : rawLabel;
     const text = explicitCap || safeCue || safeLabel;
     if (text) {
@@ -1543,16 +1574,17 @@ function drawCaptionsLayer(
   const localSec = nearBeat ? Math.max(0, timeSec - nearBeat.start) : 1;
   const remSec = nearBeat ? nearBeat.end - timeSec : 1;
   const animateBeat = data.isPlaying || data.isExport;
-  const enterP = nearBeat && animateBeat ? easeOutCubic(clamp(localSec / 0.14, 0, 1)) : 1;
-  const exitP = active && animateBeat ? clamp(remSec / 0.09, 0, 1) : 1;
+  const enterP = nearBeat && animateBeat ? easeOutCubic(clamp(localSec / 0.1, 0, 1)) : 1;
+  const exitP = active && animateBeat && style !== "torn-paper" ? clamp(remSec / 0.09, 0, 1) : 1;
   const textAlpha = style === "torn-paper"
-    ? Math.min(lerp(0.28, 1, enterP), exitP)
+    ? lerp(0.45, 1, enterP)
     : Math.min(animateBeat ? lerp(0.15, 1, enterP) : 1, exitP);
 
   ctx.save();
   // Keep torn paper solid on Evidence Polaroid scenes; animate text alpha cleanly inside it
   ctx.globalAlpha = isPinnedPhoto && style === "torn-paper" ? 1 : textAlpha;
-  const rtl = nearBeat ? isRtlText(nearBeat.text) : true;
+  const episodeRtl = isEpisodeRtl(storyboard);
+  const rtl = nearBeat ? isRtlText(nearBeat.text, episodeRtl) : episodeRtl;
   ctx.direction = rtl ? "rtl" : "ltr";
 
   if (style === "torn-paper") {
@@ -1788,9 +1820,10 @@ function drawCaptionsLayer(
     drawRoundedRect(ctx, cx - boxW / 2, cy - boxH / 2, boxW, boxH, 10);
     ctx.fill();
     ctx.shadowColor = "transparent";
-    // Gold RTL start bar
+    // Gold start bar (right side for Arabic RTL, left side for English LTR)
     ctx.fillStyle = cap.highlightBg || "#F5C518";
-    ctx.fillRect(cx + boxW / 2 - 7, cy - boxH / 2 + 4, 7, boxH - 8);
+    const barX = rtl ? cx + boxW / 2 - 7 : cx - boxW / 2;
+    ctx.fillRect(barX, cy - boxH / 2 + 4, 7, boxH - 8);
   }
 
   const startY = cy - ((lines.length - 1) * lineH) / 2;
@@ -1812,21 +1845,21 @@ function drawCaptionsLayer(
       ctx.shadowBlur = style === "cinematic-center" ? 22 : 8;
       ctx.shadowOffsetY = 3;
       if (hlWord && ln.includes(hlWord)) {
-        // Draw word-by-word to tint the highlighted word cleanly in RTL
+        // Draw word-by-word respecting RTL (right->left) vs LTR (left->right)
         const parts = ln.split(/\s+/);
         const spaceW = ctx.measureText(" ").width;
         const partWidths = parts.map((p) => ctx.measureText(p).width);
         const totalW = partWidths.reduce((a, b) => a + b, 0) + spaceW * (parts.length - 1);
-        let curX = cx + totalW / 2;
+        let curX = rtl ? cx + totalW / 2 : cx - totalW / 2;
         parts.forEach((word, pi) => {
           const pw = partWidths[pi];
           const isHl = word.includes(hlWord);
           ctx.fillStyle = isHl
             ? cap.highlightText || cap.highlightBg || "#F5C518"
             : cap.pillText || "#FAF4E8";
-          ctx.textAlign = "right";
+          ctx.textAlign = rtl ? "right" : "left";
           ctx.fillText(word, curX, ly);
-          curX -= pw + spaceW;
+          curX += rtl ? -(pw + spaceW) : pw + spaceW;
         });
         ctx.textAlign = "center";
       } else {
@@ -2121,16 +2154,19 @@ export function renderFrame(
     drawMontasironTopLogo(ctx, width, height, pct);
   }
 
-  // Evidence Board persistent progress bar & top badge
+  // Evidence Board persistent progress bar (plays right-to-left when episode text is Arabic!)
   if (isEvidence && profile.board?.showProgressBar && activeScene?.type !== "brand-outro") {
     const prog = clamp(timeSec / Math.max(0.1, duration), 0, 1);
     const barW = width - 120;
     const barY = isPortrait ? 1850 : height - 46;
+    const fillW = Math.max(8, barW * prog);
+    const rtlProgress = isEpisodeRtl(storyboard);
+    const fillX = rtlProgress ? 60 + barW - fillW : 60;
     ctx.fillStyle = "rgba(255, 255, 255, 0.16)";
     drawRoundedRect(ctx, 60, barY, barW, 8, 4);
     ctx.fill();
     ctx.fillStyle = profile.color.accentPrimary || "#F5C518";
-    drawRoundedRect(ctx, 60, barY, Math.max(8, barW * prog), 8, 4);
+    drawRoundedRect(ctx, fillX, barY, fillW, 8, 4);
     ctx.fill();
   }
 

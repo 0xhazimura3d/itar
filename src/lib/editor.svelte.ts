@@ -1049,13 +1049,84 @@ class EditorStore {
     this.pushHistory();
     const orig = this.storyboard.scenes[idx];
     const newId = this.generateSceneId();
-    const left: SceneItem = { ...orig, end: t };
+
+    const splitWordsAtTime = (raw: string): [string, string] => {
+      const clean = raw.trim();
+      if (!clean) return ["", ""];
+      const timed = buildTimedWords(clean, orig.start, orig.end);
+      if (timed.length <= 1) return [clean, ""];
+      let splitWordIdx = timed.findIndex((w) => (w.start + w.end) / 2 >= t);
+      if (splitWordIdx <= 0) splitWordIdx = 1;
+      if (splitWordIdx >= timed.length) splitWordIdx = timed.length - 1;
+      return [
+        timed.slice(0, splitWordIdx).map((w) => w.word).join(" "),
+        timed.slice(splitWordIdx).map((w) => w.word).join(" ")
+      ];
+    };
+
+    const caps = this.storyboard.captions;
+    let leftCue = orig.cueText || "";
+    let rightCue = "";
+    if (caps.length > 0) {
+      const leftCaps = caps.filter((c) => {
+        const mid = (c.start + c.end) / 2;
+        return mid >= orig.start && mid < t;
+      });
+      const rightCaps = caps.filter((c) => {
+        const mid = (c.start + c.end) / 2;
+        return mid >= t && mid <= orig.end;
+      });
+      if (leftCaps.length > 0 || rightCaps.length > 0) {
+        leftCue = leftCaps.map((c) => c.text).join(" ").trim();
+        rightCue = rightCaps.map((c) => c.text).join(" ").trim();
+      } else if (orig.cueText) {
+        [leftCue, rightCue] = splitWordsAtTime(orig.cueText);
+      }
+    } else if (orig.cueText) {
+      [leftCue, rightCue] = splitWordsAtTime(orig.cueText);
+    }
+
+    const leftProps: SceneProps = { ...(orig.props || {}) };
+    const rightProps: SceneProps = { ...(orig.props || {}) };
+    if (typeof orig.props?.caption === "string" && orig.props.caption.trim()) {
+      const [lc, rc] = splitWordsAtTime(orig.props.caption);
+      leftProps.caption = lc;
+      rightProps.caption = rc;
+    }
+
+    const origLabel = (orig.label || "").trim();
+    const isGenericLabel =
+      !origLabel ||
+      origLabel === orig.type ||
+      /^(new visual slot|evidence polaroid|scene\s*\d+)$/i.test(origLabel);
+    let leftLabel = orig.label;
+    let rightLabel = orig.label;
+    if (!isGenericLabel) {
+      if (caps.length > 0 && (leftCue || rightCue)) {
+        leftLabel = leftCue ? leftCue.split(/\s+/).slice(0, 5).join(" ") : origLabel;
+        rightLabel = rightCue ? rightCue.split(/\s+/).slice(0, 5).join(" ") : origLabel;
+      } else if (!caps.length && !orig.props?.caption) {
+        const [ll, rl] = splitWordsAtTime(origLabel);
+        leftLabel = ll || origLabel;
+        rightLabel = rl || "";
+      }
+    }
+
+    const left: SceneItem = {
+      ...orig,
+      end: t,
+      label: leftLabel,
+      cueText: leftCue,
+      props: leftProps
+    };
     const right: SceneItem = {
       ...orig,
       id: newId,
       start: t,
       locked: false,
-      props: { ...(orig.props || {}) }
+      label: rightLabel,
+      cueText: rightCue,
+      props: rightProps
     };
     this.storyboard.scenes.splice(idx, 1, left, right);
     this.selectedSceneId = newId;
@@ -1089,16 +1160,28 @@ class EditorStore {
   addSceneNext(type?: SceneType) {
     if (!this.storyboard) return;
     const resolvedType = type ?? this.lastAddedSceneType;
+    const t = roundMs(this.currentTime);
+    const scenes = this.storyboard.scenes;
+    const playheadCovered = scenes.some((s) => t >= s.start && t < s.end - 0.02);
+    if (!playheadCovered) {
+      // Insert cleanly into the open gap at the current playhead so it catches captions right there!
+      const nextAfter = scenes
+        .filter((s) => s.start > t + 0.05)
+        .sort((a, b) => a.start - b.start)[0];
+      const maxDur = nextAfter ? Math.min(3.5, Math.max(0.5, roundMs(nextAfter.start - t))) : 3.0;
+      this.addSceneAt(t, resolvedType, maxDur);
+      return;
+    }
     this.addSceneAt(this.nextSceneStart, resolvedType);
   }
 
-  addSceneAt(timeSec: number, type: SceneType = "media-slot") {
+  addSceneAt(timeSec: number, type: SceneType = "media-slot", durationSec = 3.0) {
     if (!this.storyboard) return;
     this.pushHistory();
     this.lastAddedSceneType = type;
     saveLastSceneType(type);
     const start = roundMs(Math.max(0, timeSec));
-    const end = roundMs(start + 3.0);
+    const end = roundMs(start + Math.max(0.25, durationSec));
     const newId = this.generateSceneId();
     const defaultLabels: Record<SceneType, string> = {
       "media-slot": "New Visual Slot",
@@ -1113,6 +1196,11 @@ class EditorStore {
       "outro-cta": "Outro CTA",
       "brand-outro": "Brand Outro"
     };
+    const overlappingCaps = this.storyboard.captions.filter(
+      (c) => c.end > start + 0.02 && c.start < end - 0.02
+    );
+    const cueText = overlappingCaps.map((c) => c.text).join(" ").trim();
+    const autoLabel = cueText ? cueText.split(/\s+/).slice(0, 5).join(" ") : defaultLabels[type] ?? "Scene";
     const item: SceneItem = {
       id: newId,
       type,
@@ -1120,8 +1208,8 @@ class EditorStore {
       end,
       locked: false,
       surface: "carbon",
-      label: defaultLabels[type] ?? "Scene",
-      cueText: "",
+      label: autoLabel,
+      cueText,
       motion: "zoom-in-slow",
       mediaFile: "",
       sfx: "auto",
@@ -1231,23 +1319,52 @@ class EditorStore {
       }
     }
     this.pushHistory();
-    const words = orig.text.trim().split(/\s+/).filter(Boolean);
-    const splitIdx = Math.max(1, Math.round(((t - orig.start) / (orig.end - orig.start)) * words.length));
-    const leftText = words.slice(0, splitIdx).join(" ") || orig.text;
-    const rightText = words.slice(splitIdx).join(" ") || orig.text;
+    const tokens = orig.text.trim().split(/\s+/).filter(Boolean);
+    const timed =
+      orig.words && orig.words.length === tokens.length && orig.words.length > 0
+        ? orig.words.map((w) => ({ ...w }))
+        : buildTimedWords(orig.text, orig.start, orig.end);
+
+    let splitIdx = timed.findIndex((w) => (w.start + w.end) / 2 >= t);
+    if (splitIdx <= 0) splitIdx = 1;
+    if (splitIdx >= timed.length) splitIdx = Math.max(1, timed.length - 1);
+
+    const leftSlice = timed.slice(0, splitIdx);
+    const rightSlice = timed.slice(splitIdx);
+    const leftText = leftSlice.map((w) => w.word).join(" ") || orig.text;
+    const rightText = rightSlice.map((w) => w.word).join(" ") || orig.text;
     const newId = `cap-${Date.now().toString(36).slice(-4)}`;
+
+    const leftWords =
+      leftSlice.length > 0 && leftSlice[0].start < t - 0.02
+        ? leftSlice.map((w, i) => ({
+            ...w,
+            start: i === 0 ? orig.start : Math.min(w.start, roundMs(t - 0.01)),
+            end: i === leftSlice.length - 1 ? t : Math.min(w.end, roundMs(t - 0.01))
+          }))
+        : buildTimedWords(leftText, orig.start, t);
+
+    const rightWords =
+      rightSlice.length > 0 && rightSlice[rightSlice.length - 1].end > t + 0.02
+        ? rightSlice.map((w, i) => ({
+            ...w,
+            start: i === 0 ? t : Math.max(w.start, roundMs(t + 0.01)),
+            end: i === rightSlice.length - 1 ? orig.end : Math.max(w.end, roundMs(t + 0.01))
+          }))
+        : buildTimedWords(rightText, t, orig.end);
+
     const left: CaptionBeat = {
       ...orig,
       end: t,
       text: leftText,
-      words: buildTimedWords(leftText, orig.start, t)
+      words: leftWords
     };
     const right: CaptionBeat = {
       id: newId,
       start: t,
       end: orig.end,
       text: rightText,
-      words: buildTimedWords(rightText, t, orig.end)
+      words: rightWords
     };
     this.storyboard.captions.splice(idx, 1, left, right);
     this.selectedCaptionId = newId;
@@ -1276,6 +1393,42 @@ class EditorStore {
     }
     this.markDirty();
     this.statusMessage = `Bootstrapped ${captions.length} captions${rebuildScenes ? " + scenes" : ""}`;
+  }
+
+  /**
+   * Closes gaps between consecutive caption beats by extending each beat's display end
+   * up to the next beat's start while preserving original spoken word timings intact.
+   */
+  closeCaptionGaps(maxGapSec = 3.0) {
+    if (!this.storyboard || this.storyboard.captions.length < 2) return;
+    const sorted = [...this.storyboard.captions].sort((a, b) => a.start - b.start);
+    let closed = 0;
+    const updated = sorted.map((beat, idx) => {
+      if (idx >= sorted.length - 1) return beat;
+      const next = sorted[idx + 1];
+      const gap = roundMs(next.start - beat.end);
+      if (gap > 0.005 && gap <= maxGapSec) {
+        closed++;
+        const preservedWords =
+          beat.words && beat.words.length > 0
+            ? beat.words
+            : buildTimedWords(beat.text, beat.start, beat.end);
+        return {
+          ...beat,
+          end: next.start,
+          words: preservedWords
+        };
+      }
+      return beat;
+    });
+    if (closed === 0) {
+      this.statusMessage = "No caption gaps to close";
+      return;
+    }
+    this.pushHistory();
+    this.storyboard.captions = updated;
+    this.markDirty();
+    this.statusMessage = `Closed ${closed} caption gap${closed === 1 ? "" : "s"} (word sync preserved)`;
   }
 
   // --- Settings & Brand Editing ---
