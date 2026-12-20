@@ -1,5 +1,5 @@
 use std::collections::hash_map::RandomState;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -8,7 +8,8 @@ use tokio::fs::File;
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt, SeekFrom};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::process::ChildStdin;
-use tokio::sync::{Mutex, RwLock};
+use tokio::sync::{mpsc, Mutex, RwLock};
+use tokio::task::JoinHandle;
 
 use crate::ffmpeg::new_ffmpeg_command;
 
@@ -37,35 +38,110 @@ fn allowed_cors_origin(origin: Option<&str>) -> &'static str {
     }
 }
 
+#[derive(Debug)]
+pub enum ExportFrameMsg {
+    Frame(Vec<u8>),
+    Repeat(u32),
+}
+
+pub struct ExportPipeHandle {
+    pub tx: mpsc::Sender<ExportFrameMsg>,
+    pub writer_task: Mutex<Option<JoinHandle<Result<(), String>>>>,
+}
+
 pub struct ExportPipes {
-    pub stdin_map: Mutex<HashMap<String, Arc<Mutex<ChildStdin>>>>,
+    pub jobs: Mutex<HashMap<String, Arc<ExportPipeHandle>>>,
 }
 
 impl ExportPipes {
     pub fn new() -> Self {
         Self {
-            stdin_map: Mutex::new(HashMap::new()),
+            jobs: Mutex::new(HashMap::new()),
         }
     }
 
-    pub async fn insert(&self, job_id: String, stdin: ChildStdin) {
-        let mut guard = self.stdin_map.lock().await;
-        guard.insert(job_id, Arc::new(Mutex::new(stdin)));
+    pub async fn insert(&self, job_id: String, mut stdin: ChildStdin) {
+        // Bounded channel buffers up to 8 frames so JS rendering & HTTP upload overlap
+        // cleanly with FFmpeg encoding without unbounded memory growth.
+        let (tx, mut rx) = mpsc::channel::<ExportFrameMsg>(8);
+        let handle = tokio::spawn(async move {
+            let mut last_frame: Option<Vec<u8>> = None;
+            while let Some(msg) = rx.recv().await {
+                match msg {
+                    ExportFrameMsg::Frame(bytes) => {
+                        stdin
+                            .write_all(&bytes)
+                            .await
+                            .map_err(|e| format!("FFmpeg stdin write failed: {e}"))?;
+                        last_frame = Some(bytes);
+                    }
+                    ExportFrameMsg::Repeat(count) => {
+                        if let Some(ref prev) = last_frame {
+                            for _ in 0..count {
+                                stdin
+                                    .write_all(prev)
+                                    .await
+                                    .map_err(|e| format!("FFmpeg repeat write failed: {e}"))?;
+                            }
+                        }
+                    }
+                }
+            }
+            let _ = stdin.flush().await;
+            drop(stdin);
+            Ok(())
+        });
+
+        let mut guard = self.jobs.lock().await;
+        guard.insert(
+            job_id,
+            Arc::new(ExportPipeHandle {
+                tx,
+                writer_task: Mutex::new(Some(handle)),
+            }),
+        );
     }
 
-    pub async fn get(&self, job_id: &str) -> Option<Arc<Mutex<ChildStdin>>> {
-        let guard = self.stdin_map.lock().await;
+    pub async fn get(&self, job_id: &str) -> Option<Arc<ExportPipeHandle>> {
+        let guard = self.jobs.lock().await;
         guard.get(job_id).cloned()
     }
 
-    pub async fn remove(&self, job_id: &str) -> Option<Arc<Mutex<ChildStdin>>> {
-        let mut guard = self.stdin_map.lock().await;
-        guard.remove(job_id)
+    pub async fn close_and_wait(&self, job_id: &str) -> Result<(), String> {
+        let entry = {
+            let mut guard = self.jobs.lock().await;
+            guard.remove(job_id)
+        };
+        if let Some(pipe) = entry {
+            let task = pipe.writer_task.lock().await.take();
+            // Drop pipe (and its tx sender) so writer_task exits after flushing remaining queued frames
+            drop(pipe);
+            if let Some(jh) = task {
+                match jh.await {
+                    Ok(res) => return res,
+                    Err(e) => return Err(format!("Export writer task panicked: {e}")),
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub async fn abort(&self, job_id: &str) {
+        let entry = {
+            let mut guard = self.jobs.lock().await;
+            guard.remove(job_id)
+        };
+        if let Some(pipe) = entry {
+            if let Some(jh) = pipe.writer_task.lock().await.take() {
+                jh.abort();
+            }
+        }
     }
 }
 
 pub struct MediaServerState {
     pub allowed_roots: RwLock<Vec<PathBuf>>,
+    pub allowed_files: RwLock<HashSet<PathBuf>>,
     pub export_pipes: Arc<ExportPipes>,
     pub auth_token: String,
 }
@@ -74,6 +150,7 @@ impl MediaServerState {
     pub fn new(initial_root: PathBuf, export_pipes: Arc<ExportPipes>, auth_token: String) -> Self {
         Self {
             allowed_roots: RwLock::new(vec![initial_root]),
+            allowed_files: RwLock::new(HashSet::new()),
             export_pipes,
             auth_token,
         }
@@ -87,15 +164,34 @@ impl MediaServerState {
         }
     }
 
+    /// Explicitly grants media-server read access to individual exported files stored
+    /// outside the workspace root (recorded in per-project export history manifests).
+    pub async fn allow_files<I>(&self, paths: I)
+    where
+        I: IntoIterator<Item = PathBuf>,
+    {
+        let mut guard = self.allowed_files.write().await;
+        for p in paths {
+            if let Ok(canon) = std::fs::canonicalize(&p) {
+                guard.insert(canon);
+            }
+        }
+    }
+
     pub async fn is_path_allowed(&self, requested: &Path) -> bool {
         let Ok(canonical) = std::fs::canonicalize(requested) else {
             return false;
         };
         let roots = self.allowed_roots.read().await;
-        roots.iter().any(|root| {
+        if roots.iter().any(|root| {
             let canon_root = std::fs::canonicalize(root).unwrap_or_else(|_| root.clone());
             canonical.starts_with(&canon_root)
-        })
+        }) {
+            return true;
+        }
+        drop(roots);
+        let files = self.allowed_files.read().await;
+        files.contains(&canonical)
     }
 }
 
@@ -122,118 +218,191 @@ async fn handle_connection(
     mut stream: TcpStream,
     state: Arc<MediaServerState>,
 ) -> std::io::Result<()> {
-    // Read HTTP headers up to \r\n\r\n
-    let mut header_buf = Vec::with_capacity(4096);
-    let mut tmp = [0u8; 2048];
-    let header_end;
+    let _ = stream.set_nodelay(true);
+    let mut read_buf = Vec::with_capacity(65536);
+    let mut tmp = vec![0u8; 65536];
+
     loop {
-        let n = stream.read(&mut tmp).await?;
-        if n == 0 {
-            return Ok(());
-        }
-        header_buf.extend_from_slice(&tmp[..n]);
-        if let Some(pos) = find_subsequence(&header_buf, b"\r\n\r\n") {
-            header_end = pos + 4;
-            break;
-        }
-        if header_buf.len() > 65536 {
-            send_simple(&mut stream, "413 Payload Too Large", "Headers too large", "http://tauri.localhost").await?;
-            return Ok(());
-        }
-    }
-
-    let header_str = String::from_utf8_lossy(&header_buf[..header_end]);
-    let mut lines = header_str.lines();
-    let request_line = match lines.next() {
-        Some(l) => l,
-        None => return Ok(()),
-    };
-    let mut parts = request_line.split_whitespace();
-    let method = parts.next().unwrap_or("");
-    let raw_target = parts.next().unwrap_or("/");
-
-    let mut headers: HashMap<String, String> = HashMap::new();
-    for line in lines {
-        if let Some((k, v)) = line.split_once(':') {
-            headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
-        }
-    }
-
-    let cors_origin = allowed_cors_origin(headers.get("origin").map(|s| s.as_str()));
-
-    if method == "OPTIONS" {
-        let resp = format!(
-            "HTTP/1.1 204 No Content\r\n\
-             Access-Control-Allow-Origin: {cors_origin}\r\n\
-             Vary: Origin\r\n\
-             Access-Control-Allow-Methods: GET, HEAD, POST, OPTIONS\r\n\
-             Access-Control-Allow-Headers: Content-Type, Range, X-Itar-Token\r\n\
-             Access-Control-Expose-Headers: Content-Range, Accept-Ranges, Content-Length\r\n\
-             Content-Length: 0\r\n\
-             Connection: close\r\n\r\n"
-        );
-        stream.write_all(resp.as_bytes()).await?;
-        return Ok(());
-    }
-
-    let (path_part, query_part) = raw_target.split_once('?').unwrap_or((raw_target, ""));
-    let query = parse_query(query_part);
-
-    // Require per-session secret token on all media & export endpoints
-    let provided_token = query
-        .get("token")
-        .map(|s| s.as_str())
-        .or_else(|| headers.get("x-itar-token").map(|s| s.as_str()));
-    if provided_token != Some(state.auth_token.as_str()) {
-        send_simple(&mut stream, "401 Unauthorized", "Invalid or missing session token", cors_origin).await?;
-        return Ok(());
-    }
-
-    if method == "POST" && path_part == "/export/frame" {
-        let content_length: usize = headers
-            .get("content-length")
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(0);
-        let Some(job_id) = query.get("job") else {
-            send_simple(&mut stream, "400 Bad Request", "Missing job", cors_origin).await?;
-            return Ok(());
-        };
-        let Some(pipe_arc) = state.export_pipes.get(job_id).await else {
-            send_simple(&mut stream, "404 Not Found", "Export job not found", cors_origin).await?;
-            return Ok(());
-        };
-
-        let mut body = Vec::with_capacity(content_length);
-        let extra = &header_buf[header_end..];
-        let take_extra = extra.len().min(content_length);
-        body.extend_from_slice(&extra[..take_extra]);
-
-        while body.len() < content_length {
-            let remaining = content_length - body.len();
-            let mut chunk = vec![0u8; remaining.min(65536)];
-            let n = stream.read(&mut chunk).await?;
-            if n == 0 {
+        // Read HTTP headers up to \r\n\r\n (preserving pipelined/keep-alive bytes in read_buf)
+        let header_end;
+        loop {
+            if let Some(pos) = find_subsequence(&read_buf, b"\r\n\r\n") {
+                header_end = pos + 4;
                 break;
             }
-            body.extend_from_slice(&chunk[..n]);
+            if read_buf.len() > 65536 {
+                send_simple(
+                    &mut stream,
+                    "413 Payload Too Large",
+                    "Headers too large",
+                    "http://tauri.localhost",
+                )
+                .await?;
+                return Ok(());
+            }
+            let n = stream.read(&mut tmp).await?;
+            if n == 0 {
+                return Ok(());
+            }
+            read_buf.extend_from_slice(&tmp[..n]);
         }
 
-        let mut stdin = pipe_arc.lock().await;
-        if let Err(e) = stdin.write_all(&body).await {
-            send_simple(
-                &mut stream,
-                "500 Internal Server Error",
-                &format!("Pipe write failed: {e}"),
-                cors_origin,
-            )
-            .await?;
+        let header_str = String::from_utf8_lossy(&read_buf[..header_end]).into_owned();
+        let mut lines = header_str.lines();
+        let request_line = match lines.next() {
+            Some(l) => l,
+            None => return Ok(()),
+        };
+        let mut parts = request_line.split_whitespace();
+        let method = parts.next().unwrap_or("");
+        let raw_target = parts.next().unwrap_or("/");
+
+        let mut headers: HashMap<String, String> = HashMap::new();
+        for line in lines {
+            if let Some((k, v)) = line.split_once(':') {
+                headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
+            }
+        }
+
+        let cors_origin = allowed_cors_origin(headers.get("origin").map(|s| s.as_str()));
+        let client_wants_close = headers
+            .get("connection")
+            .map(|v| v.to_ascii_lowercase().contains("close"))
+            .unwrap_or(false);
+
+        if method == "OPTIONS" {
+            read_buf.drain(..header_end);
+            let resp = format!(
+                "HTTP/1.1 204 No Content\r\n\
+                 Access-Control-Allow-Origin: {cors_origin}\r\n\
+                 Vary: Origin\r\n\
+                 Access-Control-Allow-Methods: GET, HEAD, POST, OPTIONS\r\n\
+                 Access-Control-Allow-Headers: Content-Type, Range, X-Itar-Token\r\n\
+                 Access-Control-Expose-Headers: Content-Range, Accept-Ranges, Content-Length\r\n\
+                 Access-Control-Max-Age: 86400\r\n\
+                 Content-Length: 0\r\n\
+                 Connection: keep-alive\r\n\r\n"
+            );
+            stream.write_all(resp.as_bytes()).await?;
+            if client_wants_close {
+                return Ok(());
+            }
+            continue;
+        }
+
+        let (path_part, query_part) = raw_target.split_once('?').unwrap_or((raw_target, ""));
+        let query = parse_query(query_part);
+
+        // Require per-session secret token on all media & export endpoints
+        let provided_token = query
+            .get("token")
+            .map(|s| s.as_str())
+            .or_else(|| headers.get("x-itar-token").map(|s| s.as_str()));
+        if provided_token != Some(state.auth_token.as_str()) {
+            send_simple(&mut stream, "401 Unauthorized", "Invalid or missing session token", cors_origin).await?;
             return Ok(());
         }
-        send_simple(&mut stream, "200 OK", "ok", cors_origin).await?;
-        return Ok(());
-    }
 
-    if method == "GET" && path_part == "/video-stream" {
+        if method == "POST" && path_part == "/export/frame" {
+            let content_length: usize = headers
+                .get("content-length")
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0);
+            let Some(job_id) = query.get("job") else {
+                send_simple(&mut stream, "400 Bad Request", "Missing job", cors_origin).await?;
+                return Ok(());
+            };
+            let Some(pipe_arc) = state.export_pipes.get(job_id).await else {
+                send_simple(&mut stream, "404 Not Found", "Export job not found", cors_origin).await?;
+                return Ok(());
+            };
+
+            let mut body = Vec::with_capacity(content_length);
+            let avail_after_hdr = read_buf.len().saturating_sub(header_end);
+            let take_extra = avail_after_hdr.min(content_length);
+            body.extend_from_slice(&read_buf[header_end..header_end + take_extra]);
+            read_buf.drain(..header_end + take_extra);
+
+            let remaining = content_length.saturating_sub(body.len());
+            if remaining > 0 {
+                // Avoid zero-filling 8.3 MB via Vec::resize() on every frame (very costly in debug builds)
+                (&mut stream)
+                    .take(remaining as u64)
+                    .read_to_end(&mut body)
+                    .await?;
+            }
+
+            if pipe_arc.tx.send(ExportFrameMsg::Frame(body)).await.is_err() {
+                send_simple(
+                    &mut stream,
+                    "500 Internal Server Error",
+                    "Export writer closed",
+                    cors_origin,
+                )
+                .await?;
+                return Ok(());
+            }
+            send_simple_keepalive(&mut stream, "200 OK", "ok", cors_origin, !client_wants_close).await?;
+            if client_wants_close {
+                return Ok(());
+            }
+            continue;
+        }
+
+        if method == "POST" && path_part == "/export/repeat" {
+            let content_length: usize = headers
+                .get("content-length")
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0);
+            // Drain any tiny body cleanly so keep-alive stays aligned
+            let avail_after_hdr = read_buf.len().saturating_sub(header_end);
+            let take_extra = avail_after_hdr.min(content_length);
+            read_buf.drain(..header_end + take_extra);
+            let mut rem = content_length.saturating_sub(take_extra);
+            while rem > 0 {
+                let to_read = rem.min(tmp.len());
+                let n = stream.read(&mut tmp[..to_read]).await?;
+                if n == 0 {
+                    break;
+                }
+                rem -= n;
+            }
+
+            let Some(job_id) = query.get("job") else {
+                send_simple(&mut stream, "400 Bad Request", "Missing job", cors_origin).await?;
+                return Ok(());
+            };
+            let count: u32 = query
+                .get("count")
+                .and_then(|v| v.parse::<u32>().ok())
+                .unwrap_or(1)
+                .clamp(1, 300);
+            let Some(pipe_arc) = state.export_pipes.get(job_id).await else {
+                send_simple(&mut stream, "404 Not Found", "Export job not found", cors_origin).await?;
+                return Ok(());
+            };
+            if pipe_arc.tx.send(ExportFrameMsg::Repeat(count)).await.is_err() {
+                send_simple(
+                    &mut stream,
+                    "500 Internal Server Error",
+                    "Export writer closed",
+                    cors_origin,
+                )
+                .await?;
+                return Ok(());
+            }
+            send_simple_keepalive(&mut stream, "200 OK", "ok", cors_origin, !client_wants_close).await?;
+            if client_wants_close {
+                return Ok(());
+            }
+            continue;
+        }
+
+        // Non-export endpoints handle single request & close cleanly
+        read_buf.drain(..header_end);
+        let _ = &read_buf;
+
+        if method == "GET" && path_part == "/video-stream" {
         let Some(raw_path) = query.get("path") else {
             send_simple(&mut stream, "400 Bad Request", "Missing path", cors_origin).await?;
             return Ok(());
@@ -464,7 +633,8 @@ async fn handle_connection(
     }
 
     send_simple(&mut stream, "404 Not Found", "Not found", cors_origin).await?;
-    Ok(())
+    return Ok(());
+    }
 }
 
 async fn extract_video_frame_jpeg(
@@ -521,13 +691,24 @@ async fn send_simple(
     body: &str,
     cors_origin: &str,
 ) -> std::io::Result<()> {
+    send_simple_keepalive(stream, status, body, cors_origin, false).await
+}
+
+async fn send_simple_keepalive(
+    stream: &mut TcpStream,
+    status: &str,
+    body: &str,
+    cors_origin: &str,
+    keep_alive: bool,
+) -> std::io::Result<()> {
+    let conn = if keep_alive { "keep-alive" } else { "close" };
     let resp = format!(
         "HTTP/1.1 {status}\r\n\
          Content-Type: text/plain; charset=utf-8\r\n\
          Content-Length: {}\r\n\
          Access-Control-Allow-Origin: {cors_origin}\r\n\
          Vary: Origin\r\n\
-         Connection: close\r\n\r\n{body}",
+         Connection: {conn}\r\n\r\n{body}",
         body.len()
     );
     stream.write_all(resp.as_bytes()).await
@@ -663,6 +844,66 @@ mod tests {
         let body = &resp2[split + 4..];
         assert!(hdr.starts_with("HTTP/1.1 200 OK"), "bad hdr: {hdr}");
         assert_eq!(body, b"hello itar");
+
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[tokio::test]
+    async fn test_export_keepalive_and_repeat_frame_channel() {
+        let tmp_dir = std::env::temp_dir().join(format!("itar_exp_test_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&tmp_dir);
+        let token = "exp_token_456".to_string();
+        let pipes = Arc::new(ExportPipes::new());
+        let (tx, mut rx) = mpsc::channel::<ExportFrameMsg>(8);
+        pipes.jobs.lock().await.insert(
+            "job1".to_string(),
+            Arc::new(ExportPipeHandle {
+                tx,
+                writer_task: Mutex::new(None),
+            }),
+        );
+
+        let state = Arc::new(MediaServerState::new(
+            tmp_dir.clone(),
+            Arc::clone(&pipes),
+            token.clone(),
+        ));
+        let port = start_media_server(state).await.expect("bind");
+
+        // Send POST /export/frame followed by POST /export/repeat?count=3 on the SAME Keep-Alive TCP socket!
+        let mut sock = TcpStream::connect(("127.0.0.1", port)).await.expect("connect");
+        let payload = b"RGBA_FRAME_1";
+        let req = format!(
+            "POST /export/frame?job=job1&token={token} HTTP/1.1\r\n\
+             Host: 127.0.0.1:{port}\r\n\
+             Content-Length: {}\r\n\
+             Connection: keep-alive\r\n\r\n",
+            payload.len()
+        );
+        sock.write_all(req.as_bytes()).await.expect("write req1 hdr");
+        sock.write_all(payload).await.expect("write req1 body");
+
+        let req2 = format!(
+            "POST /export/repeat?job=job1&count=3&token={token} HTTP/1.1\r\n\
+             Host: 127.0.0.1:{port}\r\n\
+             Content-Length: 0\r\n\
+             Connection: close\r\n\r\n"
+        );
+        sock.write_all(req2.as_bytes()).await.expect("write req2");
+
+        let mut resp = Vec::new();
+        sock.read_to_end(&mut resp).await.expect("read responses");
+        let resp_str = String::from_utf8_lossy(&resp);
+        assert_eq!(resp_str.matches("HTTP/1.1 200 OK").count(), 2, "expected 2 OK responses: {resp_str}");
+
+        match rx.recv().await {
+            Some(ExportFrameMsg::Frame(b)) => assert_eq!(b, payload),
+            other => panic!("Expected Frame, got {other:?}"),
+        }
+        match rx.recv().await {
+            Some(ExportFrameMsg::Repeat(3)) => {}
+            other => panic!("Expected Repeat(3), got {other:?}"),
+        }
 
         let _ = std::fs::remove_dir_all(&tmp_dir);
     }

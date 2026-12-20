@@ -56,6 +56,73 @@ export interface BrandLogoConfig {
   opacity?: number;
 }
 
+export type ProfileMediaFramingMode = "full-bleed" | "framed-card" | "polaroid" | "inset";
+export type ProfileScrimStyle = "uniform" | "bottom-fade" | "radial" | "none";
+
+export interface ProfileMediaFraming {
+  mode: ProfileMediaFramingMode;
+  scrimStyle: ProfileScrimStyle;
+  scrimOpacity: number; // 0..0.9
+  borderRadius: number; // 0..48 px
+  borderWidth: number; // 0..16 px
+  borderColor?: string;
+  paddingPct: number; // 0..18 %
+  shadowStrength: number; // 0..1
+  tiltDeg: number; // -6..6 deg
+  stackDepth: number; // 1..5
+}
+
+export interface ProfileProgressBarConfig {
+  enabled: boolean;
+  position: "bottom" | "top";
+  heightPx: number; // 3..16
+  color?: string;
+  trackColor?: string;
+  marginY: number; // 12..140 px
+}
+
+export interface ProfileCornerTagConfig {
+  enabled: boolean;
+  text?: string;
+  position: "top-left" | "top-right" | "bottom-left" | "bottom-right";
+  style: "pill" | "minimal";
+  opacity: number; // 0.1..1
+}
+
+export interface ProfileHudConfig {
+  logo: BrandLogoConfig;
+  progressBar: ProfileProgressBarConfig;
+  cornerTag: ProfileCornerTagConfig;
+}
+
+export type ProfileOutroMode = "none" | "logo-cta" | "builtin-montasiron";
+
+export interface ProfileOutroConfig {
+  mode: ProfileOutroMode;
+  autoAppend: boolean;
+  durationSec: number;
+  transparentBg: boolean;
+  dimOpacity: number;
+  blurPx: number;
+  ctaText?: string;
+  showHandle: boolean;
+  showTagline: boolean;
+}
+
+export interface ProfileMotionConfig {
+  defaultMotion: MotionPreset;
+  alternateMotion: boolean;
+  defaultTransition: TransitionType;
+  defaultTransitionDuration: number;
+  targetSceneSec: number;
+}
+
+export interface ProfileLocaleConfig {
+  primary: "ar" | "en";
+  direction: "rtl" | "ltr";
+  numerals: "western" | "arabic-indic";
+}
+
 export type CaptionStyle =
   | "editorial-pill"
   | "bold-stroke"
@@ -68,6 +135,7 @@ export type CaptionHighlightMode = "color" | "pill" | "underline";
 export type CaptionAnimationMode = "fade-slide" | "pop" | "none";
 
 export interface BrandProfile {
+  schemaVersion?: number;
   id: string;
   name: string;
   nameAr?: string;
@@ -75,7 +143,9 @@ export interface BrandProfile {
   handle: string;
   tagline?: string;
   description?: string;
+  /** Legacy compatibility hint — rendering is driven by composable v2 layers */
   layout?: "editorial" | "evidence-board" | "cinematic-video";
+  locale?: ProfileLocaleConfig;
   color: {
     carbon: string;
     carbonElevated: string;
@@ -112,6 +182,17 @@ export interface BrandProfile {
     halftoneGrid?: boolean;
     vignette?: boolean;
   };
+  /** Composable v2 Media Framing Layer */
+  framing?: ProfileMediaFraming;
+  /** Composable v2 Persistent Chrome / HUD Layer */
+  hud?: ProfileHudConfig;
+  /** Composable v2 Bookend Outro Layer */
+  outro?: ProfileOutroConfig;
+  /** Composable v2 Motion & Editorial Pacing Layer */
+  motion?: ProfileMotionConfig;
+  /** Composable v2 Default Thumbnail Recipe */
+  thumbnailDefaults?: Partial<ThumbnailConfig>;
+  /** Legacy mirrored fields for v1 compatibility */
   logo?: BrandLogoConfig;
   board?: BrandBoardConfig;
   cinematic?: BrandCinematicConfig;
@@ -413,6 +494,8 @@ export interface AssetFile {
   kind: "image" | "video" | "audio" | "font" | "srt";
   sizeBytes: number;
   modifiedMs?: number;
+  /** True when exported to a custom folder outside the project's default 07_exports/ directory */
+  isExternal?: boolean;
 }
 
 export interface DependencyStatus {

@@ -31,7 +31,7 @@
     Wand2,
     X
   } from "lucide-svelte";
-  import { api, joinPath, mediaUrl, pathBasename, videoFrameUrl } from "../api";
+  import { api, joinPath, mediaUrl, parentFolderName, pathBasename, videoFrameUrl } from "../api";
   import { editor, parseFontAssetInfo } from "../editor.svelte";
   import { isVideoFilename } from "../renderer/mediaCache";
   import { resolveThumbnailConfig } from "../renderer/thumbnailRenderer";
@@ -50,10 +50,11 @@
   import NumberInput from "./ui/NumberInput.svelte";
   import Select, { type SelectOption } from "./ui/Select.svelte";
 
-  const LAYOUT_OPTIONS: SelectOption[] = [
-    { value: "cinematic-video", label: "Cinematic Video" },
-    { value: "evidence-board", label: "Evidence Board" },
-    { value: "editorial", label: "Editorial Cards" }
+  const FRAMING_OPTIONS: SelectOption[] = [
+    { value: "full-bleed", label: "Full-Bleed" },
+    { value: "framed-card", label: "Framed Card" },
+    { value: "polaroid", label: "Polaroid Stack" },
+    { value: "inset", label: "Inset Window" }
   ];
 
   const CAPTION_STYLE_OPTIONS: SelectOption[] = [
@@ -1767,19 +1768,37 @@
         </button>
       </div>
 
-      <!-- Layout & Caption Style -->
+      <!-- Framing & Caption Style -->
       <section class="space-y-2 pt-2 border-t border-white/8">
-        <div class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Template Layout</div>
+        <div class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Framing &amp; Captions</div>
         <div class="grid grid-cols-2 gap-2">
           <div class="space-y-1">
-            <span class="text-[11px] text-zinc-400 block">Layout Mode</span>
+            <span class="text-[11px] text-zinc-400 block">Media Framing</span>
             <Select
               size="xs"
-              value={prof.layout || "cinematic-video"}
-              options={LAYOUT_OPTIONS}
+              value={prof.framing?.mode || "full-bleed"}
+              options={FRAMING_OPTIONS}
               onchange={(v) => {
                 editor.mutateActiveProfile((p) => {
-                  p.layout = v as any;
+                  const mode = v as "full-bleed" | "framed-card" | "polaroid" | "inset";
+                  p.framing = {
+                    mode,
+                    scrimStyle: p.framing?.scrimStyle ?? (mode === "polaroid" ? "none" : "uniform"),
+                    scrimOpacity: p.framing?.scrimOpacity ?? 0.35,
+                    borderRadius: mode === "full-bleed" ? 0 : p.framing?.borderRadius || 22,
+                    borderWidth: p.framing?.borderWidth ?? (mode === "framed-card" ? 2 : 0),
+                    borderColor: p.framing?.borderColor ?? p.color.borderOnDark,
+                    paddingPct: mode === "full-bleed" ? 0 : p.framing?.paddingPct || (mode === "inset" ? 10 : 6),
+                    shadowStrength: mode === "full-bleed" ? 0 : p.framing?.shadowStrength || 0.72,
+                    tiltDeg: p.framing?.tiltDeg ?? (mode === "polaroid" ? 1.5 : 0),
+                    stackDepth: p.framing?.stackDepth ?? 3
+                  };
+                  p.layout =
+                    mode === "polaroid"
+                      ? "evidence-board"
+                      : mode === "framed-card"
+                        ? "editorial"
+                        : "cinematic-video";
                 });
               }}
             />
@@ -1953,19 +1972,45 @@
         </div>
       </section>
 
-      <!-- Cinematic Scrim & Logo Controls -->
+      <!-- HUD & Scrim Quick Controls -->
       <section class="space-y-2 pt-2 border-t border-white/8">
-        <div class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Cinematic Look & Logo</div>
+        <div class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">HUD, Scrim &amp; Outro</div>
         <label class="flex items-center justify-between cursor-pointer">
-          <span class="text-zinc-300">Show Persistent Top Logo</span>
+          <span class="text-zinc-300">Show Persistent Logo</span>
           <input
             type="checkbox"
             class="accent-amber-400"
-            checked={Boolean(prof.cinematic?.showTopLogo)}
+            checked={(prof.hud?.logo.mode ?? prof.logo?.mode ?? "none") !== "none"}
             onchange={(e) => {
               const checked = (e.currentTarget as HTMLInputElement).checked;
               editor.mutateActiveProfile((p) => {
+                const prevMode = p.hud?.logo.mode ?? p.logo?.mode;
+                const nextMode = checked
+                  ? prevMode && prevMode !== "none"
+                    ? prevMode
+                    : p.hud?.logo.file || p.logo?.file
+                      ? "custom-image"
+                      : "builtin-montasiron"
+                  : "none";
+                if (p.hud) p.hud.logo.mode = nextMode;
+                p.logo = { ...(p.logo || {}), mode: nextMode };
                 p.cinematic = { ...(p.cinematic || {}), showTopLogo: checked };
+              });
+            }}
+          />
+        </label>
+
+        <label class="flex items-center justify-between cursor-pointer">
+          <span class="text-zinc-300">Show Progress Bar</span>
+          <input
+            type="checkbox"
+            class="accent-amber-400"
+            checked={Boolean(prof.hud?.progressBar.enabled)}
+            onchange={(e) => {
+              const checked = (e.currentTarget as HTMLInputElement).checked;
+              editor.mutateActiveProfile((p) => {
+                if (p.hud) p.hud.progressBar.enabled = checked;
+                p.board = { ...(p.board || {}), showProgressBar: checked };
               });
             }}
           />
@@ -1974,17 +2019,18 @@
         <label class="space-y-1 block">
           <div class="flex justify-between text-[11px] text-zinc-400">
             <span>Scrim Dim Opacity</span>
-            <span class="mono-num">{Math.round((prof.cinematic?.scrimDimOpacity ?? 0.38) * 100)}%</span>
+            <span class="mono-num">{Math.round((prof.framing?.scrimOpacity ?? prof.cinematic?.scrimDimOpacity ?? 0.38) * 100)}%</span>
           </div>
           <input
             type="range"
             min="0"
             max="0.85"
             step="0.01"
-            value={prof.cinematic?.scrimDimOpacity ?? 0.38}
+            value={prof.framing?.scrimOpacity ?? prof.cinematic?.scrimDimOpacity ?? 0.38}
             oninput={(e) => {
               const v = Number((e.currentTarget as HTMLInputElement).value);
               editor.mutateActiveProfile((p) => {
+                if (p.framing) p.framing.scrimOpacity = v;
                 p.cinematic = { ...(p.cinematic || {}), scrimDimOpacity: v };
               });
             }}
@@ -1999,9 +2045,10 @@
           max={24}
           step={0.5}
           precision={1}
-          value={prof.cinematic?.outroBlurPx ?? 4}
+          value={prof.outro?.blurPx ?? prof.cinematic?.outroBlurPx ?? 4}
           onchange={(v) => {
             editor.mutateActiveProfile((p) => {
+              if (p.outro) p.outro.blurPx = v;
               p.cinematic = { ...(p.cinematic || {}), outroBlurPx: v };
             });
           }}
@@ -2247,10 +2294,10 @@
         </div>
       </div>
 
-      <div class="flex-1 overflow-y-auto p-2.5 space-y-2">
+      <div class="flex-1 overflow-y-auto p-2 space-y-1">
         {#if visibleExports.length === 0}
-          <div class="h-44 border border-dashed border-white/14 rounded-xl flex flex-col items-center justify-center text-center p-4 text-zinc-500 gap-2">
-            <Film class="w-6 h-6 text-zinc-600" />
+          <div class="h-40 border border-dashed border-white/14 rounded-xl flex flex-col items-center justify-center text-center p-4 text-zinc-500 gap-2">
+            <Film class="w-5 h-5 text-zinc-600" />
             <p class="text-xs text-zinc-400">No exported files yet</p>
             <button
               type="button"
@@ -2265,7 +2312,7 @@
             {@const isVid = file.kind === "video"}
             <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
             <div
-              class="group rounded-xl bg-[#161923] border border-white/10 hover:border-amber-400/60 overflow-hidden cursor-pointer transition"
+              class="group rounded-lg bg-[#151822] hover:bg-[#1a1e2a] border border-white/8 hover:border-amber-400/50 p-1.5 flex items-center gap-2 cursor-pointer transition"
               onclick={() =>
                 editor.episode &&
                 editor.openExportPreview(
@@ -2275,58 +2322,84 @@
                   idx
                 )}
             >
-              <div class="aspect-video bg-[#08090d] relative overflow-hidden border-b border-white/8">
+              <!-- Compact Mini Thumbnail -->
+              <div class="w-14 h-9 rounded bg-[#08090d] relative overflow-hidden border border-white/10 shrink-0">
                 <img
                   src={exportThumbUrl(file)}
                   alt={file.name}
                   loading="lazy"
-                  class="w-full h-full object-contain group-hover:scale-[1.03] transition-transform"
+                  class="w-full h-full object-cover"
                 />
-                <div class="absolute inset-0 bg-black/25 group-hover:bg-black/45 transition flex items-center justify-center">
-                  <div class="w-9 h-9 rounded-full bg-amber-400/90 text-zinc-950 flex items-center justify-center shadow opacity-80 group-hover:opacity-100 transition">
+                <div class="absolute inset-0 bg-black/25 group-hover:bg-black/45 flex items-center justify-center transition">
+                  <div class="w-5 h-5 rounded-full bg-amber-400/90 text-zinc-950 flex items-center justify-center opacity-80 group-hover:opacity-100">
                     {#if isVid}
-                      <Play class="w-4 h-4 fill-current ml-0.5" />
+                      <Play class="w-2.5 h-2.5 fill-current ml-0.5" />
                     {:else}
-                      <ImageIcon class="w-4 h-4" />
+                      <ImageIcon class="w-2.5 h-2.5" />
                     {/if}
                   </div>
                 </div>
-                <span class="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/75 text-[9px] font-semibold mono-num {isVid ? 'text-sky-300' : 'text-emerald-300'}">
+                <span class="absolute bottom-0.5 left-0.5 px-1 rounded bg-black/80 text-[8px] font-semibold mono-num {isVid ? 'text-sky-300' : 'text-emerald-300'}">
                   {isVid ? "MP4" : "PNG"}
                 </span>
-                <div class="absolute top-1.5 right-1.5 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition">
-                  <button
-                    type="button"
-                    class="p-1 rounded bg-black/75 hover:bg-amber-400 hover:text-zinc-950 text-zinc-200 cursor-pointer"
-                    title="Open in system player"
-                    onclick={(e) => {
-                      e.stopPropagation();
-                      void api.openFileInOs(file.path).catch((err) => (editor.errorMessage = String(err)));
-                    }}
-                  >
-                    <ExternalLink class="w-3 h-3" />
-                  </button>
-                  <button
-                    type="button"
-                    class="p-1 rounded bg-black/75 hover:bg-rose-500 text-zinc-200 hover:text-white cursor-pointer"
-                    title="Delete export"
-                    onclick={(e) => {
-                      e.stopPropagation();
-                      void deleteEpisodeExport(file);
-                    }}
-                  >
-                    <Trash2 class="w-3 h-3" />
-                  </button>
-                </div>
               </div>
-              <div class="px-2.5 py-2 space-y-0.5">
-                <div class="text-[11px] font-medium text-zinc-200 truncate mono-num" title={file.name}>
+
+              <!-- Filename + Metadata -->
+              <div class="flex-1 min-w-0">
+                <div class="text-[11px] font-medium text-zinc-100 truncate mono-num" title={file.path}>
                   {file.name}
                 </div>
-                <div class="flex items-center justify-between text-[10px] text-zinc-500 mono-num">
+                <div class="flex items-center gap-1.5 text-[9.5px] text-zinc-500 mono-num mt-0.5">
                   <span>{formatBytes(file.sizeBytes)}</span>
-                  <span>{formatExportDate(file.modifiedMs)}</span>
+                  <span class="text-zinc-700">·</span>
+                  <span class="truncate">{formatExportDate(file.modifiedMs)}</span>
                 </div>
+                {#if file.isExternal}
+                  <div
+                    class="inline-flex items-center gap-1 mt-0.5 px-1.5 py-px rounded bg-amber-500/12 border border-amber-400/25 text-[9px] text-amber-300/90 max-w-full"
+                    title={`Saved outside project folder:\n${file.path}`}
+                  >
+                    <FolderOpen class="w-2.5 h-2.5 shrink-0" />
+                    <span class="truncate">{parentFolderName(file.path)}</span>
+                  </div>
+                {/if}
+              </div>
+
+              <!-- Compact Hover Actions -->
+              <div class="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition shrink-0">
+                <button
+                  type="button"
+                  class="p-1 rounded hover:bg-white/12 text-zinc-400 hover:text-amber-300 cursor-pointer"
+                  title="Reveal in folder"
+                  onclick={(e) => {
+                    e.stopPropagation();
+                    void api.openFolder(file.path).catch((err) => (editor.errorMessage = String(err)));
+                  }}
+                >
+                  <FolderOpen class="w-3 h-3" />
+                </button>
+                <button
+                  type="button"
+                  class="p-1 rounded hover:bg-white/12 text-zinc-400 hover:text-white cursor-pointer"
+                  title="Open in system player"
+                  onclick={(e) => {
+                    e.stopPropagation();
+                    void api.openFileInOs(file.path).catch((err) => (editor.errorMessage = String(err)));
+                  }}
+                >
+                  <ExternalLink class="w-3 h-3" />
+                </button>
+                <button
+                  type="button"
+                  class="p-1 rounded hover:bg-rose-500/25 text-zinc-400 hover:text-rose-300 cursor-pointer"
+                  title="Delete export"
+                  onclick={(e) => {
+                    e.stopPropagation();
+                    void deleteEpisodeExport(file);
+                  }}
+                >
+                  <Trash2 class="w-3 h-3" />
+                </button>
               </div>
             </div>
           {/each}

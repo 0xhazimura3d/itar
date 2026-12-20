@@ -46,9 +46,12 @@
   let lastWallTime = 0;
   let needsRedraw = true;
 
-  const mediaCache = new MediaCache(() => {
-    needsRedraw = true;
-  });
+  const mediaCache = new MediaCache(
+    () => {
+      needsRedraw = true;
+    },
+    { maxImageDim: 1600, maxEntries: 120 }
+  );
 
   function getMediaDurationMap(): Record<string, number> {
     const map: Record<string, number> = {};

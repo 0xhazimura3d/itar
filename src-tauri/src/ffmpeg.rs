@@ -8,7 +8,7 @@ use std::process::Stdio;
 use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 use tokio::process::{Child, Command};
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, OnceCell};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -108,6 +108,261 @@ pub async fn check_dependencies() -> DependencyStatus {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct HardwareEncoderInfo {
+    pub available: bool,
+    pub codec: String,        // "h264_nvenc" | "h264_vaapi" | "h264_qsv" | "h264_amf" | "h264_videotoolbox" | "libx264"
+    pub label: String,        // Human-readable name e.g. "VAAPI GPU (ICQ)"
+    pub vaapi_device: Option<String>,
+    #[serde(default)]
+    pub vaapi_icq: bool,
+    #[serde(default)]
+    pub vaapi_bframes: bool,
+}
+
+static HW_ENCODER_CACHE: OnceCell<HardwareEncoderInfo> = OnceCell::const_new();
+
+async fn probe_encoder_works(args: &[&str]) -> bool {
+    let mut cmd = new_ffmpeg_command("ffmpeg");
+    cmd.args(["-v", "error"]);
+    cmd.args(args);
+    cmd.args(["-frames:v", "5", "-f", "null", "-"]);
+    matches!(cmd.output().await, Ok(o) if o.status.success())
+}
+
+pub async fn detect_hardware_encoder() -> HardwareEncoderInfo {
+    HW_ENCODER_CACHE
+        .get_or_init(|| async {
+            #[cfg(target_os = "macos")]
+            {
+                if probe_encoder_works(&[
+                    "-f", "lavfi", "-i", "color=c=black:s=256x256:d=0.25",
+                    "-c:v", "h264_videotoolbox", "-q:v", "65",
+                ])
+                .await
+                {
+                    return HardwareEncoderInfo {
+                        available: true,
+                        codec: "h264_videotoolbox".to_string(),
+                        label: "Apple VideoToolbox GPU".to_string(),
+                        vaapi_device: None,
+                        vaapi_icq: false,
+                        vaapi_bframes: false,
+                    };
+                }
+            }
+
+            #[cfg(target_os = "windows")]
+            {
+                if probe_encoder_works(&[
+                    "-f", "lavfi", "-i", "color=c=black:s=256x256:d=0.25",
+                    "-c:v", "h264_nvenc", "-preset", "p4", "-cq", "24",
+                ])
+                .await
+                {
+                    return HardwareEncoderInfo {
+                        available: true,
+                        codec: "h264_nvenc".to_string(),
+                        label: "NVIDIA NVENC GPU".to_string(),
+                        vaapi_device: None,
+                        vaapi_icq: false,
+                        vaapi_bframes: false,
+                    };
+                }
+                if probe_encoder_works(&[
+                    "-f", "lavfi", "-i", "color=c=black:s=256x256:d=0.25",
+                    "-c:v", "h264_qsv", "-global_quality", "24",
+                ])
+                .await
+                {
+                    return HardwareEncoderInfo {
+                        available: true,
+                        codec: "h264_qsv".to_string(),
+                        label: "Intel QuickSync GPU".to_string(),
+                        vaapi_device: None,
+                        vaapi_icq: false,
+                        vaapi_bframes: false,
+                    };
+                }
+                if probe_encoder_works(&[
+                    "-f", "lavfi", "-i", "color=c=black:s=256x256:d=0.25",
+                    "-c:v", "h264_amf", "-rc", "cqp", "-qp_i", "25", "-qp_p", "25",
+                ])
+                .await
+                {
+                    return HardwareEncoderInfo {
+                        available: true,
+                        codec: "h264_amf".to_string(),
+                        label: "AMD AMF GPU".to_string(),
+                        vaapi_device: None,
+                        vaapi_icq: false,
+                        vaapi_bframes: false,
+                    };
+                }
+            }
+
+            #[cfg(all(unix, not(target_os = "macos")))]
+            {
+                if probe_encoder_works(&[
+                    "-f", "lavfi", "-i", "color=c=black:s=256x256:d=0.25",
+                    "-c:v", "h264_nvenc", "-preset", "p4", "-cq", "24",
+                ])
+                .await
+                {
+                    return HardwareEncoderInfo {
+                        available: true,
+                        codec: "h264_nvenc".to_string(),
+                        label: "NVIDIA NVENC GPU".to_string(),
+                        vaapi_device: None,
+                        vaapi_icq: false,
+                        vaapi_bframes: false,
+                    };
+                }
+                for dev in [
+                    "/dev/dri/renderD128",
+                    "/dev/dri/renderD129",
+                    "/dev/dri/renderD130",
+                ] {
+                    if !Path::new(dev).exists() {
+                        continue;
+                    }
+                    // Prefer Intelligent Constant Quality (ICQ) + B-frames (Intel iHD) for x264-equivalent file sizes
+                    if probe_encoder_works(&[
+                        "-vaapi_device",
+                        dev,
+                        "-f",
+                        "lavfi",
+                        "-i",
+                        "color=c=black:s=256x256:d=0.25",
+                        "-vf",
+                        "format=nv12,hwupload",
+                        "-c:v",
+                        "h264_vaapi",
+                        "-rc_mode",
+                        "ICQ",
+                        "-global_quality",
+                        "24",
+                        "-g",
+                        "120",
+                        "-bf",
+                        "3",
+                        "-profile:v",
+                        "high",
+                    ])
+                    .await
+                    {
+                        return HardwareEncoderInfo {
+                            available: true,
+                            codec: "h264_vaapi".to_string(),
+                            label: "VAAPI GPU (ICQ)".to_string(),
+                            vaapi_device: Some(dev.to_string()),
+                            vaapi_icq: true,
+                            vaapi_bframes: true,
+                        };
+                    }
+                    // Fallback for VAAPI drivers without ICQ (e.g. AMD Mesa): probe B-frames then plain CQP
+                    if probe_encoder_works(&[
+                        "-vaapi_device",
+                        dev,
+                        "-f",
+                        "lavfi",
+                        "-i",
+                        "color=c=black:s=256x256:d=0.25",
+                        "-vf",
+                        "format=nv12,hwupload",
+                        "-c:v",
+                        "h264_vaapi",
+                        "-rc_mode",
+                        "CQP",
+                        "-qp",
+                        "25",
+                        "-g",
+                        "120",
+                        "-bf",
+                        "2",
+                        "-profile:v",
+                        "high",
+                    ])
+                    .await
+                    {
+                        return HardwareEncoderInfo {
+                            available: true,
+                            codec: "h264_vaapi".to_string(),
+                            label: "VAAPI Hardware GPU".to_string(),
+                            vaapi_device: Some(dev.to_string()),
+                            vaapi_icq: false,
+                            vaapi_bframes: true,
+                        };
+                    }
+                    if probe_encoder_works(&[
+                        "-vaapi_device",
+                        dev,
+                        "-f",
+                        "lavfi",
+                        "-i",
+                        "color=c=black:s=256x256:d=0.25",
+                        "-vf",
+                        "format=nv12,hwupload",
+                        "-c:v",
+                        "h264_vaapi",
+                        "-rc_mode",
+                        "CQP",
+                        "-qp",
+                        "25",
+                    ])
+                    .await
+                    {
+                        return HardwareEncoderInfo {
+                            available: true,
+                            codec: "h264_vaapi".to_string(),
+                            label: "VAAPI Hardware GPU".to_string(),
+                            vaapi_device: Some(dev.to_string()),
+                            vaapi_icq: false,
+                            vaapi_bframes: false,
+                        };
+                    }
+                }
+                if probe_encoder_works(&[
+                    "-f", "lavfi", "-i", "color=c=black:s=256x256:d=0.25",
+                    "-c:v", "h264_qsv", "-global_quality", "24",
+                ])
+                .await
+                {
+                    return HardwareEncoderInfo {
+                        available: true,
+                        codec: "h264_qsv".to_string(),
+                        label: "Intel QuickSync GPU".to_string(),
+                        vaapi_device: None,
+                        vaapi_icq: false,
+                        vaapi_bframes: false,
+                    };
+                }
+            }
+
+            HardwareEncoderInfo {
+                available: false,
+                codec: "libx264".to_string(),
+                label: "CPU (libx264)".to_string(),
+                vaapi_device: None,
+                vaapi_icq: false,
+                vaapi_bframes: false,
+            }
+        })
+        .await
+        .clone()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportClipFrames {
+    pub dir: String,
+    pub start_sec: f64,
+    pub end_sec: f64,
+    pub fps: f64,
+    pub frame_count: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct VideoPreviewInfo {
     pub dir: String,
     pub fps: f64,
@@ -150,6 +405,7 @@ pub struct ExportStartRequest {
     pub fps: u32,
     pub duration_sec: f64,
     pub quality: String, // "draft" | "looks" | "delivery"
+    pub use_hardware_encoder: Option<bool>,
     pub vo_path: Option<String>,
     pub bgm_path: Option<String>,
     pub bgm_volume: f64,
@@ -190,10 +446,30 @@ impl ExportManager {
         }
 
         let job_id = format!("exp_{}", chrono::Utc::now().timestamp_millis());
+        let hw_enc = if req.use_hardware_encoder.unwrap_or(true) {
+            let info = detect_hardware_encoder().await;
+            if info.available {
+                Some(info)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
         let mut cmd = new_ffmpeg_command("ffmpeg");
         cmd.arg("-y");
         cmd.arg("-hide_banner");
         cmd.arg("-loglevel").arg("error");
+        cmd.arg("-threads").arg("0");
+
+        if let Some(ref hw) = hw_enc {
+            if hw.codec == "h264_vaapi" {
+                if let Some(ref dev) = hw.vaapi_device {
+                    cmd.arg("-vaapi_device").arg(dev);
+                }
+            }
+        }
 
         // Input 0: raw RGBA video stream piped from Canvas2D
         cmd.arg("-f")
@@ -254,6 +530,11 @@ impl ExportManager {
             next_idx += 1;
         }
 
+        let is_vaapi = hw_enc
+            .as_ref()
+            .map(|h| h.codec == "h264_vaapi")
+            .unwrap_or(false);
+
         let has_audio = !mix_inputs.is_empty();
         if has_audio {
             if mix_inputs.len() == 1 {
@@ -271,29 +552,167 @@ impl ExportManager {
                     req.duration_sec
                 ));
             }
-            cmd.arg("-filter_complex").arg(filter_parts.join(";"));
-            cmd.arg("-map").arg("0:v");
+            if is_vaapi {
+                filter_parts.push("[0:v]format=nv12,hwupload[vout]".to_string());
+                cmd.arg("-filter_complex").arg(filter_parts.join(";"));
+                cmd.arg("-map").arg("[vout]");
+            } else {
+                cmd.arg("-filter_complex").arg(filter_parts.join(";"));
+                cmd.arg("-map").arg("0:v");
+            }
             cmd.arg("-map").arg("[aout]");
         } else {
+            if is_vaapi {
+                cmd.arg("-vf").arg("format=nv12,hwupload");
+            }
             cmd.arg("-map").arg("0:v");
         }
 
-        let (preset, crf) = match req.quality.as_str() {
-            "draft" => ("ultrafast", "26"),
-            "delivery" => ("medium", "17"),
-            _ => ("veryfast", "21"),
-        };
+        // Use a 4-second GOP (e.g. 120 frames @ 30fps) instead of FFmpeg's 12-frame HW default,
+        // preventing massive keyframe bloat while keeping crisp scrubbing & YouTube/TikTok compliance.
+        let gop = (req.fps.max(1) * 4).clamp(60, 240).to_string();
 
-        cmd.arg("-c:v")
-            .arg("libx264")
-            .arg("-preset")
-            .arg(preset)
-            .arg("-crf")
-            .arg(crf)
-            .arg("-pix_fmt")
-            .arg("yuv420p")
-            .arg("-movflags")
-            .arg("+faststart");
+        if let Some(ref hw) = hw_enc {
+            match hw.codec.as_str() {
+                "h264_nvenc" => {
+                    let (preset, cq) = match req.quality.as_str() {
+                        "draft" => ("p2", "28"),
+                        "delivery" => ("p6", "19"),
+                        _ => ("p4", "24"),
+                    };
+                    cmd.args([
+                        "-c:v", "h264_nvenc", "-preset", preset, "-rc", "vbr", "-cq", cq, "-b:v",
+                        "0", "-g", &gop, "-bf", "3", "-spatial-aq", "1", "-temporal-aq", "1",
+                        "-profile:v", "high", "-pix_fmt", "yuv420p",
+                    ]);
+                }
+                "h264_vaapi" => {
+                    if hw.vaapi_icq {
+                        // Intel VAAPI ICQ (Intelligent Constant Quality) + B-frames + High profile:
+                        // calibrated directly against libx264 CRF (same SSIM & file size, ~2.5-4x faster).
+                        let (icq, quality_level) = match req.quality.as_str() {
+                            "draft" => ("28", "4"),
+                            "delivery" => ("20", "1"),
+                            _ => ("24", "1"),
+                        };
+                        cmd.args([
+                            "-c:v",
+                            "h264_vaapi",
+                            "-rc_mode",
+                            "ICQ",
+                            "-global_quality",
+                            icq,
+                            "-quality",
+                            quality_level,
+                            "-g",
+                            &gop,
+                            "-bf",
+                            "3",
+                            "-profile:v",
+                            "high",
+                        ]);
+                    } else {
+                        // Fallback CQP (e.g. AMD Mesa VAAPI): offset QP +4 vs x264 CRF + proper GOP/B-frames
+                        let qp = match req.quality.as_str() {
+                            "draft" => "29",
+                            "delivery" => "21",
+                            _ => "25",
+                        };
+                        cmd.args([
+                            "-c:v",
+                            "h264_vaapi",
+                            "-rc_mode",
+                            "CQP",
+                            "-qp",
+                            qp,
+                            "-g",
+                            &gop,
+                            "-profile:v",
+                            "high",
+                        ]);
+                        if hw.vaapi_bframes {
+                            cmd.args(["-bf", "2"]);
+                        }
+                    }
+                }
+                "h264_qsv" => {
+                    let (preset, q) = match req.quality.as_str() {
+                        "draft" => ("veryfast", "28"),
+                        "delivery" => ("slow", "20"),
+                        _ => ("medium", "24"),
+                    };
+                    cmd.args([
+                        "-c:v",
+                        "h264_qsv",
+                        "-preset",
+                        preset,
+                        "-global_quality",
+                        q,
+                        "-g",
+                        &gop,
+                        "-bf",
+                        "3",
+                        "-profile:v",
+                        "high",
+                        "-pix_fmt",
+                        "nv12",
+                    ]);
+                }
+                "h264_amf" => {
+                    let (qual, qp, qp_b) = match req.quality.as_str() {
+                        "draft" => ("speed", "29", "31"),
+                        "delivery" => ("quality", "21", "23"),
+                        _ => ("balanced", "25", "27"),
+                    };
+                    cmd.args([
+                        "-c:v", "h264_amf", "-quality", qual, "-rc", "cqp", "-qp_i", qp, "-qp_p",
+                        qp, "-qp_b", qp_b, "-g", &gop, "-profile:v", "high", "-pix_fmt", "yuv420p",
+                    ]);
+                }
+                "h264_videotoolbox" => {
+                    let qv = match req.quality.as_str() {
+                        "draft" => "48",
+                        "delivery" => "72",
+                        _ => "60",
+                    };
+                    cmd.args([
+                        "-c:v",
+                        "h264_videotoolbox",
+                        "-q:v",
+                        qv,
+                        "-g",
+                        &gop,
+                        "-profile:v",
+                        "high",
+                        "-pix_fmt",
+                        "yuv420p",
+                    ]);
+                }
+                _ => {
+                    let (preset, crf) = match req.quality.as_str() {
+                        "draft" => ("ultrafast", "26"),
+                        "delivery" => ("medium", "17"),
+                        _ => ("veryfast", "21"),
+                    };
+                    cmd.args([
+                        "-c:v", "libx264", "-preset", preset, "-crf", crf, "-g", &gop,
+                        "-threads", "0", "-pix_fmt", "yuv420p",
+                    ]);
+                }
+            }
+        } else {
+            let (preset, crf) = match req.quality.as_str() {
+                "draft" => ("ultrafast", "26"),
+                "delivery" => ("medium", "17"),
+                _ => ("veryfast", "21"),
+            };
+            cmd.args([
+                "-c:v", "libx264", "-preset", preset, "-crf", crf, "-g", &gop,
+                "-threads", "0", "-pix_fmt", "yuv420p",
+            ]);
+        }
+
+        cmd.arg("-movflags").arg("+faststart");
 
         if has_audio {
             cmd.arg("-c:a")
@@ -333,9 +752,8 @@ impl ExportManager {
     }
 
     pub async fn finish_job(&self, job_id: &str) -> Result<ExportFinishResult, String> {
-        // Close stdin first so FFmpeg sees EOF and finalizes the MP4 moov atom
-        let pipe = self.pipes.remove(job_id).await;
-        drop(pipe);
+        // Flush and close async frame writer first so FFmpeg sees EOF and finalizes the MP4 moov atom
+        self.pipes.close_and_wait(job_id).await?;
 
         let job = self
             .jobs
@@ -366,8 +784,7 @@ impl ExportManager {
     }
 
     pub async fn cancel_job(&self, job_id: &str) -> Result<(), String> {
-        let pipe = self.pipes.remove(job_id).await;
-        drop(pipe);
+        self.pipes.abort(job_id).await;
         if let Some(mut job) = self.jobs.lock().await.remove(job_id) {
             let _ = job.child.kill().await;
             let _ = job.child.wait().await;
@@ -752,6 +1169,131 @@ pub async fn prepare_video_preview(
 
     // Keep preview frame cache bounded so disk usage doesn't grow forever
     prune_preview_cache(&workspace_root.join(".itar-cache").join("frames"), 64, &key).await;
+
+    Ok(info)
+}
+
+/// Sequentially decodes a video clip (or trimmed slice) in ONE FFmpeg call at full export
+/// resolution & FPS (`-q:v 1`, visually lossless) into `<workspace>/.itar-cache/export-frames/<hash>/`.
+/// Eliminates spawning thousands of per-frame FFmpeg processes during MP4 export.
+pub async fn prepare_export_video_frames(
+    workspace_root: &Path,
+    video_path: &str,
+    start_sec: f64,
+    end_sec: f64,
+    fps: f64,
+    max_width: u32,
+) -> Result<ExportClipFrames, String> {
+    let src = PathBuf::from(video_path);
+    let canonical = std::fs::canonicalize(&src).unwrap_or(src);
+    let meta = tokio::fs::metadata(&canonical)
+        .await
+        .map_err(|e| format!("Video file missing: {e}"))?;
+    let mtime = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+
+    let probe = probe_media(&canonical.to_string_lossy()).await.unwrap_or(MediaProbe {
+        duration: 10.0,
+        width: 1080,
+        height: 1920,
+        fps: 30.0,
+        is_video: true,
+        has_audio: false,
+    });
+    let clip_dur = if probe.duration > 0.05 { probe.duration } else { 10.0 };
+    let safe_start = start_sec.max(0.0).min((clip_dur - 0.05).max(0.0));
+    let safe_end = if end_sec > safe_start + 0.05 {
+        end_sec.min(clip_dur)
+    } else {
+        clip_dur
+    };
+    let span = (safe_end - safe_start).max(0.05);
+    let safe_fps = fps.clamp(1.0, 60.0);
+    let safe_w = max_width.clamp(128, 3840);
+
+    let mut hasher = DefaultHasher::new();
+    canonical.to_string_lossy().hash(&mut hasher);
+    meta.len().hash(&mut hasher);
+    mtime.hash(&mut hasher);
+    ((safe_start * 1000.0).round() as u64).hash(&mut hasher);
+    ((safe_end * 1000.0).round() as u64).hash(&mut hasher);
+    ((safe_fps * 100.0).round() as u64).hash(&mut hasher);
+    safe_w.hash(&mut hasher);
+    let key = format!("{:016x}", hasher.finish());
+
+    let cache_root = workspace_root.join(".itar-cache").join("export-frames");
+    let cache_dir = cache_root.join(&key);
+    let meta_file = cache_dir.join("meta.json");
+
+    if meta_file.exists() {
+        if let Ok(txt) = tokio::fs::read_to_string(&meta_file).await {
+            if let Ok(info) = serde_json::from_str::<ExportClipFrames>(&txt) {
+                if info.frame_count > 0 && cache_dir.join("f_00001.jpg").exists() {
+                    return Ok(info);
+                }
+            }
+        }
+    }
+
+    tokio::fs::create_dir_all(&cache_dir)
+        .await
+        .map_err(|e| format!("Failed creating export frame cache dir: {e}"))?;
+
+    let out_pattern = cache_dir.join("f_%05d.jpg");
+    let vf = format!("fps={safe_fps:.3},scale='min({safe_w},iw)':-2");
+    let mut cmd = new_ffmpeg_command("ffmpeg");
+    cmd.args(["-y", "-v", "error", "-threads", "0"]);
+    if safe_start > 0.01 {
+        cmd.args(["-ss", &format!("{safe_start:.3}")]);
+    }
+    cmd.arg("-i").arg(&canonical);
+    cmd.args(["-t", &format!("{span:.3}"), "-an", "-vf", &vf, "-q:v", "1"]);
+    cmd.arg(&out_pattern);
+
+    let out = cmd
+        .output()
+        .await
+        .map_err(|e| format!("Failed extracting export video frames: {e}"))?;
+
+    if !out.status.success() {
+        return Err(format!(
+            "Export video frame extraction failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        ));
+    }
+
+    let mut frame_count: u32 = 0;
+    if let Ok(mut rd) = tokio::fs::read_dir(&cache_dir).await {
+        while let Ok(Some(entry)) = rd.next_entry().await {
+            if let Some(name) = entry.file_name().to_str() {
+                if name.starts_with("f_") && name.ends_with(".jpg") {
+                    frame_count += 1;
+                }
+            }
+        }
+    }
+
+    if frame_count == 0 {
+        return Err("FFmpeg produced 0 export video frames".to_string());
+    }
+
+    let info = ExportClipFrames {
+        dir: cache_dir.to_string_lossy().into_owned(),
+        start_sec: safe_start,
+        end_sec: safe_end,
+        fps: safe_fps,
+        frame_count,
+    };
+
+    if let Ok(pretty) = serde_json::to_string(&info) {
+        let _ = tokio::fs::write(&meta_file, pretty).await;
+    }
+
+    prune_preview_cache(&cache_root, 48, &key).await;
 
     Ok(info)
 }

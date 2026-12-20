@@ -4,9 +4,10 @@ mod updater;
 mod workspace;
 
 use ffmpeg::{
-    check_dependencies, extract_waveform, master_audio_lufs, prepare_video_preview, probe_media,
-    slice_video_clip, DependencyStatus, ExportFinishResult, ExportManager, ExportStartRequest,
-    MediaProbe, VideoPreviewInfo, WaveformData,
+    check_dependencies, detect_hardware_encoder, extract_waveform, master_audio_lufs,
+    prepare_export_video_frames, prepare_video_preview, probe_media, slice_video_clip,
+    DependencyStatus, ExportClipFrames, ExportFinishResult, ExportManager, ExportStartRequest,
+    HardwareEncoderInfo, MediaProbe, VideoPreviewInfo, WaveformData,
 };
 use media_server::{generate_session_token, start_media_server, ExportPipes, MediaServerState};
 use serde_json::Value;
@@ -18,9 +19,9 @@ use updater::{check_for_updates, current_app_version, open_https_url, UpdateChec
 use workspace::{
     create_episode, default_workspace_path, delete_brand_profile, delete_episode,
     delete_export_file, duplicate_episode, import_file_into_episode, import_workspace_asset,
-    list_all_exports, list_episode_exports, load_episode, save_brand_profile, save_dropped_bytes,
-    save_storyboard, scan_workspace, AssetFile, LoadedEpisode, ProjectExportsGroup,
-    WorkspaceOverview,
+    list_all_exports, list_episode_exports, load_episode, record_episode_export,
+    save_brand_profile, save_dropped_bytes, save_storyboard, scan_workspace, AssetFile,
+    LoadedEpisode, ProjectExportsGroup, WorkspaceOverview,
 };
 
 struct AppState {
@@ -89,13 +90,40 @@ async fn get_workspace_overview(
     }
 }
 
+async fn register_external_export_permissions(state: &AppState, files: &[AssetFile]) {
+    let mut ext_paths: Vec<PathBuf> = Vec::new();
+    let mut ext_dirs: Vec<PathBuf> = Vec::new();
+    for f in files {
+        if f.is_external {
+            let p = PathBuf::from(&f.path);
+            if let Some(parent) = p.parent() {
+                ext_dirs.push(parent.to_path_buf());
+            }
+            ext_paths.push(p);
+        }
+    }
+    if !ext_paths.is_empty() {
+        state.media_server_state.allow_files(ext_paths).await;
+    }
+    if !ext_dirs.is_empty() {
+        let mut dirs = state.exported_dirs.write().await;
+        for d in ext_dirs {
+            if !dirs.contains(&d) {
+                dirs.push(d);
+            }
+        }
+    }
+}
+
 #[tauri::command]
 async fn cmd_load_episode(
     state: State<'_, AppState>,
     episode_id: String,
 ) -> Result<LoadedEpisode, String> {
     let root = state.workspace_root.read().await.clone();
-    load_episode(&root, &episode_id)
+    let ep = load_episode(&root, &episode_id)?;
+    register_external_export_permissions(&state, &ep.export_files).await;
+    Ok(ep)
 }
 
 #[tauri::command]
@@ -132,7 +160,9 @@ async fn cmd_list_episode_exports(
     episode_id: String,
 ) -> Result<Vec<AssetFile>, String> {
     let root = state.workspace_root.read().await.clone();
-    list_episode_exports(&root, &episode_id)
+    let files = list_episode_exports(&root, &episode_id)?;
+    register_external_export_permissions(&state, &files).await;
+    Ok(files)
 }
 
 #[tauri::command]
@@ -140,7 +170,31 @@ async fn cmd_list_all_exports(
     state: State<'_, AppState>,
 ) -> Result<Vec<ProjectExportsGroup>, String> {
     let root = state.workspace_root.read().await.clone();
-    list_all_exports(&root)
+    let groups = list_all_exports(&root)?;
+    for g in &groups {
+        register_external_export_permissions(&state, &g.exports).await;
+    }
+    Ok(groups)
+}
+
+#[tauri::command]
+async fn cmd_record_episode_export(
+    state: State<'_, AppState>,
+    episode_id: String,
+    output_path: String,
+) -> Result<(), String> {
+    let root = state.workspace_root.read().await.clone();
+    record_episode_export(&root, &episode_id, &output_path)?;
+    let p = PathBuf::from(&output_path);
+    state.media_server_state.allow_files([p.clone()]).await;
+    if let Some(parent) = p.parent() {
+        let mut dirs = state.exported_dirs.write().await;
+        let parent_buf = parent.to_path_buf();
+        if !dirs.contains(&parent_buf) {
+            dirs.push(parent_buf);
+        }
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -368,6 +422,7 @@ async fn cmd_master_audio(
         kind: "audio".to_string(),
         size_bytes: meta.len(),
         modified_ms,
+        is_external: false,
     })
 }
 
@@ -399,6 +454,7 @@ async fn cmd_slice_video(
         kind: "video".to_string(),
         size_bytes: meta.len(),
         modified_ms,
+        is_external: false,
     })
 }
 
@@ -409,6 +465,24 @@ async fn cmd_prepare_video_preview(
 ) -> Result<VideoPreviewInfo, String> {
     let root = state.workspace_root.read().await.clone();
     prepare_video_preview(&root, &path).await
+}
+
+#[tauri::command]
+async fn cmd_detect_hardware_encoder() -> Result<HardwareEncoderInfo, String> {
+    Ok(detect_hardware_encoder().await)
+}
+
+#[tauri::command]
+async fn cmd_prepare_export_video_frames(
+    state: State<'_, AppState>,
+    path: String,
+    start_sec: f64,
+    end_sec: f64,
+    fps: f64,
+    max_width: u32,
+) -> Result<ExportClipFrames, String> {
+    let root = state.workspace_root.read().await.clone();
+    prepare_export_video_frames(&root, &path, start_sec, end_sec, fps, max_width).await
 }
 
 #[tauri::command]
@@ -459,6 +533,103 @@ async fn cmd_save_snapshot_png(
         .await
         .map_err(|e| format!("Failed writing snapshot: {e}"))?;
     Ok(out_path.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+async fn cmd_send_system_notification(
+    app: tauri::AppHandle,
+    title: String,
+    body: String,
+    is_error: Option<bool>,
+) -> Result<(), String> {
+    let urgent = is_error.unwrap_or(false);
+
+    // Subtly alert the taskbar/dock if the app window isn't currently focused
+    if let Some(win) = app.get_webview_window("main") {
+        if !win.is_focused().unwrap_or(true) {
+            let _ = win.request_user_attention(Some(tauri::UserAttentionType::Informational));
+        }
+    }
+
+    tokio::task::spawn_blocking(move || {
+        #[cfg(target_os = "linux")]
+        {
+            let icon = if urgent { "dialog-error" } else { "video-x-generic" };
+            let urgency = if urgent { "critical" } else { "normal" };
+            let sent = std::process::Command::new("notify-send")
+                .arg("--app-name=Itar")
+                .arg(format!("--urgency={urgency}"))
+                .arg("-i")
+                .arg(icon)
+                .arg("--")
+                .arg(&title)
+                .arg(&body)
+                .status()
+                .map(|s| s.success())
+                .unwrap_or(false);
+
+            if !sent {
+                let _ = std::process::Command::new("gdbus")
+                    .args([
+                        "call",
+                        "--session",
+                        "--dest",
+                        "org.freedesktop.Notifications",
+                        "--object-path",
+                        "/org/freedesktop/Notifications",
+                        "--method",
+                        "org.freedesktop.Notifications.Notify",
+                        "Itar",
+                        "0",
+                        icon,
+                    ])
+                    .arg(&title)
+                    .arg(&body)
+                    .args(["[]", "{}", "5000"])
+                    .status();
+            }
+        }
+
+        #[cfg(target_os = "macos")]
+        {
+            let _ = std::process::Command::new("osascript")
+                .args([
+                    "-e",
+                    "on run argv\n  display notification (item 2 of argv) with title (item 1 of argv) sound name \"Glass\"\nend run",
+                    "--",
+                ])
+                .arg(&title)
+                .arg(&body)
+                .status();
+        }
+
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x08000000;
+            let script = r#"
+                [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
+                [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null
+                $t = [System.Security.SecurityElement]::Escape($env:ITAR_NOTIF_TITLE)
+                $b = [System.Security.SecurityElement]::Escape($env:ITAR_NOTIF_BODY)
+                $xml = New-Object Windows.Data.Xml.Dom.XmlDocument
+                $xml.LoadXml("<toast><visual><binding template='ToastGeneric'><text>$t</text><text>$b</text></binding></visual></toast>")
+                $toast = [Windows.UI.Notifications.ToastNotification]::new($xml)
+                $notifier = [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('Itar')
+                $notifier.Show($toast)
+            "#;
+            let _ = std::process::Command::new("powershell.exe")
+                .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script])
+                .env("ITAR_NOTIF_TITLE", &title)
+                .env("ITAR_NOTIF_BODY", &body)
+                .creation_flags(CREATE_NO_WINDOW)
+                .status();
+        }
+    })
+    .await
+    .map_err(|e| format!("Notification task failed: {e}"))?;
+
+    Ok(())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -529,6 +700,7 @@ pub fn run() {
             cmd_delete_brand_profile,
             cmd_list_episode_exports,
             cmd_list_all_exports,
+            cmd_record_episode_export,
             cmd_delete_export_file,
             cmd_open_file_in_os,
             cmd_create_episode,
@@ -544,10 +716,13 @@ pub fn run() {
             cmd_master_audio,
             cmd_slice_video,
             cmd_prepare_video_preview,
+            cmd_detect_hardware_encoder,
+            cmd_prepare_export_video_frames,
             cmd_start_export,
             cmd_finish_export,
             cmd_cancel_export,
             cmd_save_snapshot_png,
+            cmd_send_system_notification,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

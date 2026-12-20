@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   bootstrapScenesFromCaptions,
   buildTimedWords,
+  formatHumanDuration,
   formatTimecodeMs,
   parseSrt,
   parseTimecodeMs,
@@ -15,6 +16,19 @@ describe("SRT & Millisecond Timecode Utils", () => {
     expect(formatTimecodeMs(65.007)).toBe("01:05.007");
     expect(parseTimecodeMs("01:05.007")).toBe(65.007);
     expect(parseTimecodeMs("12.345")).toBe(12.345);
+  });
+
+  test("formats durations into compact human-readable strings", () => {
+    expect(formatHumanDuration(0)).toBe("0s");
+    expect(formatHumanDuration(-5)).toBe("0s");
+    expect(formatHumanDuration(0.6)).toBe("0.6s");
+    expect(formatHumanDuration(13)).toBe("13s");
+    expect(formatHumanDuration(59.6)).toBe("1m");
+    expect(formatHumanDuration(65)).toBe("1m05s");
+    expect(formatHumanDuration(120)).toBe("2m");
+    expect(formatHumanDuration(133)).toBe("2m13s");
+    expect(formatHumanDuration(3600)).toBe("1h");
+    expect(formatHumanDuration(3725)).toBe("1h02m05s");
   });
 
   test("parses Arabic RTL SRT and splits into kinetic beats", () => {

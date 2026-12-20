@@ -1,7 +1,7 @@
 import { buildTimedWords } from "../srt";
 import type { BrandProfile, CaptionBeat, SceneItem, Storyboard, VideoPreviewInfo } from "../types";
 import { drawMontasironBrandOutro, drawMontasironTopLogo } from "./brandOutroRenderer";
-import { isVideoFilename, type MediaCache } from "./mediaCache";
+import { getImageDrawable, isVideoFilename, type MediaCache } from "./mediaCache";
 import {
   drawThumbnailOverlay,
   resolveThumbnailConfig,
@@ -74,6 +74,50 @@ function easeInOutCubic(t: number): number {
 let prevTransitionCanvas: HTMLCanvasElement | null = null;
 let nextTransitionCanvas: HTMLCanvasElement | null = null;
 
+// High-impact offscreen layer caches so software Cairo (Linux WebKitGTK) doesn't recompute
+// expensive Gaussian shadowBlurs, radial gradients, and static stacked Polaroids every frame.
+const MAX_SPRITE_CACHE = 16;
+const tornPaperCache = new Map<string, { canvas: HTMLCanvasElement; pad: number }>();
+const polaroidFrameCache = new Map<string, { canvas: HTMLCanvasElement; pad: number }>();
+const polaroidVignetteCache = new Map<string, HTMLCanvasElement>();
+const pushpinCache = new Map<string, { canvas: HTMLCanvasElement; pad: number }>();
+const framedShadowCache = new Map<string, { canvas: HTMLCanvasElement; pad: number }>();
+
+let backdropCacheKey = "";
+let backdropCacheCanvas: HTMLCanvasElement | null = null;
+
+let pinnedStackBaseKey = "";
+let pinnedStackBaseCanvas: HTMLCanvasElement | null = null;
+
+function setBoundedCache<T>(map: Map<string, T>, key: string, value: T, limit = MAX_SPRITE_CACHE) {
+  if (map.size >= limit) {
+    const firstKey = map.keys().next().value;
+    if (firstKey !== undefined) map.delete(firstKey);
+  }
+  map.set(key, value);
+}
+
+function makeOffscreenCanvas(w: number, h: number): HTMLCanvasElement | null {
+  if (typeof document === "undefined") return null;
+  const c = document.createElement("canvas");
+  c.width = Math.max(1, Math.ceil(w));
+  c.height = Math.max(1, Math.ceil(h));
+  return c;
+}
+
+/** Clears cached offscreen layers (call after export completes to free RAM). */
+export function clearRendererLayerCaches() {
+  tornPaperCache.clear();
+  polaroidFrameCache.clear();
+  polaroidVignetteCache.clear();
+  pushpinCache.clear();
+  framedShadowCache.clear();
+  backdropCacheKey = "";
+  backdropCacheCanvas = null;
+  pinnedStackBaseKey = "";
+  pinnedStackBaseCanvas = null;
+}
+
 function ensureTransitionBuffers(width: number, height: number): [HTMLCanvasElement, HTMLCanvasElement] {
   if (!prevTransitionCanvas) prevTransitionCanvas = document.createElement("canvas");
   if (!nextTransitionCanvas) nextTransitionCanvas = document.createElement("canvas");
@@ -138,7 +182,7 @@ export function drawProfileLogo(
 ) {
   const { width, height, profile, storyboard } = data;
   const isPortrait = storyboard.format === "9x16";
-  const logoCfg = profile.logo;
+  const logoCfg = profile.hud?.logo ?? profile.logo;
 
   const effectiveMode =
     logoCfg?.mode ?? (profile.cinematic?.showTopLogo ? "builtin-montasiron" : "none");
@@ -390,7 +434,7 @@ export function getTransitionMediaAtTime(
   };
 
   const pushPinnedStack = (idx: number, sampleTime: number) => {
-    const stackDepth = clamp(data.profile.board?.stackDepth ?? 3, 1, 5);
+    const stackDepth = clamp(data.profile.framing?.stackDepth ?? data.profile.board?.stackDepth ?? 3, 1, 5);
     const stack = getPinnedPhotoStack(scenes, idx, stackDepth);
     for (let i = 0; i < stack.length; i++) {
       const entry = stack[i];
@@ -512,7 +556,24 @@ function wrapTextLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: nu
   return lines;
 }
 
-function drawEvidenceBoardBackdrop(
+function getEvidenceBoardBackdropKey(
+  data: RenderContextData,
+  cache: MediaCache,
+  useCleanTexture = false
+): string {
+  const { width, height, profile } = data;
+  const baseDark = profile.color.carbon || "#4B0C13";
+  const baseGlow = profile.color.carbonElevated || "#6E1520";
+  const texName = useCleanTexture
+    ? profile.background?.cleanTexture || profile.background?.texture
+    : profile.background?.texture;
+  const texUrl = texName ? data.resolveTextureUrl(texName) : "";
+  const img = texUrl ? cache.getImage(texUrl) : null;
+  const loaded = img?.loaded ? 1 : 0;
+  return `${width}x${height}|${baseDark}|${baseGlow}|${texUrl}|${loaded}|${profile.background?.fullBackground ? 1 : 0}|${profile.background?.ribbedBoard !== false ? 1 : 0}|${(profile.background?.textureOpacity ?? 0.35).toFixed(2)}`;
+}
+
+function drawEvidenceBoardBackdropRaw(
   ctx: CanvasRenderingContext2D,
   data: RenderContextData,
   cache: MediaCache,
@@ -532,7 +593,8 @@ function drawEvidenceBoardBackdrop(
     const url = data.resolveTextureUrl(texName);
     const img = cache.getImage(url);
     if (img?.loaded) {
-      drawCoverSource(ctx, img.el, img.el.naturalWidth, img.el.naturalHeight, 0, 0, width, height);
+      const d = getImageDrawable(img);
+      drawCoverSource(ctx, d.source, d.width, d.height, 0, 0, width, height);
       return;
     }
   }
@@ -568,11 +630,41 @@ function drawEvidenceBoardBackdrop(
     const url = data.resolveTextureUrl(texName);
     const img = cache.getImage(url);
     if (img?.loaded) {
+      const d = getImageDrawable(img);
       ctx.save();
       ctx.globalAlpha = clamp(profile.background?.textureOpacity ?? 0.35, 0, 1);
-      drawCoverSource(ctx, img.el, img.el.naturalWidth, img.el.naturalHeight, 0, 0, width, height);
+      drawCoverSource(ctx, d.source, d.width, d.height, 0, 0, width, height);
       ctx.restore();
     }
+  }
+}
+
+function drawEvidenceBoardBackdrop(
+  ctx: CanvasRenderingContext2D,
+  data: RenderContextData,
+  cache: MediaCache,
+  useCleanTexture = false
+) {
+  const key = getEvidenceBoardBackdropKey(data, cache, useCleanTexture);
+  if (key === backdropCacheKey && backdropCacheCanvas) {
+    ctx.drawImage(backdropCacheCanvas, 0, 0);
+    return;
+  }
+  const off =
+    backdropCacheCanvas &&
+    backdropCacheCanvas.width === data.width &&
+    backdropCacheCanvas.height === data.height
+      ? backdropCacheCanvas
+      : makeOffscreenCanvas(data.width, data.height);
+  const octx = off?.getContext("2d");
+  if (off && octx) {
+    octx.clearRect(0, 0, off.width, off.height);
+    drawEvidenceBoardBackdropRaw(octx, data, cache, useCleanTexture);
+    backdropCacheCanvas = off;
+    backdropCacheKey = key;
+    ctx.drawImage(off, 0, 0);
+  } else {
+    drawEvidenceBoardBackdropRaw(ctx, data, cache, useCleanTexture);
   }
 }
 
@@ -622,21 +714,44 @@ function drawMediaScene(
 ) {
   const { width, height, profile, storyboard } = data;
   const isPortrait = storyboard.format === "9x16";
-  const isCinematic = profile.layout === "cinematic-video";
+  const framing = profile.framing;
+  const framingMode = framing?.mode ?? (profile.layout === "editorial" ? "framed-card" : "full-bleed");
+  const isFramed = framingMode === "framed-card" || framingMode === "inset";
   const sceneDur = Math.max(0.05, scene.end - scene.start);
   const progress = clamp((timeSec - scene.start) / sceneDur, 0, 1);
 
   const url = data.resolveVisualUrl(scene.mediaFile);
   const isVid = isVideoFilename(scene.mediaFile);
 
-  ctx.fillStyle = profile.color.carbon || "#0C0C0B";
-  ctx.fillRect(0, 0, width, height);
+  if (isFramed) {
+    drawEvidenceBoardBackdrop(ctx, data, cache, false);
+  } else {
+    ctx.fillStyle = profile.color.carbon || "#0C0C0B";
+    ctx.fillRect(0, 0, width, height);
+  }
+
+  // Compute media box geometry (full-bleed vs framed-card / inset)
+  const padPct = isFramed ? clamp(framing?.paddingPct ?? (framingMode === "inset" ? 10 : 6), 0, 20) : 0;
+  const padX = Math.round((width * padPct) / 100);
+  const topPad = isFramed
+    ? Math.round(isPortrait ? Math.max(padX * 1.4, 150) : Math.max(padX * 0.9, 64))
+    : 0;
+  const botPad = isFramed
+    ? Math.round(isPortrait ? Math.max(padX * 2.2, 240) : Math.max(padX * 1.1, 84))
+    : 0;
+  const boxX = padX;
+  const boxY = topPad;
+  const boxW = Math.max(120, width - padX * 2);
+  const boxH = Math.max(120, height - topPad - botPad);
+  const radius = isFramed ? clamp(framing?.borderRadius ?? 22, 0, 64) : 0;
+  const tiltDeg = isFramed ? clamp(framing?.tiltDeg ?? 0, -6, 6) : 0;
+  const shadowStr = isFramed ? clamp(framing?.shadowStrength ?? 0.72, 0, 1) : 0;
 
   // Ken Burns motion
   let kbScale = 1;
   let kbX = 0;
   let kbY = 0;
-  switch (scene.motion || "zoom-in") {
+  switch (scene.motion || profile.motion?.defaultMotion || "zoom-in") {
     case "zoom-in-slow":
       kbScale = lerp(1.02, 1.09, progress);
       kbY = lerp(0, -10, progress);
@@ -668,6 +783,54 @@ function drawMediaScene(
   const userX = Number(scene.props?.cropX) || 0;
   const userY = Number(scene.props?.cropY) || 0;
 
+  ctx.save();
+  if (isFramed && Math.abs(tiltDeg) > 0.05) {
+    ctx.translate(boxX + boxW / 2, boxY + boxH / 2);
+    ctx.rotate((tiltDeg * Math.PI) / 180);
+    ctx.translate(-(boxX + boxW / 2), -(boxY + boxH / 2));
+  }
+
+  if (isFramed && shadowStr > 0.01) {
+    const bgFill = profile.color.carbonElevated || "#14161D";
+    const sKey = `${boxW}|${boxH}|${radius}|${shadowStr.toFixed(2)}|${bgFill}`;
+    let cachedShadow = framedShadowCache.get(sKey);
+    if (!cachedShadow) {
+      const blurPx = Math.round(46 * shadowStr);
+      const offY = Math.round(16 * shadowStr);
+      const pad = blurPx + offY + 12;
+      const off = makeOffscreenCanvas(boxW + pad * 2, boxH + pad * 2);
+      const octx = off?.getContext("2d");
+      if (off && octx) {
+        octx.shadowColor = `rgba(0, 0, 0, ${(0.72 * shadowStr).toFixed(2)})`;
+        octx.shadowBlur = blurPx;
+        octx.shadowOffsetY = offY;
+        octx.fillStyle = bgFill;
+        drawRoundedRect(octx, pad, pad, boxW, boxH, radius);
+        octx.fill();
+        cachedShadow = { canvas: off, pad };
+        setBoundedCache(framedShadowCache, sKey, cachedShadow, 8);
+      }
+    }
+    if (cachedShadow) {
+      ctx.drawImage(cachedShadow.canvas, boxX - cachedShadow.pad, boxY - cachedShadow.pad);
+    } else {
+      ctx.save();
+      ctx.shadowColor = `rgba(0, 0, 0, ${(0.72 * shadowStr).toFixed(2)})`;
+      ctx.shadowBlur = Math.round(46 * shadowStr);
+      ctx.shadowOffsetY = Math.round(16 * shadowStr);
+      ctx.fillStyle = bgFill;
+      drawRoundedRect(ctx, boxX, boxY, boxW, boxH, radius);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  if (isFramed) {
+    ctx.save();
+    drawRoundedRect(ctx, boxX, boxY, boxW, boxH, radius);
+    ctx.clip();
+  }
+
   if (url) {
     ctx.save();
     if (extraBlurPx > 0.2) {
@@ -685,10 +848,10 @@ function drawMediaScene(
           frameImg,
           frameImg.naturalWidth,
           frameImg.naturalHeight,
-          0,
-          0,
-          width,
-          height,
+          boxX,
+          boxY,
+          boxW,
+          boxH,
           finalScale,
           finalX,
           finalY
@@ -698,20 +861,21 @@ function drawMediaScene(
         ctx.textBaseline = "middle";
         ctx.fillStyle = "rgba(245, 197, 24, 0.78)";
         ctx.font = getMonoFont(profile, 700, isPortrait ? 30 : 24);
-        ctx.fillText(`DECODING VIDEO PREVIEW: ${scene.mediaFile}...`, width / 2, height / 2);
+        ctx.fillText(`DECODING VIDEO PREVIEW: ${scene.mediaFile}...`, boxX + boxW / 2, boxY + boxH / 2);
       }
     } else {
       const img = cache.getImage(url);
       if (img?.loaded) {
+        const d = getImageDrawable(img);
         drawCoverSource(
           ctx,
-          img.el,
-          img.el.naturalWidth,
-          img.el.naturalHeight,
-          0,
-          0,
-          width,
-          height,
+          d.source,
+          d.width,
+          d.height,
+          boxX,
+          boxY,
+          boxW,
+          boxH,
           finalScale,
           finalX,
           finalY
@@ -721,88 +885,98 @@ function drawMediaScene(
     ctx.restore();
   } else {
     // Clean visual placeholder card when slot has no media assigned yet
-    const grad = ctx.createLinearGradient(0, 0, width, height);
+    const grad = ctx.createLinearGradient(boxX, boxY, boxX + boxW, boxY + boxH);
     grad.addColorStop(0, "#171920");
     grad.addColorStop(1, "#0e1015");
     ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, width, height);
+    ctx.fillRect(boxX, boxY, boxW, boxH);
 
     ctx.save();
     ctx.strokeStyle = "rgba(245, 197, 24, 0.22)";
     ctx.setLineDash([14, 10]);
     ctx.lineWidth = 3;
-    const pad = isPortrait ? 90 : 140;
-    ctx.strokeRect(pad, pad, width - pad * 2, height - pad * 2);
+    const pad = isFramed ? 36 : isPortrait ? 90 : 140;
+    ctx.strokeRect(boxX + pad, boxY + pad, boxW - pad * 2, boxH - pad * 2);
     ctx.setLineDash([]);
 
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillStyle = "rgba(250, 244, 232, 0.45)";
-    ctx.font = getMonoFont(profile, 700, isPortrait ? 34 : 28);
-    ctx.fillText(`DROP MEDIA HERE • ${scene.id.toUpperCase()}`, width / 2, height / 2 - 40);
+    ctx.font = getMonoFont(profile, 700, isPortrait ? 30 : 26);
+    ctx.fillText(`DROP MEDIA HERE • ${scene.id.toUpperCase()}`, boxX + boxW / 2, boxY + boxH / 2 - 36);
 
     if (scene.label || scene.cueText) {
       ctx.direction = "rtl";
       ctx.fillStyle = "rgba(250, 244, 232, 0.72)";
-      ctx.font = getBodyFont(profile, 600, isPortrait ? 40 : 32);
-      const lines = wrapTextLines(ctx, scene.cueText || scene.label || "", width - pad * 2.5).slice(0, 3);
+      ctx.font = getBodyFont(profile, 600, isPortrait ? 36 : 30);
+      const lines = wrapTextLines(ctx, scene.cueText || scene.label || "", Math.max(200, boxW - pad * 2.2)).slice(0, 3);
       lines.forEach((ln, idx) => {
-        ctx.fillText(ln, width / 2, height / 2 + 30 + idx * (isPortrait ? 56 : 44));
+        ctx.fillText(ln, boxX + boxW / 2, boxY + boxH / 2 + 28 + idx * (isPortrait ? 50 : 42));
       });
     }
     ctx.restore();
   }
 
-  // Readability scrims
+  // Composable Readability Scrims
   const baseDim =
     typeof extraDimOpacity === "number"
       ? extraDimOpacity
       : typeof scene.props?.dimOpacity === "number"
       ? scene.props.dimOpacity
-      : profile.cinematic?.scrimDimOpacity ?? 0.38;
+      : framing?.scrimOpacity ?? profile.cinematic?.scrimDimOpacity ?? 0.35;
+  const scrimStyle = framing?.scrimStyle ?? "uniform";
 
-  if (isCinematic) {
-    ctx.fillStyle = `rgba(10, 10, 10, ${clamp(baseDim, 0, 0.92).toFixed(3)})`;
-    ctx.fillRect(0, 0, width, height);
-
-    // Top vignette for logo legibility
-    const topH = isPortrait ? 460 : 240;
-    const topGrad = ctx.createLinearGradient(0, 0, 0, topH);
-    topGrad.addColorStop(0, "rgba(8, 8, 8, 0.56)");
-    topGrad.addColorStop(0.55, "rgba(8, 8, 8, 0.18)");
-    topGrad.addColorStop(1, "rgba(8, 8, 8, 0)");
-    ctx.fillStyle = topGrad;
-    ctx.fillRect(0, 0, width, topH);
-
-    // Subtle center radial scrim
-    const rad = ctx.createRadialGradient(
-      width / 2,
-      height / 2,
-      width * 0.08,
-      width / 2,
-      height / 2,
-      width * 0.65
-    );
-    rad.addColorStop(0, "rgba(8, 8, 8, 0.32)");
-    rad.addColorStop(1, "rgba(8, 8, 8, 0)");
-    ctx.fillStyle = rad;
-    ctx.fillRect(0, 0, width, height);
-  } else {
-    const topH = isPortrait ? 420 : 220;
-    const topGrad = ctx.createLinearGradient(0, 0, 0, topH);
-    topGrad.addColorStop(0, "rgba(14, 14, 13, 0.72)");
-    topGrad.addColorStop(1, "rgba(14, 14, 13, 0)");
-    ctx.fillStyle = topGrad;
-    ctx.fillRect(0, 0, width, topH);
-
-    const botH = isPortrait ? 760 : 340;
-    const botGrad = ctx.createLinearGradient(0, height - botH, 0, height);
-    botGrad.addColorStop(0, "rgba(14, 14, 13, 0)");
-    botGrad.addColorStop(0.45, "rgba(14, 14, 13, 0.5)");
-    botGrad.addColorStop(1, "rgba(14, 14, 13, 0.9)");
-    ctx.fillStyle = botGrad;
-    ctx.fillRect(0, height - botH, width, botH);
+  if (scrimStyle !== "none" && baseDim > 0.005) {
+    if (scrimStyle === "uniform") {
+      ctx.fillStyle = `rgba(10, 10, 10, ${clamp(baseDim, 0, 0.92).toFixed(3)})`;
+      ctx.fillRect(boxX, boxY, boxW, boxH);
+      if (!isFramed) {
+        const topH = isPortrait ? 440 : 220;
+        const topGrad = ctx.createLinearGradient(0, 0, 0, topH);
+        topGrad.addColorStop(0, "rgba(8, 8, 8, 0.52)");
+        topGrad.addColorStop(0.55, "rgba(8, 8, 8, 0.14)");
+        topGrad.addColorStop(1, "rgba(8, 8, 8, 0)");
+        ctx.fillStyle = topGrad;
+        ctx.fillRect(0, 0, width, topH);
+      }
+    } else if (scrimStyle === "bottom-fade") {
+      const botGrad = ctx.createLinearGradient(0, boxY, 0, boxY + boxH);
+      botGrad.addColorStop(0, `rgba(10, 10, 10, ${(baseDim * 0.2).toFixed(3)})`);
+      botGrad.addColorStop(0.5, `rgba(10, 10, 10, ${(baseDim * 0.55).toFixed(3)})`);
+      botGrad.addColorStop(1, `rgba(10, 10, 10, ${Math.min(0.95, baseDim * 1.55).toFixed(3)})`);
+      ctx.fillStyle = botGrad;
+      ctx.fillRect(boxX, boxY, boxW, boxH);
+    } else if (scrimStyle === "radial") {
+      const maxR = Math.hypot(boxW, boxH) * 0.62;
+      const rad = ctx.createRadialGradient(
+        boxX + boxW / 2,
+        boxY + boxH / 2,
+        maxR * 0.14,
+        boxX + boxW / 2,
+        boxY + boxH / 2,
+        maxR
+      );
+      rad.addColorStop(0, `rgba(8, 8, 8, ${(baseDim * 0.45).toFixed(3)})`);
+      rad.addColorStop(0.65, `rgba(8, 8, 8, ${(baseDim * 0.9).toFixed(3)})`);
+      rad.addColorStop(1, `rgba(8, 8, 8, ${Math.min(0.95, baseDim * 1.35).toFixed(3)})`);
+      ctx.fillStyle = rad;
+      ctx.fillRect(boxX, boxY, boxW, boxH);
+    }
   }
+
+  if (isFramed) {
+    ctx.restore(); // exit rounded clip
+    const bw = clamp(framing?.borderWidth ?? 0, 0, 16);
+    if (bw > 0) {
+      ctx.save();
+      ctx.strokeStyle = framing?.borderColor || profile.color.borderOnDark || "rgba(255,255,255,0.22)";
+      ctx.lineWidth = bw;
+      drawRoundedRect(ctx, boxX, boxY, boxW, boxH, radius);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+  ctx.restore();
 
   // Optional corner badge
   if (scene.props?.showBadge && scene.props?.badgeText) {
@@ -957,7 +1131,7 @@ function traceTornRectangularPaperPath(
   ctx.closePath();
 }
 
-function drawTornRectangularPaper(
+function drawTornRectangularPaperRaw(
   ctx: CanvasRenderingContext2D,
   w: number,
   h: number,
@@ -1003,7 +1177,36 @@ function drawTornRectangularPaper(
   ctx.restore();
 }
 
-function drawRedPushpin(
+function drawTornRectangularPaper(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  paperBg: string,
+  seed: number
+) {
+  const rw = Math.round(w);
+  const rh = Math.round(h);
+  const key = `${rw}|${rh}|${paperBg}|${seed.toFixed(3)}`;
+  let cached = tornPaperCache.get(key);
+  if (!cached) {
+    const pad = 76;
+    const off = makeOffscreenCanvas(rw + pad * 2, rh + pad * 2);
+    const octx = off?.getContext("2d");
+    if (off && octx) {
+      octx.translate(rw / 2 + pad, rh / 2 + pad);
+      drawTornRectangularPaperRaw(octx, rw, rh, paperBg, seed);
+      cached = { canvas: off, pad };
+      setBoundedCache(tornPaperCache, key, cached, 16);
+    }
+  }
+  if (cached) {
+    ctx.drawImage(cached.canvas, -rw / 2 - cached.pad, -rh / 2 - cached.pad);
+  } else {
+    drawTornRectangularPaperRaw(ctx, w, h, paperBg, seed);
+  }
+}
+
+function drawRedPushpinRaw(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
@@ -1114,6 +1317,33 @@ function drawRedPushpin(
   ctx.restore();
 }
 
+function drawRedPushpin(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  radius: number,
+  pinColor?: string
+) {
+  const baseRed = pinColor || "#CC1F28";
+  const key = `${Math.round(radius * 2)}|${baseRed}`;
+  let cached = pushpinCache.get(key);
+  if (!cached) {
+    const pad = Math.ceil(radius * 2.2) + 4;
+    const off = makeOffscreenCanvas(pad * 2, pad * 2);
+    const octx = off?.getContext("2d");
+    if (off && octx) {
+      drawRedPushpinRaw(octx, pad, pad, radius, baseRed);
+      cached = { canvas: off, pad };
+      setBoundedCache(pushpinCache, key, cached, 8);
+    }
+  }
+  if (cached) {
+    ctx.drawImage(cached.canvas, x - cached.pad, y - cached.pad);
+  } else {
+    drawRedPushpinRaw(ctx, x, y, radius, baseRed);
+  }
+}
+
 const IGNORED_DEFAULT_LABELS = new Set([
   "pinned-photo",
   "pinned photo",
@@ -1222,30 +1452,61 @@ function drawSinglePolaroidCard(
   ctx.scale(dropScale, dropScale);
   ctx.globalAlpha = isTopCard ? lerp(0.18, 1, enter) : 1;
 
-  // Polaroid drop shadow & archival cream paper frame
-  ctx.save();
-  ctx.shadowColor = isTopCard ? "rgba(0, 0, 0, 0.58)" : "rgba(0, 0, 0, 0.44)";
-  ctx.shadowBlur = isTopCard ? 44 : 28;
-  ctx.shadowOffsetX = 0;
-  ctx.shadowOffsetY = isTopCard ? 22 : 12;
-  ctx.fillStyle = profile.color.paperCard || "#FAF5E8";
-  drawRoundedRect(ctx, -cardW / 2, -cardH / 2, cardW, cardH, 6);
-  ctx.fill();
-  ctx.restore();
+  // Polaroid drop shadow + archival cream paper frame + sheen (pre-rendered once to avoid
+  // an 89px CPU Gaussian shadowBlur over 820×840 pixels on every frame!)
+  const paperCardFill = profile.color.paperCard || "#FAF5E8";
+  const frameKey = `${cardW}|${cardH}|${paperCardFill}|${isTopCard ? 1 : 0}`;
+  let cachedFrame = polaroidFrameCache.get(frameKey);
+  if (!cachedFrame) {
+    const padShadow = isTopCard ? 96 : 64;
+    const off = makeOffscreenCanvas(cardW + padShadow * 2, cardH + padShadow * 2);
+    const octx = off?.getContext("2d");
+    if (off && octx) {
+      octx.translate(cardW / 2 + padShadow, cardH / 2 + padShadow);
+      octx.save();
+      octx.shadowColor = isTopCard ? "rgba(0, 0, 0, 0.58)" : "rgba(0, 0, 0, 0.44)";
+      octx.shadowBlur = isTopCard ? 44 : 28;
+      octx.shadowOffsetX = 0;
+      octx.shadowOffsetY = isTopCard ? 22 : 12;
+      octx.fillStyle = paperCardFill;
+      drawRoundedRect(octx, -cardW / 2, -cardH / 2, cardW, cardH, 6);
+      octx.fill();
+      octx.restore();
 
-  // Subtle archival paper sheen & outer border on polaroid frame
-  ctx.save();
-  drawRoundedRect(ctx, -cardW / 2, -cardH / 2, cardW, cardH, 6);
-  const frameGrad = ctx.createLinearGradient(0, -cardH / 2, 0, cardH / 2);
-  frameGrad.addColorStop(0, "rgba(255, 255, 255, 0.28)");
-  frameGrad.addColorStop(0.55, "rgba(255, 250, 240, 0)");
-  frameGrad.addColorStop(1, "rgba(118, 92, 62, 0.14)");
-  ctx.fillStyle = frameGrad;
-  ctx.fill();
-  ctx.strokeStyle = "rgba(42, 30, 18, 0.18)";
-  ctx.lineWidth = 2;
-  ctx.stroke();
-  ctx.restore();
+      octx.save();
+      drawRoundedRect(octx, -cardW / 2, -cardH / 2, cardW, cardH, 6);
+      const frameGrad = octx.createLinearGradient(0, -cardH / 2, 0, cardH / 2);
+      frameGrad.addColorStop(0, "rgba(255, 255, 255, 0.28)");
+      frameGrad.addColorStop(0.55, "rgba(255, 250, 240, 0)");
+      frameGrad.addColorStop(1, "rgba(118, 92, 62, 0.14)");
+      octx.fillStyle = frameGrad;
+      octx.fill();
+      octx.strokeStyle = "rgba(42, 30, 18, 0.18)";
+      octx.lineWidth = 2;
+      octx.stroke();
+      octx.restore();
+
+      cachedFrame = { canvas: off, pad: padShadow };
+      setBoundedCache(polaroidFrameCache, frameKey, cachedFrame, 8);
+    }
+  }
+  if (cachedFrame) {
+    ctx.drawImage(
+      cachedFrame.canvas,
+      -cardW / 2 - cachedFrame.pad,
+      -cardH / 2 - cachedFrame.pad
+    );
+  } else {
+    ctx.save();
+    ctx.shadowColor = isTopCard ? "rgba(0, 0, 0, 0.58)" : "rgba(0, 0, 0, 0.44)";
+    ctx.shadowBlur = isTopCard ? 44 : 28;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = isTopCard ? 22 : 12;
+    ctx.fillStyle = paperCardFill;
+    drawRoundedRect(ctx, -cardW / 2, -cardH / 2, cardW, cardH, 6);
+    ctx.fill();
+    ctx.restore();
+  }
 
   // Inner photo/video viewport (classic Polaroid margins: even top/sides, thicker bottom chin)
   const pad = isPortrait ? 28 : 22;
@@ -1298,11 +1559,12 @@ function drawSinglePolaroidCard(
     } else {
       const img = cache.getImage(url);
       if (img?.loaded) {
+        const d = getImageDrawable(img);
         drawCoverSource(
           ctx,
-          img.el,
-          img.el.naturalWidth,
-          img.el.naturalHeight,
+          d.source,
+          d.width,
+          d.height,
           photoX,
           photoY,
           photoW,
@@ -1334,19 +1596,32 @@ function drawSinglePolaroidCard(
     ctx.fillText(`DROP PHOTO OR VIDEO • ${scene.id.toUpperCase()}`, 0, photoY + photoH / 2);
   }
 
-  // Subtle inner recessed photo vignette so media sits physically inside the Polaroid
-  const innerShade = ctx.createRadialGradient(
-    photoX + photoW / 2,
-    photoY + photoH / 2,
-    Math.min(photoW, photoH) * 0.34,
-    photoX + photoW / 2,
-    photoY + photoH / 2,
-    Math.max(photoW, photoH) * 0.72
-  );
-  innerShade.addColorStop(0, "rgba(0, 0, 0, 0)");
-  innerShade.addColorStop(1, "rgba(18, 12, 8, 0.24)");
-  ctx.fillStyle = innerShade;
-  ctx.fillRect(photoX, photoY, photoW, photoH);
+  // Subtle inner recessed photo vignette (cached once per viewport size)
+  const vigKey = `${photoW}x${photoH}`;
+  let vigCanvas = polaroidVignetteCache.get(vigKey);
+  if (!vigCanvas) {
+    const off = makeOffscreenCanvas(photoW, photoH);
+    const octx = off?.getContext("2d");
+    if (off && octx) {
+      const innerShade = octx.createRadialGradient(
+        photoW / 2,
+        photoH / 2,
+        Math.min(photoW, photoH) * 0.34,
+        photoW / 2,
+        photoH / 2,
+        Math.max(photoW, photoH) * 0.72
+      );
+      innerShade.addColorStop(0, "rgba(0, 0, 0, 0)");
+      innerShade.addColorStop(1, "rgba(18, 12, 8, 0.24)");
+      octx.fillStyle = innerShade;
+      octx.fillRect(0, 0, photoW, photoH);
+      vigCanvas = off;
+      setBoundedCache(polaroidVignetteCache, vigKey, vigCanvas, 6);
+    }
+  }
+  if (vigCanvas) {
+    ctx.drawImage(vigCanvas, photoX, photoY);
+  }
   ctx.restore();
 
   // Crisp inner viewport bevel hairline
@@ -1407,19 +1682,75 @@ function drawSinglePolaroidCard(
 
 function drawPinnedPhotoScene(
   ctx: CanvasRenderingContext2D,
-  scene: SceneItem,
+  _scene: SceneItem,
   sceneIndex: number,
   data: RenderContextData,
   cache: MediaCache,
   timeSec: number
 ) {
-  const { profile, storyboard } = data;
-  drawEvidenceBoardBackdrop(ctx, data, cache, false);
-
+  const { width, height, profile, storyboard } = data;
   // Stack up to 3 consecutive Evidence Polaroids on top of each other with distinct slight rotations
-  const stackDepth = clamp(profile.board?.stackDepth ?? 3, 1, 5);
+  const stackDepth = clamp(profile.framing?.stackDepth ?? profile.board?.stackDepth ?? 3, 1, 5);
   const stack = getPinnedPhotoStack(storyboard.scenes, sceneIndex, stackDepth);
 
+  if (stack.length <= 1) {
+    drawEvidenceBoardBackdrop(ctx, data, cache, false);
+    if (stack.length === 1) {
+      drawSinglePolaroidCard(ctx, stack[0].scene, stack[0].pose, 0, data, cache, timeSec);
+    }
+    return;
+  }
+
+  // All lower Polaroids (depthFromTop > 0) are completely static for the entire duration of the top scene.
+  // Composite backdrop + all lower Polaroids ONCE into an offscreen canvas so every frame only draws
+  // a single blit + the animated top Polaroid!
+  const lower = stack.slice(0, stack.length - 1);
+  const canCacheLower = lower.every((e) => !isVideoFilename(e.scene.mediaFile));
+
+  if (canCacheLower) {
+    const bgKey = getEvidenceBoardBackdropKey(data, cache, false);
+    const lowerSig = lower
+      .map((e, i) => {
+        const s = e.scene;
+        const depth = stack.length - 1 - i;
+        const url = data.resolveVisualUrl(s.mediaFile);
+        const loaded = url ? (cache.getImage(url)?.loaded ? 1 : 0) : 1;
+        return `${s.id}:${s.mediaFile || ""}:${loaded}:${depth}:${s.motion || ""}:${Number(s.props?.cropX) || 0},${Number(s.props?.cropY) || 0},${Number(s.props?.cropScale) || 1}:${String(s.props?.dateBadge || "")}:${String(s.props?.caption || "")}:${e.pose.deg.toFixed(2)},${e.pose.dx},${e.pose.dy}`;
+      })
+      .join("|");
+    const fullKey = `${bgKey}||${storyboard.format}||${profile.color.paperCard || ""}||${lowerSig}`;
+
+    if (fullKey !== pinnedStackBaseKey || !pinnedStackBaseCanvas) {
+      const off =
+        pinnedStackBaseCanvas &&
+        pinnedStackBaseCanvas.width === width &&
+        pinnedStackBaseCanvas.height === height
+          ? pinnedStackBaseCanvas
+          : makeOffscreenCanvas(width, height);
+      const octx = off?.getContext("2d");
+      if (off && octx) {
+        octx.clearRect(0, 0, width, height);
+        drawEvidenceBoardBackdrop(octx, data, cache, false);
+        for (let i = 0; i < lower.length; i++) {
+          const entry = lower[i];
+          const depthFromTop = stack.length - 1 - i;
+          const sampleT = Math.max(entry.scene.start, entry.scene.end - 0.001);
+          drawSinglePolaroidCard(octx, entry.scene, entry.pose, depthFromTop, data, cache, sampleT);
+        }
+        pinnedStackBaseCanvas = off;
+        pinnedStackBaseKey = fullKey;
+      }
+    }
+
+    if (pinnedStackBaseCanvas && pinnedStackBaseKey === fullKey) {
+      ctx.drawImage(pinnedStackBaseCanvas, 0, 0);
+      const top = stack[stack.length - 1];
+      drawSinglePolaroidCard(ctx, top.scene, top.pose, 0, data, cache, timeSec);
+      return;
+    }
+  }
+
+  drawEvidenceBoardBackdrop(ctx, data, cache, false);
   for (let i = 0; i < stack.length; i++) {
     const entry = stack[i];
     const depthFromTop = stack.length - 1 - i;
@@ -2200,6 +2531,220 @@ function drawSafeZonesOverlay(ctx: CanvasRenderingContext2D, data: RenderContext
   ctx.restore();
 }
 
+function drawGenericBrandOutro(
+  ctx: CanvasRenderingContext2D,
+  data: RenderContextData,
+  cache: MediaCache,
+  localSec: number
+) {
+  const { width, height, profile, storyboard } = data;
+  const isPortrait = storyboard.format === "9x16";
+  const outro = profile.outro;
+  const accent = profile.color.accentPrimary || "#F5C518";
+  const ink = profile.color.inkOnDark || "#FAF4E8";
+  const muted = profile.color.inkOnDarkSecondary || "#D8CFC0";
+
+  const logoP = easeOutCubic(clamp(localSec / 0.52, 0, 1));
+  const titleP = easeOutCubic(clamp((localSec - 0.2) / 0.52, 0, 1));
+  const lineP = easeOutCubic(clamp((localSec - 0.32) / 0.45, 0, 1));
+  const subP = easeOutCubic(clamp((localSec - 0.48) / 0.48, 0, 1));
+  const ctaP = easeOutCubic(clamp((localSec - 0.68) / 0.48, 0, 1));
+
+  // Soft radial accent glow behind lockup
+  ctx.save();
+  const glowR = Math.min(width, height) * 0.48;
+  const glow = ctx.createRadialGradient(width / 2, height / 2, 10, width / 2, height / 2, glowR);
+  glow.addColorStop(0, "rgba(255, 255, 255, 0.08)");
+  glow.addColorStop(1, "rgba(0, 0, 0, 0)");
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, width, height);
+  ctx.restore();
+
+  const logoCfg = profile.hud?.logo ?? profile.logo;
+  let customLogoImg: HTMLImageElement | null = null;
+  if (logoCfg?.mode === "custom-image" && logoCfg.file && data.resolveLogoUrl) {
+    const cached = cache.getImage(data.resolveLogoUrl(logoCfg.file));
+    if (cached?.loaded && !cached.error && cached.el.naturalWidth > 0) {
+      customLogoImg = cached.el;
+    }
+  }
+
+  const brandTitle =
+    storyboard.meta?.brandTitle?.trim() || profile.nameAr?.trim() || profile.name || "Itar";
+  const tagline =
+    (outro?.showTagline ?? true)
+      ? storyboard.meta?.brandSubtitle?.trim() || profile.taglineAr?.trim() || profile.tagline?.trim() || ""
+      : "";
+  const handle = (outro?.showHandle ?? true) ? (profile.handle || "").trim() : "";
+  const cta = (outro?.ctaText || "").trim();
+
+  const cx = width / 2;
+  let cursorY = height * (isPortrait ? 0.42 : 0.36);
+
+  // 1. Custom Logo Mark (if configured)
+  if (customLogoImg) {
+    const targetW = isPortrait ? width * 0.28 : width * 0.16;
+    const drawW = Math.min(targetW, 340);
+    const drawH = drawW * (customLogoImg.naturalHeight / customLogoImg.naturalWidth);
+    const scale = lerp(0.84, 1, logoP);
+    ctx.save();
+    ctx.globalAlpha = logoP;
+    ctx.translate(cx, cursorY - drawH * 0.15 + (1 - logoP) * 24);
+    ctx.scale(scale, scale);
+    ctx.shadowColor = "rgba(0, 0, 0, 0.55)";
+    ctx.shadowBlur = 24;
+    ctx.drawImage(customLogoImg, -drawW / 2, -drawH / 2, drawW, drawH);
+    ctx.restore();
+    cursorY += drawH * 0.55 + (isPortrait ? 52 : 38);
+  }
+
+  // 2. Brand Title
+  const titleSize = isPortrait ? 94 : 74;
+  ctx.save();
+  ctx.globalAlpha = titleP;
+  ctx.font = getDisplayFont(profile, 800, titleSize);
+  ctx.direction = isRtlText(brandTitle, true) ? "rtl" : "ltr";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.shadowColor = "rgba(0, 0, 0, 0.65)";
+  ctx.shadowBlur = 24;
+  ctx.shadowOffsetY = 6;
+  ctx.fillStyle = ink;
+  ctx.fillText(brandTitle, cx, cursorY + (1 - titleP) * 26);
+  ctx.restore();
+  cursorY += titleSize * 0.82;
+
+  // 3. Animated Accent Divider Bar
+  const fullBarW = isPortrait ? 220 : 200;
+  const barW = Math.max(4, fullBarW * lineP);
+  ctx.save();
+  ctx.globalAlpha = lineP;
+  ctx.fillStyle = accent;
+  drawRoundedRect(ctx, cx - barW / 2, cursorY, barW, 6, 3);
+  ctx.fill();
+  ctx.restore();
+  cursorY += isPortrait ? 56 : 42;
+
+  // 4. Tagline
+  if (tagline) {
+    const tagSize = isPortrait ? 40 : 32;
+    ctx.save();
+    ctx.globalAlpha = subP * 0.92;
+    ctx.font = getBodyFont(profile, 600, tagSize);
+    ctx.direction = isRtlText(tagline, true) ? "rtl" : "ltr";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = muted;
+    ctx.fillText(tagline, cx, cursorY + (1 - subP) * 18);
+    ctx.restore();
+    cursorY += tagSize * 1.5;
+  }
+
+  // 5. CTA & Handle Pill
+  const badgeLine = [cta, handle].filter(Boolean).join("  •  ");
+  if (badgeLine) {
+    const pillFontSize = isPortrait ? 32 : 24;
+    ctx.save();
+    ctx.globalAlpha = ctaP;
+    ctx.font = getBodyFont(profile, 700, pillFontSize);
+    ctx.direction = isRtlText(badgeLine, false) ? "rtl" : "ltr";
+    const tw = ctx.measureText(badgeLine).width;
+    const pillW = Math.min(width - 120, tw + 64);
+    const pillH = Math.round(pillFontSize * 1.85);
+    const py = cursorY + (1 - ctaP) * 20;
+    ctx.fillStyle = accent;
+    drawRoundedRect(ctx, cx - pillW / 2, py - pillH / 2, pillW, pillH, 999);
+    ctx.fill();
+    ctx.fillStyle = parseHexLuminance(accent) > 0.55 ? "#0C0C0B" : "#FAF4E8";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(badgeLine, cx, py + 1);
+    ctx.restore();
+  }
+}
+
+function drawHudProgressBar(
+  ctx: CanvasRenderingContext2D,
+  data: RenderContextData,
+  timeSec: number
+) {
+  const { width, height, profile, storyboard, duration } = data;
+  const pb = profile.hud?.progressBar;
+  const enabled = pb ? pb.enabled : Boolean(profile.board?.showProgressBar);
+  if (!enabled) return;
+
+  const isPortrait = storyboard.format === "9x16";
+  const prog = clamp(timeSec / Math.max(0.1, duration), 0, 1);
+  const marginX = isPortrait ? 60 : 72;
+  const barW = width - marginX * 2;
+  const barH = clamp(pb?.heightPx ?? 8, 3, 18);
+  const marginY = clamp(pb?.marginY ?? (isPortrait ? 62 : 46), 8, 220);
+  const barY = pb?.position === "top" ? marginY : height - marginY - barH;
+  const fillW = Math.max(barH, barW * prog);
+  const rtlProgress = profile.locale?.direction === "rtl" || isEpisodeRtl(storyboard);
+  const fillX = rtlProgress ? marginX + barW - fillW : marginX;
+
+  ctx.save();
+  ctx.fillStyle = pb?.trackColor || "rgba(255, 255, 255, 0.16)";
+  drawRoundedRect(ctx, marginX, barY, barW, barH, barH / 2);
+  ctx.fill();
+  ctx.fillStyle = pb?.color || profile.color.accentPrimary || "#F5C518";
+  drawRoundedRect(ctx, fillX, barY, fillW, barH, barH / 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawHudCornerTag(ctx: CanvasRenderingContext2D, data: RenderContextData) {
+  const { width, height, profile, storyboard } = data;
+  const tag = profile.hud?.cornerTag;
+  if (!tag?.enabled) return;
+  const text = (tag.text || storyboard.meta?.partBadge || profile.handle || "").trim();
+  if (!text) return;
+
+  const isPortrait = storyboard.format === "9x16";
+  const fontSize = isPortrait ? 28 : 22;
+  const padX = isPortrait ? 24 : 20;
+  const boxH = Math.round(fontSize * 1.8);
+  const marginX = isPortrait ? 52 : 64;
+  const marginY = isPortrait ? 64 : 44;
+
+  ctx.save();
+  ctx.globalAlpha = clamp(tag.opacity ?? 0.9, 0.1, 1);
+  ctx.font = getBodyFont(profile, 700, fontSize);
+  ctx.direction = isRtlText(text, profile.locale?.direction === "rtl") ? "rtl" : "ltr";
+  const textW = ctx.measureText(text).width;
+  const boxW = textW + padX * 2;
+
+  let x = marginX;
+  let y = marginY;
+  if (tag.position === "top-right") x = width - marginX - boxW;
+  else if (tag.position === "bottom-left") y = height - marginY - boxH;
+  else if (tag.position === "bottom-right") {
+    x = width - marginX - boxW;
+    y = height - marginY - boxH;
+  }
+
+  if (tag.style === "pill") {
+    const accent = profile.color.accentPrimary || "#F5C518";
+    ctx.fillStyle = "rgba(12, 13, 18, 0.82)";
+    drawRoundedRect(ctx, x, y, boxW, boxH, 999);
+    ctx.fill();
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = profile.color.inkOnDark || "#FAF4E8";
+  } else {
+    ctx.shadowColor = "rgba(0, 0, 0, 0.75)";
+    ctx.shadowBlur = 10;
+    ctx.fillStyle = profile.color.accentPrimary || "#F5C518";
+  }
+
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(text, x + boxW / 2, y + boxH / 2 + 1);
+  ctx.restore();
+}
+
 function renderSingleScene(
   ctx: CanvasRenderingContext2D,
   scene: SceneItem,
@@ -2209,35 +2754,48 @@ function renderSingleScene(
   timeSec: number
 ) {
   const { width, height, profile, storyboard } = data;
-  const isCinematic = profile.layout === "cinematic-video";
   const scenes = storyboard.scenes;
 
   if (scene.type === "brand-outro") {
     const localSec = Math.max(0, timeSec - scene.start);
-    const outroTransparent = isCinematic || Boolean(profile.cinematic?.outroTransparentBg);
+    const outroMode = profile.outro?.mode ?? "builtin-montasiron";
+    const outroTransparent =
+      profile.outro?.transparentBg ??
+      (profile.layout === "cinematic-video" || Boolean(profile.cinematic?.outroTransparentBg));
+
     if (outroTransparent) {
       const prevMedia = [...scenes]
         .reverse()
         .find((s) => s.start < scene.start && s.mediaFile);
       const blend = easeOutCubic(clamp(localSec / 0.45, 0, 1));
       const dim = lerp(
-        profile.cinematic?.scrimDimOpacity ?? 0.38,
-        profile.cinematic?.outroDimOpacity ?? 0.55,
+        profile.framing?.scrimOpacity ?? profile.cinematic?.scrimDimOpacity ?? 0.38,
+        profile.outro?.dimOpacity ?? profile.cinematic?.outroDimOpacity ?? 0.55,
         blend
       );
-      const blur = lerp(0, profile.cinematic?.outroBlurPx ?? 4, blend);
+      const blur = lerp(0, profile.outro?.blurPx ?? profile.cinematic?.outroBlurPx ?? 4, blend);
       if (prevMedia) {
         drawMediaScene(ctx, prevMedia, data, cache, timeSec, dim, blur);
+      } else {
+        drawEvidenceBoardBackdrop(ctx, data, cache, true);
       }
     } else {
       drawEvidenceBoardBackdrop(ctx, data, cache, true);
     }
 
-    drawMontasironBrandOutro(ctx, width, height, localSec, {
-      extendStringsToTop: true
-    });
+    if (outroMode === "builtin-montasiron") {
+      drawMontasironBrandOutro(ctx, width, height, localSec, {
+        extendStringsToTop: true
+      });
+    } else if (outroMode === "logo-cta") {
+      drawGenericBrandOutro(ctx, data, cache, localSec);
+    }
   } else if (scene.type === "media-slot") {
-    drawMediaScene(ctx, scene, data, cache, timeSec);
+    if (profile.framing?.mode === "polaroid") {
+      drawPinnedPhotoScene(ctx, scene, sceneIndex, data, cache, timeSec);
+    } else {
+      drawMediaScene(ctx, scene, data, cache, timeSec);
+    }
   } else if (scene.type === "pinned-photo") {
     drawPinnedPhotoScene(ctx, scene, sceneIndex, data, cache, timeSec);
   } else if (scene.type === "document-highlight") {
@@ -2367,10 +2925,7 @@ export function renderFrame(
   timeSec: number,
   cache: MediaCache
 ) {
-  const { width, height, profile, storyboard, duration } = data;
-  const isPortrait = storyboard.format === "9x16";
-  const isCinematic = profile.layout === "cinematic-video";
-  const isEvidence = profile.layout === "evidence-board";
+  const { width, height, profile, storyboard } = data;
 
   ctx.clearRect(0, 0, width, height);
   ctx.fillStyle = profile.color.carbon || "#0C0C0B";
@@ -2434,28 +2989,17 @@ export function renderFrame(
     }
   }
 
-  // Persistent Brand Logo (custom uploaded image or built-in Montasiron, except during brand-outro)
-  const hasExplicitLogo = profile.logo?.mode && profile.logo.mode !== "none";
-  const hasLegacyCinematicLogo =
-    !profile.logo?.mode && isCinematic && Boolean(profile.cinematic?.showTopLogo);
-  if ((hasExplicitLogo || hasLegacyCinematicLogo) && activeScene?.type !== "brand-outro") {
-    drawProfileLogo(ctx, data, cache);
-  }
-
-  // Evidence Board persistent progress bar (plays right-to-left when episode text is Arabic!)
-  if (isEvidence && profile.board?.showProgressBar && activeScene?.type !== "brand-outro") {
-    const prog = clamp(timeSec / Math.max(0.1, duration), 0, 1);
-    const barW = width - 120;
-    const barY = isPortrait ? 1850 : height - 46;
-    const fillW = Math.max(8, barW * prog);
-    const rtlProgress = isEpisodeRtl(storyboard);
-    const fillX = rtlProgress ? 60 + barW - fillW : 60;
-    ctx.fillStyle = "rgba(255, 255, 255, 0.16)";
-    drawRoundedRect(ctx, 60, barY, barW, 8, 4);
-    ctx.fill();
-    ctx.fillStyle = profile.color.accentPrimary || "#F5C518";
-    drawRoundedRect(ctx, fillX, barY, fillW, 8, 4);
-    ctx.fill();
+  // Composable Persistent Chrome / HUD Layer (works for ANY profile, hidden during brand-outro)
+  if (activeScene?.type !== "brand-outro") {
+    const logoCfg = profile.hud?.logo ?? profile.logo;
+    const hasLogo =
+      (logoCfg?.mode && logoCfg.mode !== "none") ||
+      (!logoCfg?.mode && Boolean(profile.cinematic?.showTopLogo));
+    if (hasLogo) {
+      drawProfileLogo(ctx, data, cache);
+    }
+    drawHudProgressBar(ctx, data, timeSec);
+    drawHudCornerTag(ctx, data);
   }
 
   // Captions layer

@@ -2,6 +2,10 @@ export interface CachedImage {
   el: HTMLImageElement;
   loaded: boolean;
   error: boolean;
+  /** Optional pre-downscaled offscreen canvas so Cairo doesn't resample 4K bitmaps every frame */
+  drawSource?: HTMLCanvasElement;
+  drawWidth?: number;
+  drawHeight?: number;
 }
 
 export interface CachedVideo {
@@ -11,34 +15,115 @@ export interface CachedVideo {
   lastRequestedTime: number;
 }
 
+export interface MediaCacheOptions {
+  /** If set, downscale loaded images exceeding this longest edge once onto an offscreen canvas */
+  maxImageDim?: number;
+  /** If set, cap non-pinned cached images via LRU eviction to prevent RAM/swap bloat */
+  maxEntries?: number;
+}
+
 const VIDEO_EXT_RE = /\.(mp4|mov|webm|mkv|m4v)$/i;
 
 export function isVideoFilename(name: string | undefined): boolean {
   return Boolean(name && VIDEO_EXT_RE.test(name));
 }
 
+export function getImageDrawable(entry: CachedImage): {
+  source: HTMLImageElement | HTMLCanvasElement;
+  width: number;
+  height: number;
+} {
+  if (entry.drawSource && entry.drawWidth && entry.drawHeight) {
+    return { source: entry.drawSource, width: entry.drawWidth, height: entry.drawHeight };
+  }
+  return { source: entry.el, width: entry.el.naturalWidth, height: entry.el.naturalHeight };
+}
+
 export class MediaCache {
   private images = new Map<string, CachedImage>();
+  private pinnedUrls = new Set<string>();
   private videos = new Map<string, CachedVideo>();
   private lastVideoFrame = new Map<string, HTMLImageElement>();
   private onAssetLoaded?: () => void;
+  private maxImageDim: number;
+  private maxEntries: number;
 
-  constructor(onAssetLoaded?: () => void) {
+  constructor(onAssetLoaded?: () => void, options?: MediaCacheOptions) {
     this.onAssetLoaded = onAssetLoaded;
+    this.maxImageDim = options?.maxImageDim ?? 0;
+    this.maxEntries = options?.maxEntries ?? 0;
+  }
+
+  /** Marks a URL (e.g. texture, logo, static scene photo) as exempt from LRU eviction. */
+  pinUrl(url: string) {
+    if (url) this.pinnedUrls.add(url);
+  }
+
+  private maybeDownscale(entry: CachedImage) {
+    if (!this.maxImageDim || this.maxImageDim <= 0) return;
+    const nw = entry.el.naturalWidth;
+    const nh = entry.el.naturalHeight;
+    if (!nw || !nh) return;
+    const longest = Math.max(nw, nh);
+    if (longest <= this.maxImageDim) return;
+    if (typeof document === "undefined") return;
+    try {
+      const scale = this.maxImageDim / longest;
+      const tw = Math.max(1, Math.round(nw * scale));
+      const th = Math.max(1, Math.round(nh * scale));
+      const off = document.createElement("canvas");
+      off.width = tw;
+      off.height = th;
+      const octx = off.getContext("2d");
+      if (!octx) return;
+      octx.imageSmoothingEnabled = true;
+      octx.imageSmoothingQuality = "high";
+      octx.drawImage(entry.el, 0, 0, tw, th);
+      entry.drawSource = off;
+      entry.drawWidth = tw;
+      entry.drawHeight = th;
+    } catch {
+      // Fall back to original HTMLImageElement
+    }
+  }
+
+  private evictIfNeeded() {
+    if (!this.maxEntries || this.maxEntries <= 0) return;
+    if (this.images.size <= this.maxEntries) return;
+    for (const [k, v] of this.images) {
+      if (this.images.size <= this.maxEntries) break;
+      if (this.pinnedUrls.has(k)) continue;
+      this.images.delete(k);
+      v.drawSource = undefined;
+      try {
+        v.el.src = "";
+      } catch {
+        // ignore
+      }
+    }
   }
 
   getImage(url: string): CachedImage | null {
     if (!url) return null;
     const existing = this.images.get(url);
-    if (existing) return existing;
+    if (existing) {
+      // Refresh LRU position when maxEntries is active
+      if (this.maxEntries > 0) {
+        this.images.delete(url);
+        this.images.set(url, existing);
+      }
+      return existing;
+    }
 
     const img = new Image();
     img.crossOrigin = "anonymous";
     const entry: CachedImage = { el: img, loaded: false, error: false };
     this.images.set(url, entry);
+    this.evictIfNeeded();
 
     img.onload = () => {
       entry.loaded = true;
+      this.maybeDownscale(entry);
       this.onAssetLoaded?.();
     };
     img.onerror = () => {
@@ -197,7 +282,16 @@ export class MediaCache {
 
   clear() {
     this.pauseAllVideos();
+    for (const v of this.images.values()) {
+      v.drawSource = undefined;
+      try {
+        v.el.src = "";
+      } catch {
+        // ignore
+      }
+    }
     this.images.clear();
+    this.pinnedUrls.clear();
     this.videos.clear();
     this.lastVideoFrame.clear();
   }

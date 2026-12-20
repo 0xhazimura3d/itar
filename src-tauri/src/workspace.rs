@@ -34,6 +34,8 @@ pub struct AssetFile {
     pub kind: String, // "image" | "video" | "audio" | "font" | "srt"
     pub size_bytes: u64,
     pub modified_ms: u64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_external: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -464,10 +466,33 @@ fn collect_exports_recursive(base: &Path, dir: &Path, out: &mut Vec<AssetFile>) 
                         kind: kind.to_string(),
                         size_bytes,
                         modified_ms,
+                        is_external: false,
                     });
                 }
             }
         }
+    }
+}
+
+const EXPORT_HISTORY_FILE: &str = ".itar-export-history.json";
+
+fn load_export_history(exports_dir: &Path) -> Vec<String> {
+    let manifest = exports_dir.join(EXPORT_HISTORY_FILE);
+    fs::read_to_string(&manifest)
+        .ok()
+        .and_then(|txt| serde_json::from_str::<Vec<String>>(&txt).ok())
+        .unwrap_or_default()
+}
+
+fn save_export_history(exports_dir: &Path, entries: &[String]) {
+    let _ = fs::create_dir_all(exports_dir);
+    let manifest = exports_dir.join(EXPORT_HISTORY_FILE);
+    if entries.is_empty() {
+        let _ = fs::remove_file(&manifest);
+        return;
+    }
+    if let Ok(pretty) = serde_json::to_string_pretty(entries) {
+        let _ = fs::write(&manifest, pretty);
     }
 }
 
@@ -483,6 +508,126 @@ pub fn list_exports_recursive(exports_dir: &Path) -> Vec<AssetFile> {
             .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
     });
     items
+}
+
+/// Lists all exports inside `<episode>/07_exports/` PLUS any still-existing external
+/// exports recorded in `.itar-export-history.json` (pruning stale missing entries).
+pub fn list_episode_exports_with_history(ep_dir: &Path) -> Vec<AssetFile> {
+    let exports_dir = ep_dir.join("07_exports");
+    let mut items = list_exports_recursive(&exports_dir);
+
+    let mut seen: HashSet<PathBuf> = items
+        .iter()
+        .filter_map(|a| fs::canonicalize(&a.path).ok())
+        .collect();
+
+    let history = load_export_history(&exports_dir);
+    if !history.is_empty() {
+        let mut kept: Vec<String> = Vec::with_capacity(history.len());
+        let mut pruned = false;
+
+        for raw in history {
+            let p = PathBuf::from(&raw);
+            let Ok(canon) = fs::canonicalize(&p) else {
+                pruned = true;
+                continue;
+            };
+            if !canon.is_file() {
+                pruned = true;
+                continue;
+            }
+            let Some(kind) = classify_file(&canon) else {
+                pruned = true;
+                continue;
+            };
+            if kind != "video" && kind != "image" {
+                pruned = true;
+                continue;
+            }
+            let canon_str = canon.to_string_lossy().into_owned();
+            if !kept.contains(&canon_str) {
+                kept.push(canon_str.clone());
+            } else {
+                pruned = true;
+            }
+            if !seen.insert(canon.clone()) {
+                continue;
+            }
+            let meta = fs::metadata(&canon).ok();
+            let size_bytes = meta.as_ref().map(|m| m.len()).unwrap_or(0);
+            let modified_ms = meta
+                .and_then(|m| m.modified().ok())
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(0);
+            let name = canon
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("export")
+                .to_string();
+            items.push(AssetFile {
+                name,
+                path: canon_str,
+                kind: kind.to_string(),
+                size_bytes,
+                modified_ms,
+                is_external: true,
+            });
+        }
+
+        if pruned {
+            save_export_history(&exports_dir, &kept);
+        }
+    }
+
+    items.sort_by(|a, b| {
+        b.modified_ms
+            .cmp(&a.modified_ms)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
+    items
+}
+
+/// Records an exported file saved outside `<episode>/07_exports/` in the project's
+/// `.itar-export-history.json` manifest so it remains visible & playable in Itar.
+pub fn record_episode_export(
+    root: &Path,
+    episode_id: &str,
+    exported_path: &str,
+) -> Result<(), String> {
+    if episode_id.is_empty()
+        || episode_id.contains('/')
+        || episode_id.contains('\\')
+        || episode_id.contains("..")
+        || episode_id.starts_with('.')
+    {
+        return Err("Invalid episode identifier".to_string());
+    }
+    let ep_dir = root.join("projects").join(episode_id);
+    if !ep_dir.is_dir() {
+        return Err(format!("Episode not found: {episode_id}"));
+    }
+    let exports_dir = ep_dir.join("07_exports");
+    let _ = fs::create_dir_all(&exports_dir);
+    let canon_exports = fs::canonicalize(&exports_dir).unwrap_or_else(|_| exports_dir.clone());
+    let target = PathBuf::from(exported_path);
+    let canon_target = fs::canonicalize(&target)
+        .map_err(|e| format!("Exported file not found: {e}"))?;
+    if !canon_target.is_file() {
+        return Err("Exported path is not a file".to_string());
+    }
+    // Files inside 07_exports/ are discovered automatically by recursive scan
+    if canon_target.starts_with(&canon_exports) {
+        return Ok(());
+    }
+
+    let canon_str = canon_target.to_string_lossy().into_owned();
+    let mut history = load_export_history(&exports_dir);
+    history.retain(|p| p != &canon_str);
+    history.insert(0, canon_str);
+    history.truncate(200);
+    save_export_history(&exports_dir, &history);
+    Ok(())
 }
 
 fn classify_file(path: &Path) -> Option<&'static str> {
@@ -532,6 +677,7 @@ fn list_dir_assets(dir: &Path, filter_kinds: &[&str]) -> Vec<AssetFile> {
                     kind: kind.to_string(),
                     size_bytes,
                     modified_ms,
+                    is_external: false,
                 });
             }
         }
@@ -679,7 +825,7 @@ pub fn scan_workspace(
             let audio_files = list_dir_assets(&ep_dir.join("02_audio"), &["audio"]);
             let srt_files = list_dir_assets(&ep_dir.join("01_script-srt"), &["srt"]);
             let visual_files = list_dir_assets(&ep_dir.join("03_ai-visuals"), &["image", "video"]);
-            let export_files = list_exports_recursive(&ep_dir.join("07_exports"));
+            let export_files = list_episode_exports_with_history(&ep_dir);
             let visual_count = visual_files
                 .iter()
                 .filter(|f| !f.name.to_ascii_lowercase().ends_with(".svg"))
@@ -841,7 +987,7 @@ pub fn load_episode(root: &Path, episode_id: &str) -> Result<LoadedEpisode, Stri
     let audio_files = list_dir_assets(&ep_dir.join("02_audio"), &["audio"]);
     let srt_files = list_dir_assets(&ep_dir.join("01_script-srt"), &["srt"]);
     let visual_files = list_dir_assets(&ep_dir.join("03_ai-visuals"), &["image", "video"]);
-    let export_files = list_exports_recursive(&ep_dir.join("07_exports"));
+    let export_files = list_episode_exports_with_history(&ep_dir);
 
     // Prefer mastered voiceover file if present, otherwise first audio file
     let active_audio_path = audio_files
@@ -953,7 +1099,7 @@ pub fn list_episode_exports(root: &Path, episode_id: &str) -> Result<Vec<AssetFi
     if !ep_dir.is_dir() {
         return Err(format!("Episode not found: {episode_id}"));
     }
-    Ok(list_exports_recursive(&ep_dir.join("07_exports")))
+    Ok(list_episode_exports_with_history(&ep_dir))
 }
 
 pub fn list_all_exports(root: &Path) -> Result<Vec<ProjectExportsGroup>, String> {
@@ -973,7 +1119,7 @@ pub fn list_all_exports(root: &Path) -> Result<Vec<ProjectExportsGroup>, String>
         if ep_id.starts_with('_') || ep_id.starts_with('.') {
             continue;
         }
-        let exports = list_exports_recursive(&ep_dir.join("07_exports"));
+        let exports = list_episode_exports_with_history(&ep_dir);
         if exports.is_empty() {
             continue;
         }
@@ -1038,18 +1184,39 @@ pub fn delete_export_file(root: &Path, episode_id: &str, file_path: &str) -> Res
         return Err("Invalid episode identifier".to_string());
     }
     let exports_dir = root.join("projects").join(episode_id).join("07_exports");
-    if !exports_dir.is_dir() {
-        return Err("Exports folder does not exist".to_string());
-    }
-    let canon_exports = fs::canonicalize(&exports_dir)
-        .map_err(|e| format!("Failed resolving exports directory: {e}"))?;
+    let canon_exports = fs::canonicalize(&exports_dir).ok();
     let target = PathBuf::from(file_path);
     let canon_target = fs::canonicalize(&target)
         .map_err(|e| format!("Export file not found: {e}"))?;
-    if !canon_target.starts_with(&canon_exports) || !canon_target.is_file() {
-        return Err("Refusing to delete file outside project 07_exports folder".to_string());
+    if !canon_target.is_file() {
+        return Err("Target export is not a file".to_string());
     }
+
+    let in_default_exports = canon_exports
+        .as_ref()
+        .map(|ce| canon_target.starts_with(ce))
+        .unwrap_or(false);
+
+    let mut history = load_export_history(&exports_dir);
+    let canon_str = canon_target.to_string_lossy().into_owned();
+    let in_recorded_history = history
+        .iter()
+        .any(|p| fs::canonicalize(p).ok().as_ref() == Some(&canon_target) || p == &canon_str);
+
+    if !in_default_exports && !in_recorded_history {
+        return Err(
+            "Refusing to delete file outside project 07_exports folder or recorded export history"
+                .to_string(),
+        );
+    }
+
     fs::remove_file(&canon_target).map_err(|e| format!("Failed deleting export file: {e}"))?;
+    if in_recorded_history {
+        history.retain(|p| {
+            p != &canon_str && fs::canonicalize(p).ok().as_ref() != Some(&canon_target)
+        });
+        save_export_history(&exports_dir, &history);
+    }
     Ok(())
 }
 
@@ -1304,6 +1471,7 @@ pub fn import_file_into_episode(
                 kind,
                 size_bytes,
                 modified_ms,
+                is_external: false,
             });
         }
     }
@@ -1346,6 +1514,7 @@ pub fn import_file_into_episode(
         kind,
         size_bytes,
         modified_ms,
+        is_external: false,
     })
 }
 
@@ -1402,6 +1571,7 @@ pub fn save_dropped_bytes(
         kind,
         size_bytes: bytes.len() as u64,
         modified_ms,
+        is_external: false,
     })
 }
 
@@ -1452,6 +1622,7 @@ pub fn import_workspace_asset(
                 kind: expected_kind.to_string(),
                 size_bytes,
                 modified_ms,
+                is_external: false,
             });
         }
     }
@@ -1493,6 +1664,7 @@ pub fn import_workspace_asset(
         kind: expected_kind.to_string(),
         size_bytes,
         modified_ms,
+        is_external: false,
     })
 }
 
@@ -1578,6 +1750,38 @@ mod tests {
         assert_eq!(list_episode_exports(&root, &ep_id).unwrap().len(), 2);
 
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn test_external_export_manifest_list_prune_and_delete() {
+        let root = make_temp_dir("ext_exports");
+        let ext_dir = make_temp_dir("ext_dest");
+        ensure_workspace_dirs(&root).unwrap();
+        let ep_id = create_episode(&root, "demo", "9x16", "cinematic-short", true, 30).unwrap();
+
+        let ext_file = ext_dir.join("custom_render.mp4");
+        let stale_file = ext_dir.join("will_vanish.mp4");
+        fs::write(&ext_file, b"mp4-custom").unwrap();
+        fs::write(&stale_file, b"mp4-stale").unwrap();
+
+        record_episode_export(&root, &ep_id, &ext_file.to_string_lossy()).unwrap();
+        record_episode_export(&root, &ep_id, &stale_file.to_string_lossy()).unwrap();
+
+        // Simulate user deleting one external file outside Itar
+        fs::remove_file(&stale_file).unwrap();
+
+        let listed = list_episode_exports(&root, &ep_id).unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].name, "custom_render.mp4");
+        assert!(listed[0].is_external);
+
+        // Safe delete works for recorded external export and removes it from manifest
+        delete_export_file(&root, &ep_id, &listed[0].path).unwrap();
+        assert!(!ext_file.exists());
+        assert_eq!(list_episode_exports(&root, &ep_id).unwrap().len(), 0);
+
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&ext_dir);
     }
 
     #[test]

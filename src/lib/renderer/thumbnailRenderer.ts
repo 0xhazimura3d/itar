@@ -141,12 +141,17 @@ export function resolveThumbnailConfig(
   showCoverFrame0Fallback = false
 ): ResolvedThumbnailConfig {
   const isPortrait = storyboard.format === "9x16";
-  const raw: ThumbnailConfig = storyboard.meta?.thumbnail ?? {};
+  // Inherit profile thumbnail defaults underneath per-episode overrides
+  const raw: ThumbnailConfig = {
+    ...(profile.thumbnailDefaults ?? {}),
+    ...(storyboard.meta?.thumbnail ?? {})
+  };
   const title = (raw.title ?? storyboard.meta?.seriesTitle ?? "").trim();
   const badgeText = (raw.badgeText ?? storyboard.meta?.partBadge ?? "").trim();
   const accent = raw.accentColor ?? profile.color.accentPrimary ?? "#F5C518";
   const defaultTitleFont = raw.fontFamily ?? (profile.typography?.displayAr || profile.typography?.bodyUi || "Cairo");
   const subtitleSize = clamp(raw.subtitleSize ?? (isPortrait ? 38 : 28), 16, 96);
+  const logoCfg = profile.hud?.logo ?? profile.logo;
 
   return {
     enabled: raw.enabled ?? showCoverFrame0Fallback,
@@ -210,13 +215,13 @@ export function resolveThumbnailConfig(
     showLogo:
       raw.showLogo ??
       Boolean(
-        (profile.logo?.mode && profile.logo.mode !== "none") || profile.cinematic?.showTopLogo
+        (logoCfg?.mode && logoCfg.mode !== "none") || profile.cinematic?.showTopLogo
       ),
     logoScalePct: clamp(
       raw.logoScalePct ??
         (isPortrait
-          ? profile.logo?.widthPct9x16 ?? profile.cinematic?.topLogoWidthPct9x16 ?? 23
-          : profile.logo?.widthPct16x9 ?? profile.cinematic?.topLogoWidthPct16x9 ?? 12),
+          ? logoCfg?.widthPct9x16 ?? profile.cinematic?.topLogoWidthPct9x16 ?? 23
+          : logoCfg?.widthPct16x9 ?? profile.cinematic?.topLogoWidthPct16x9 ?? 12),
       6,
       60
     ),

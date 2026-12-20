@@ -1,6 +1,7 @@
 import { relaunch } from "@tauri-apps/plugin-process";
 import { check as checkNativeUpdater, type Update } from "@tauri-apps/plugin-updater";
 import { api, joinPath, mediaUrl, pathBasename, setMediaServerToken } from "./api";
+import { normalizeProfile, prepareProfileForSave } from "./profileModel";
 import {
   bootstrapScenesFromCaptions,
   buildTimedWords,
@@ -128,68 +129,12 @@ function saveRecentOpened(map: Record<string, number>) {
   }
 }
 
-export const DEFAULT_BRAND_PROFILE: BrandProfile = {
+export const DEFAULT_BRAND_PROFILE: BrandProfile = normalizeProfile({
   id: "default-cinematic",
   name: "Cinematic Short",
   handle: "@itar",
-  layout: "cinematic-video",
-  color: {
-    carbon: "#0C0C0B",
-    carbonElevated: "#181715",
-    carbonSubtle: "#262421",
-    paper: "#FAF4E8",
-    paperWarm: "#EFE5D5",
-    paperCard: "#FCF8F0",
-    inkOnDark: "#FAF4E8",
-    inkOnDarkSecondary: "#D8CFC0",
-    inkOnDarkMuted: "#9C9284",
-    inkOnLight: "#141413",
-    inkOnLightSecondary: "#4A4843",
-    inkOnLightMuted: "#76726A",
-    accentPrimary: "#F5C518",
-    accentSecondary: "#C4222B",
-    borderOnDark: "rgba(250, 244, 232, 0.22)",
-    borderOnLight: "rgba(20, 20, 19, 0.18)"
-  },
-  typography: {
-    displayAr: "Amiri",
-    bodyUi: "IBM Plex Sans Arabic",
-    monoTech: "JetBrains Mono",
-    fonts: []
-  },
-  background: {
-    defaultSurface: "carbon",
-    vignette: true
-  },
-  cinematic: {
-    showTopLogo: false,
-    topLogoWidthPct9x16: 23,
-    topLogoWidthPct16x9: 12,
-    scrimDimOpacity: 0.35,
-    outroDurationSec: 3.5,
-    outroDimOpacity: 0.55,
-    outroBlurPx: 4,
-    targetSceneSec: 3.5,
-    autoAppendOutro: false,
-    outroTransparentBg: true
-  },
-  captions: {
-    style: "cinematic-center",
-    fontSize9x16: 84,
-    fontSize16x9: 48,
-    pillBg: "rgba(20, 20, 19, 0.88)",
-    pillText: "#FAF4E8",
-    highlightBg: "#F5C518",
-    highlightText: "#F5C518",
-    strokeColor: "#0C0C0B",
-    maxWordsPerBeat: 5,
-    zone9x16: { top: 620, left: 80, width: 920, height: 680 }
-  },
-  safeZones: {
-    "9x16": { width: 1080, height: 1920, fps: 30, top: 280, bottom: 520, left: 80, right: 80 },
-    "16x9": { width: 1920, height: 1080, fps: 30, top: 64, bottom: 120, left: 96, right: 96 }
-  }
-};
+  layout: "cinematic-video"
+});
 
 const FONT_WEIGHT_SUFFIXES: ReadonlyArray<[RegExp, number]> = [
   [/[-_\s]?extrabold$/i, 800],
@@ -691,6 +636,16 @@ class EditorStore {
     this.updateModalOpen = false;
   }
 
+  private applyWorkspaceOverview(ws: WorkspaceOverview): WorkspaceOverview {
+    const normalized: WorkspaceOverview = {
+      ...ws,
+      profiles: (ws.profiles ?? []).map((p) => normalizeProfile(p))
+    };
+    setMediaServerToken(normalized.serverToken);
+    this.workspace = normalized;
+    return normalized;
+  }
+
   async init(workspacePath?: string) {
     this.loading = true;
     this.isPlaying = false;
@@ -718,10 +673,9 @@ class EditorStore {
           throw firstErr;
         }
       }
-      setMediaServerToken(ws.serverToken);
-      saveWorkspacePath(ws.workspacePath);
-      this.workspace = ws;
-      await this.loadWorkspaceFonts(ws);
+      const normalizedWs = this.applyWorkspaceOverview(ws);
+      saveWorkspacePath(normalizedWs.workspacePath);
+      await this.loadWorkspaceFonts(normalizedWs);
 
       // Reset active episode when switching workspaces and land on Home screen
       if (workspacePath) {
@@ -733,7 +687,7 @@ class EditorStore {
         this.dirty = false;
       }
       this.activeView = "home";
-      this.statusMessage = `Loaded ${ws.workspacePath}`;
+      this.statusMessage = `Loaded ${normalizedWs.workspacePath}`;
     } catch (e) {
       this.errorMessage = String(e);
     } finally {
@@ -743,9 +697,7 @@ class EditorStore {
 
   async refreshWorkspace() {
     try {
-      const ws = await api.getWorkspaceOverview();
-      setMediaServerToken(ws.serverToken);
-      this.workspace = ws;
+      const ws = this.applyWorkspaceOverview(await api.getWorkspaceOverview());
       await this.loadWorkspaceFonts(ws);
     } catch (e) {
       this.errorMessage = String(e);
@@ -972,10 +924,30 @@ class EditorStore {
         options?.blank ?? true,
         options?.fps ?? 30
       );
-      const ws = await api.getWorkspaceOverview();
-      setMediaServerToken(ws.serverToken);
-      this.workspace = ws;
+      const ws = this.applyWorkspaceOverview(await api.getWorkspaceOverview());
       await this.openEpisode(newId);
+      // Inherit profile audio defaults on brand-new projects
+      const prof = ws.profiles.find((p) => p.id === resolvedProfileId);
+      if (prof?.audio && this.storyboard) {
+        const audioPatch: Partial<Storyboard["settings"]> = {};
+        if (prof.audio.defaultBgm && this.resolveBgmPath(prof.audio.defaultBgm)) {
+          audioPatch.bgmFile = prof.audio.defaultBgm;
+          audioPatch.enableBgm = true;
+        }
+        if (typeof prof.audio.bgmUnderVoVolume === "number") {
+          audioPatch.bgmVolume = prof.audio.bgmUnderVoVolume;
+        }
+        if (typeof prof.audio.enableSfx === "boolean") {
+          audioPatch.enableSfx = prof.audio.enableSfx;
+        }
+        if (typeof prof.audio.sfxVolume === "number") {
+          audioPatch.sfxVolume = prof.audio.sfxVolume;
+        }
+        if (Object.keys(audioPatch).length > 0) {
+          this.storyboard.settings = { ...this.storyboard.settings, ...audioPatch };
+          await this.saveNow();
+        }
+      }
       this.statusMessage = `Created ${newId}`;
     } catch (e) {
       this.errorMessage = String(e);
@@ -989,9 +961,7 @@ class EditorStore {
     this.errorMessage = null;
     try {
       const newId = await api.duplicateEpisode(episodeId);
-      const ws = await api.getWorkspaceOverview();
-      setMediaServerToken(ws.serverToken);
-      this.workspace = ws;
+      this.applyWorkspaceOverview(await api.getWorkspaceOverview());
       this.statusMessage = `Duplicated -> ${newId}`;
     } catch (e) {
       this.errorMessage = String(e);
@@ -1022,9 +992,7 @@ class EditorStore {
         this.recentOpened = next;
         saveRecentOpened(next);
       }
-      const ws = await api.getWorkspaceOverview();
-      setMediaServerToken(ws.serverToken);
-      this.workspace = ws;
+      this.applyWorkspaceOverview(await api.getWorkspaceOverview());
       this.statusMessage = `Deleted ${episodeId}`;
     } catch (e) {
       this.errorMessage = String(e);
@@ -1406,12 +1374,17 @@ class EditorStore {
       start,
       end,
       locked: false,
-      surface: "carbon",
+      surface: this.activeProfile.background?.defaultSurface || "carbon",
       label: autoLabel,
       cueText,
-      motion: "zoom-in-slow",
+      motion: this.activeProfile.motion?.defaultMotion || "zoom-in-slow",
       mediaFile: "",
       sfx: "auto",
+      transition:
+        this.storyboard.scenes.length > 0
+          ? this.activeProfile.motion?.defaultTransition || "none"
+          : "none",
+      transitionDuration: this.activeProfile.motion?.defaultTransitionDuration ?? 0.35,
       props: {}
     };
     this.storyboard.scenes = [...this.storyboard.scenes, item].sort((a, b) => a.start - b.start);
@@ -1733,9 +1706,16 @@ class EditorStore {
   async saveActiveProfile() {
     if (!this.workspace) return;
     try {
-      await api.saveBrandProfile($state.snapshot(this.activeProfile));
+      const prepared = prepareProfileForSave($state.snapshot(this.activeProfile));
+      await api.saveBrandProfile(prepared);
+      const idx = this.workspace.profiles.findIndex((p) => p.id === prepared.id);
+      if (idx >= 0) {
+        const next = [...this.workspace.profiles];
+        next[idx] = prepared;
+        this.workspace.profiles = next;
+      }
       this.brandDirty = false;
-      this.statusMessage = `Saved brand profile "${this.activeProfile.name}"`;
+      this.statusMessage = `Saved brand profile "${prepared.name}"`;
     } catch (e) {
       this.errorMessage = `Failed saving brand profile: ${e}`;
     }
@@ -1744,7 +1724,7 @@ class EditorStore {
   async saveProfile(profile: BrandProfile): Promise<boolean> {
     if (!this.workspace) return false;
     try {
-      const clean: BrandProfile = JSON.parse(JSON.stringify($state.snapshot(profile)));
+      const clean = prepareProfileForSave($state.snapshot(profile));
       await api.saveBrandProfile(clean);
       const idx = this.workspace.profiles.findIndex((p) => p.id === clean.id);
       if (idx >= 0) {
@@ -1759,7 +1739,7 @@ class EditorStore {
       if (clean.id === this.activeProfile.id) {
         this.brandDirty = false;
       }
-      this.statusMessage = `Saved profile "${clean.name}"`;
+      this.statusMessage = `Saved profile "${clean.name}" (v2)`;
       return true;
     } catch (e) {
       this.errorMessage = `Failed saving profile: ${e}`;
@@ -1831,9 +1811,7 @@ class EditorStore {
       const asset = await api.importWorkspaceAsset(category, p);
       imported.push(asset);
     }
-    const ws = await api.getWorkspaceOverview();
-    setMediaServerToken(ws.serverToken);
-    this.workspace = ws;
+    const ws = this.applyWorkspaceOverview(await api.getWorkspaceOverview());
     if (category === "fonts") {
       await this.loadWorkspaceFonts(ws);
     }

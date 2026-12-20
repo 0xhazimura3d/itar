@@ -25,9 +25,12 @@
   } from "lucide-svelte";
   import { mediaUrl, pathBasename, videoFrameUrl } from "../api";
   import { editor } from "../editor.svelte";
+  import { handleTitlebarMouseDown, windowChrome } from "../windowChrome.svelte";
   import type { BrandProfile, EpisodeSummary } from "../types";
   import ExportsBrowser from "./ExportsBrowser.svelte";
   import Select, { type SelectOption } from "./ui/Select.svelte";
+  import SystemBanners from "./ui/SystemBanners.svelte";
+  import WindowControls from "./ui/WindowControls.svelte";
 
   type FormatFilter = "all" | "9x16" | "16x9";
   type HomeSection = "projects" | "exports";
@@ -225,8 +228,12 @@
   <!-- Left Navigation Rail (Premiere-inspired) -->
   <aside class="w-60 lg:w-64 shrink-0 bg-[#101218] border-r border-white/8 flex flex-col justify-between p-4">
     <div class="space-y-6">
-      <!-- Brand Header -->
-      <div class="flex items-center gap-3 px-1 pt-0.5">
+      <!-- Brand Header (draggable titlebar region) -->
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div
+        class="flex items-center gap-3 px-1 pt-0.5 cursor-default"
+        onmousedown={handleTitlebarMouseDown}
+      >
         <img
           src="/itar-icon.png"
           alt="إطار — Itar"
@@ -451,24 +458,28 @@
         onBackToProjects={() => (homeSection = "projects")}
       />
     {:else}
-    <!-- Top Header / Search / Controls -->
-    <header class="px-6 py-4 border-b border-white/8 bg-[#11131a]/80 flex flex-wrap items-center justify-between gap-3 shrink-0">
-      <div class="flex items-baseline gap-2.5">
-        <h1 class="text-lg font-semibold text-white tracking-tight">{headingLabel}</h1>
-        <span class="text-xs text-zinc-500 mono-num">
+    <!-- Top Header / Search / Controls (Integrated Titlebar) -->
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <header
+      class="h-12 pl-5 {windowChrome.isTauri ? 'pr-0' : 'pr-5'} border-b border-white/8 bg-[#11131a]/90 flex items-center justify-between gap-3 shrink-0"
+      onmousedown={handleTitlebarMouseDown}
+    >
+      <div class="flex items-baseline gap-2.5 min-w-0">
+        <h1 class="text-base font-semibold text-white tracking-tight truncate">{headingLabel}</h1>
+        <span class="text-xs text-zinc-500 mono-num shrink-0">
           {filteredEpisodes.length}
           {filteredEpisodes.length === 1 ? "project" : "projects"}
         </span>
       </div>
 
-      <div class="flex items-center gap-2.5 flex-wrap">
+      <div class="flex items-center gap-2 h-full shrink-0">
         <!-- Search -->
         <div class="relative">
           <Search class="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
             placeholder="Filter projects..."
-            class="w-48 sm:w-60 bg-[#171a23] border border-white/10 rounded-lg pl-8 pr-7 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 outline-none focus:border-amber-400/80 transition"
+            class="w-44 sm:w-56 bg-[#171a23] border border-white/10 rounded-lg pl-8 pr-7 py-1 text-xs text-zinc-100 placeholder:text-zinc-500 outline-none focus:border-amber-400/80 transition"
             bind:value={searchQuery}
           />
           {#if searchQuery}
@@ -489,11 +500,11 @@
           options={SORT_OPTIONS}
           onchange={(v) => (sortMode = v as SortMode)}
           prefix="Sort:"
-          size="sm"
+          size="xs"
           align="right"
           fullWidth={false}
           minMenuWidth={168}
-          class="min-w-[152px]"
+          class="min-w-[144px]"
           title="Sort projects"
         />
 
@@ -501,7 +512,7 @@
         <div class="flex items-center bg-[#171a23] border border-white/10 rounded-lg p-0.5">
           <button
             type="button"
-            class="p-1.5 rounded-md transition cursor-pointer {viewMode === 'grid'
+            class="p-1 rounded-md transition cursor-pointer {viewMode === 'grid'
               ? 'bg-white/12 text-amber-300'
               : 'text-zinc-500 hover:text-zinc-200'}"
             onclick={() => (viewMode = "grid")}
@@ -511,7 +522,7 @@
           </button>
           <button
             type="button"
-            class="p-1.5 rounded-md transition cursor-pointer {viewMode === 'list'
+            class="p-1 rounded-md transition cursor-pointer {viewMode === 'list'
               ? 'bg-white/12 text-amber-300'
               : 'text-zinc-500 hover:text-zinc-200'}"
             onclick={() => (viewMode = "list")}
@@ -520,8 +531,12 @@
             <List class="w-3.5 h-3.5" />
           </button>
         </div>
+
+        <WindowControls />
       </div>
     </header>
+
+    <SystemBanners />
 
     <!-- Projects Content Area -->
     <div class="flex-1 min-h-0 overflow-y-auto p-6">

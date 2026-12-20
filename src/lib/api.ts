@@ -32,6 +32,21 @@ export function joinPath(base: string, ...segments: string[]): string {
   return [cleanBase, ...cleanSegs].join(sep);
 }
 
+export interface HardwareEncoderInfo {
+  available: boolean;
+  codec: string;
+  label: string;
+  vaapiDevice?: string | null;
+}
+
+export interface ExportClipFrames {
+  dir: string;
+  startSec: number;
+  endSec: number;
+  fps: number;
+  frameCount: number;
+}
+
 export interface ExportStartRequest {
   outputPath: string;
   width: number;
@@ -39,6 +54,7 @@ export interface ExportStartRequest {
   fps: number;
   durationSec: number;
   quality: "draft" | "looks" | "delivery";
+  useHardwareEncoder?: boolean;
   voPath?: string | null;
   bgmPath?: string | null;
   bgmVolume: number;
@@ -81,6 +97,9 @@ export const api = {
 
   listAllExports: () =>
     invoke<ProjectExportsGroup[]>("cmd_list_all_exports"),
+
+  recordEpisodeExport: (episodeId: string, outputPath: string) =>
+    invoke<void>("cmd_record_episode_export", { episodeId, outputPath }),
 
   deleteExportFile: (episodeId: string, filePath: string) =>
     invoke<void>("cmd_delete_export_file", { episodeId, filePath }),
@@ -169,6 +188,24 @@ export const api = {
   prepareVideoPreview: (path: string) =>
     invoke<VideoPreviewInfo>("cmd_prepare_video_preview", { path }),
 
+  detectHardwareEncoder: () =>
+    invoke<HardwareEncoderInfo>("cmd_detect_hardware_encoder"),
+
+  prepareExportVideoFrames: (
+    path: string,
+    startSec: number,
+    endSec: number,
+    fps: number,
+    maxWidth: number
+  ) =>
+    invoke<ExportClipFrames>("cmd_prepare_export_video_frames", {
+      path,
+      startSec,
+      endSec,
+      fps,
+      maxWidth
+    }),
+
   startExport: (request: ExportStartRequest) =>
     invoke<string>("cmd_start_export", { request }),
 
@@ -179,8 +216,21 @@ export const api = {
     invoke<void>("cmd_cancel_export", { jobId }),
 
   saveSnapshotPng: (episodeId: string, fileName: string, pngBytes: number[]) =>
-    invoke<string>("cmd_save_snapshot_png", { episodeId, fileName, pngBytes })
+    invoke<string>("cmd_save_snapshot_png", { episodeId, fileName, pngBytes }),
+
+  sendSystemNotification: (title: string, body: string, isError = false) =>
+    invoke<void>("cmd_send_system_notification", { title, body, isError })
 };
+
+export function parentFolderName(path: string | undefined | null, fallback = "Custom"): string {
+  if (!path) return fallback;
+  const cleaned = path.replace(/[\\/]+$/, "");
+  const sep = Math.max(cleaned.lastIndexOf("/"), cleaned.lastIndexOf("\\"));
+  if (sep <= 0) return fallback;
+  const parent = cleaned.slice(0, sep);
+  const pSep = Math.max(parent.lastIndexOf("/"), parent.lastIndexOf("\\"));
+  return (pSep >= 0 ? parent.slice(pSep + 1) : parent) || fallback;
+}
 
 function tokenParam(): string {
   return activeServerToken ? `&token=${encodeURIComponent(activeServerToken)}` : "";
@@ -220,13 +270,14 @@ export async function postExportFrame(
   jobId: string,
   rgbaBuffer: ArrayBuffer
 ): Promise<void> {
+  // Use a CORS simple request (no custom headers, text/plain) so the WebView never
+  // wastes an OPTIONS preflight roundtrip per frame. Session token is authenticated via ?token=.
   const res = await fetch(
     `http://127.0.0.1:${serverPort}/export/frame?job=${encodeURIComponent(jobId)}${tokenParam()}`,
     {
       method: "POST",
       headers: {
-        "Content-Type": "application/octet-stream",
-        ...(activeServerToken ? { "X-Itar-Token": activeServerToken } : {})
+        "Content-Type": "text/plain"
       },
       body: rgbaBuffer
     }
@@ -234,5 +285,23 @@ export async function postExportFrame(
   if (!res.ok) {
     const txt = await res.text();
     throw new Error(`Frame pipe failed (${res.status}): ${txt}`);
+  }
+}
+
+export async function postExportRepeat(
+  serverPort: number,
+  jobId: string,
+  count: number
+): Promise<void> {
+  if (count <= 0) return;
+  const res = await fetch(
+    `http://127.0.0.1:${serverPort}/export/repeat?job=${encodeURIComponent(jobId)}&count=${Math.round(count)}${tokenParam()}`,
+    {
+      method: "POST"
+    }
+  );
+  if (!res.ok) {
+    const txt = await res.text();
+    throw new Error(`Frame repeat failed (${res.status}): ${txt}`);
   }
 }

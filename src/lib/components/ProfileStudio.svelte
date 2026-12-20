@@ -5,7 +5,10 @@
     Check,
     Copy,
     Download,
+    Film,
+    Frame,
     Image as ImageIcon,
+    Layers,
     Monitor,
     Music,
     Palette,
@@ -26,6 +29,12 @@
   } from "lucide-svelte";
   import { api } from "../api";
   import { editor } from "../editor.svelte";
+  import {
+    createProfileFromRecipe,
+    normalizeProfile,
+    PROFILE_STARTER_RECIPES,
+    type ProfileStarterRecipeId
+  } from "../profileModel";
   import { renderFrame, type RenderContextData } from "../renderer/canvasRenderer";
   import { MediaCache } from "../renderer/mediaCache";
   import { buildTimedWords } from "../srt";
@@ -36,20 +45,49 @@
     CaptionAnimationMode,
     CaptionHighlightMode,
     CaptionStyle,
+    MotionPreset,
+    ProfileCornerTagConfig,
+    ProfileMediaFramingMode,
+    ProfileOutroMode,
+    ProfileScrimStyle,
     SceneType,
-    Storyboard
+    Storyboard,
+    ThumbnailBgMode,
+    ThumbnailHighlightStyle,
+    ThumbnailLayout,
+    ThumbnailScrimStyle,
+    TransitionType
   } from "../types";
   import FontPicker from "./ui/FontPicker.svelte";
   import NumberInput from "./ui/NumberInput.svelte";
   import Select, { type SelectOption } from "./ui/Select.svelte";
+  import SystemBanners from "./ui/SystemBanners.svelte";
+  import WindowControls from "./ui/WindowControls.svelte";
+  import { handleTitlebarMouseDown, windowChrome } from "../windowChrome.svelte";
 
-  type SectionTab = "identity" | "logo" | "typography" | "captions" | "colors" | "audio";
-  type PreviewScenePreset = "media-slot" | "quote-card" | "stat-callout" | "pinned-photo";
+  type SectionTab =
+    | "identity"
+    | "stage"
+    | "hud"
+    | "captions"
+    | "motion"
+    | "thumbnail"
+    | "audio";
 
-  const LAYOUT_OPTIONS: SelectOption[] = [
-    { value: "cinematic-video", label: "Cinematic Video" },
-    { value: "evidence-board", label: "Evidence Board" },
-    { value: "editorial", label: "Editorial Explainer" }
+  type PreviewMode = "video-frame" | "brand-outro" | "thumbnail" | "quote-card" | "stat-callout";
+
+  const FRAMING_MODE_OPTIONS: SelectOption[] = [
+    { value: "full-bleed", label: "Full-Bleed Footage" },
+    { value: "framed-card", label: "Framed Rounded Card" },
+    { value: "polaroid", label: "Evidence Polaroid Stack" },
+    { value: "inset", label: "Soft Inset Window" }
+  ];
+
+  const SCRIM_STYLE_OPTIONS: SelectOption[] = [
+    { value: "uniform", label: "Uniform Dark Scrim" },
+    { value: "bottom-fade", label: "Bottom Gradient Fade" },
+    { value: "radial", label: "Radial Vignette" },
+    { value: "none", label: "None (Unfiltered)" }
   ];
 
   const CAPTION_STYLE_OPTIONS: SelectOption[] = [
@@ -64,7 +102,7 @@
   const LOGO_MODE_OPTIONS: SelectOption[] = [
     { value: "none", label: "No Persistent Logo" },
     { value: "custom-image", label: "Custom Logo Image (PNG / SVG)" },
-    { value: "builtin-montasiron", label: "Built-in Animated Calligraphy" }
+    { value: "builtin-montasiron", label: "Built-in Montasiron Calligraphy" }
   ];
 
   const LOGO_POSITION_OPTIONS: SelectOption[] = [
@@ -73,6 +111,40 @@
     { value: "top-right", label: "Top Right" },
     { value: "bottom-left", label: "Bottom Left" },
     { value: "bottom-right", label: "Bottom Right" }
+  ];
+
+  const CORNER_TAG_POS_OPTIONS: SelectOption[] = [
+    { value: "top-right", label: "Top Right" },
+    { value: "top-left", label: "Top Left" },
+    { value: "bottom-right", label: "Bottom Right" },
+    { value: "bottom-left", label: "Bottom Left" }
+  ];
+
+  const OUTRO_MODE_OPTIONS: SelectOption[] = [
+    { value: "logo-cta", label: "Animated Logo + Title + CTA (Universal)" },
+    { value: "builtin-montasiron", label: "Built-in Montasiron Calligraphy" },
+    { value: "none", label: "Disabled (No Outro)" }
+  ];
+
+  const MOTION_PRESET_OPTIONS: SelectOption[] = [
+    { value: "zoom-in-slow", label: "Zoom In Slow" },
+    { value: "zoom-in", label: "Zoom In" },
+    { value: "zoom-out", label: "Zoom Out" },
+    { value: "pan-left", label: "Pan Left" },
+    { value: "pan-right", label: "Pan Right" },
+    { value: "static", label: "Static" }
+  ];
+
+  const TRANSITION_OPTIONS: SelectOption[] = [
+    { value: "none", label: "None (Hard Cut)" },
+    { value: "crossfade", label: "Crossfade Dissolve" },
+    { value: "fade-black", label: "Dip to Black" },
+    { value: "slide-left", label: "Slide Left (RTL Push)" },
+    { value: "slide-right", label: "Slide Right" },
+    { value: "slide-up", label: "Slide Up" },
+    { value: "zoom-blur", label: "Zoom Dissolve" },
+    { value: "wipe-left", label: "Accent Wipe Left" },
+    { value: "flash", label: "Editorial Flash" }
   ];
 
   const WEIGHT_OPTIONS: SelectOption[] = [
@@ -96,38 +168,30 @@
     { value: "none", label: "Static (No Motion)" }
   ];
 
-  const PREVIEW_SCENE_OPTIONS: SelectOption[] = [
-    { value: "media-slot", label: "Media + Caption" },
-    { value: "quote-card", label: "Quote Card" },
-    { value: "stat-callout", label: "Stat Callout" },
-    { value: "pinned-photo", label: "Evidence Polaroid" }
+  const THUMB_LAYOUT_OPTIONS: SelectOption[] = [
+    { value: "cinematic", label: "Cinematic Full-Bleed" },
+    { value: "youtube-impact", label: "YouTube Impact Bold" },
+    { value: "breaking-banner", label: "Breaking News Banner" },
+    { value: "split-card", label: "Editorial Split Card" },
+    { value: "minimal-top", label: "Minimalist Top Header" },
+    { value: "editorial-box", label: "Editorial Framed Card" },
+    { value: "magazine-bottom", label: "Magazine Accent Rail" },
+    { value: "evidence-dossier", label: "Evidence Paper Strip" }
   ];
 
-  const STARTER_PRESETS: Array<{ id: string; label: string; desc: string; layout: BrandProfile["layout"] }> = [
-    {
-      id: "cinematic",
-      label: "Cinematic Arabic Shorts",
-      desc: "Full-bleed dark scrim, Cairo bold karaoke captions & gold accents",
-      layout: "cinematic-video"
-    },
-    {
-      id: "evidence",
-      label: "Documentary Evidence Board",
-      desc: "Ribbed desk board, torn-paper karaoke captions & warm paper cards",
-      layout: "evidence-board"
-    },
-    {
-      id: "editorial",
-      label: "Editorial Explainer",
-      desc: "Crisp dark slate cards, halftone grid & cyan editorial pill captions",
-      layout: "editorial"
-    },
-    {
-      id: "minimal",
-      label: "Minimalist Clean",
-      desc: "Subtle minimal shadow captions, clean serif Arabic display & muted palette",
-      layout: "cinematic-video"
-    }
+  const THUMB_SCRIM_OPTIONS: SelectOption[] = [
+    { value: "center-radial", label: "Center Vignette" },
+    { value: "bottom-fade", label: "Bottom Gradient" },
+    { value: "top-bottom", label: "Top & Bottom Fade" },
+    { value: "uniform", label: "Uniform Dim" }
+  ];
+
+  const PREVIEW_MODE_OPTIONS: SelectOption[] = [
+    { value: "video-frame", label: "Video Frame" },
+    { value: "brand-outro", label: "Brand Outro" },
+    { value: "thumbnail", label: "Cover Thumbnail" },
+    { value: "quote-card", label: "Quote Card" },
+    { value: "stat-callout", label: "Stat Callout" }
   ];
 
   let profiles = $derived(editor.workspace?.profiles ?? []);
@@ -140,12 +204,12 @@
   let saving = $state(false);
   let newModalOpen = $state(false);
   let newProfileName = $state("");
-  let newPresetKey = $state("cinematic");
+  let newRecipeId = $state<ProfileStarterRecipeId>("cinematic-shorts");
   let deleteConfirmId = $state<string | null>(null);
 
   // Live preview state
   let previewFormat = $state<"9x16" | "16x9">("9x16");
-  let previewSceneType = $state<PreviewScenePreset>("media-slot");
+  let previewMode = $state<PreviewMode>("video-frame");
   let previewShowSafeZones = $state(false);
   let sampleCaptionText = $state("إطار يصنع فيديوهات عربية احترافية بسرعة");
   let sampleHighlightWord = $state("احترافية");
@@ -156,154 +220,15 @@
     previewTick++;
   });
 
-  function cloneProfile(p: BrandProfile): BrandProfile {
-    const copy: BrandProfile = JSON.parse(JSON.stringify(p));
-    const rawColor: Partial<BrandProfile["color"]> = copy.color || {};
-    const rawTypo: Partial<BrandProfile["typography"]> = copy.typography || {};
-    const rawBg: Partial<BrandProfile["background"]> = copy.background || {};
-    const rawCin: Partial<NonNullable<BrandProfile["cinematic"]>> = copy.cinematic || {};
-    const rawBoard: Partial<NonNullable<BrandProfile["board"]>> = copy.board || {};
-    const rawCap: Partial<BrandProfile["captions"]> = copy.captions || {};
-    const rawSz9: Partial<BrandProfile["safeZones"]["9x16"]> = copy.safeZones?.["9x16"] || {};
-    const rawSz16: Partial<BrandProfile["safeZones"]["16x9"]> = copy.safeZones?.["16x9"] || {};
-    const rawAudio: Partial<NonNullable<BrandProfile["audio"]>> = copy.audio || {};
-
-    copy.color = {
-      carbon: "#0C0C0B",
-      carbonElevated: "#181715",
-      carbonSubtle: "#262421",
-      paper: "#FAF4E8",
-      paperWarm: "#EFE5D5",
-      paperCard: "#FCF8F0",
-      inkOnDark: "#FAF4E8",
-      inkOnDarkSecondary: "#D8CFC0",
-      inkOnDarkMuted: "#9C9284",
-      inkOnLight: "#141413",
-      inkOnLightSecondary: "#4A4843",
-      inkOnLightMuted: "#76726A",
-      accentPrimary: "#F5C518",
-      accentSecondary: "#C4222B",
-      borderOnDark: "rgba(250, 244, 232, 0.22)",
-      borderOnLight: "rgba(20, 20, 19, 0.18)",
-      ...rawColor
-    };
-    copy.typography = {
-      displayAr: "Cairo",
-      bodyUi: "Cairo",
-      monoTech: "JetBrains Mono",
-      fallbackDisplayAr: "Amiri",
-      fallbackBodyUi: "IBM Plex Sans Arabic",
-      fonts: [],
-      ...rawTypo
-    };
-    copy.background = {
-      defaultSurface: "carbon",
-      vignette: true,
-      ...rawBg
-    };
-    copy.logo = {
-      mode: copy.logo?.mode ?? (copy.cinematic?.showTopLogo ? "builtin-montasiron" : "none"),
-      file: copy.logo?.file ?? "",
-      position: copy.logo?.position ?? "top-center",
-      widthPct9x16: copy.logo?.widthPct9x16 ?? copy.cinematic?.topLogoWidthPct9x16 ?? 23,
-      widthPct16x9: copy.logo?.widthPct16x9 ?? copy.cinematic?.topLogoWidthPct16x9 ?? 12,
-      marginX: copy.logo?.marginX ?? 56,
-      marginY: copy.logo?.marginY ?? 72,
-      opacity: copy.logo?.opacity ?? 1
-    };
-    copy.cinematic = {
-      showTopLogo: copy.logo.mode !== "none",
-      topLogoWidthPct9x16: 23,
-      topLogoWidthPct16x9: 12,
-      scrimDimOpacity: 0.35,
-      outroDurationSec: 3.5,
-      outroDimOpacity: 0.55,
-      outroBlurPx: 4,
-      targetSceneSec: 3.5,
-      autoAppendOutro: false,
-      outroTransparentBg: true,
-      ...rawCin
-    };
-    copy.board = {
-      enabled: copy.layout === "evidence-board",
-      showLogo: false,
-      showProgressBar: copy.layout === "evidence-board",
-      stackDepth: 3,
-      ...rawBoard
-    };
-    copy.captions = {
-      style: "cinematic-center",
-      fontSize9x16: 80,
-      fontSize16x9: 46,
-      fontWeight: 700,
-      lineHeight: 1.38,
-      letterSpacing: 0,
-      strokeWidth: 0,
-      shadowBlur: 18,
-      shadowOpacity: 0.82,
-      pillRadius: 12,
-      pillPaddingX: 32,
-      pillPaddingY: 16,
-      highlightMode: "color",
-      animation: "fade-slide",
-      uppercase: false,
-      pillBg: "rgba(16, 18, 24, 0.88)",
-      pillText: "#FAF4E8",
-      upcomingText: "#9C9284",
-      highlightBg: copy.color.accentPrimary || "#F5C518",
-      highlightText: copy.color.accentPrimary || "#F5C518",
-      strokeColor: "#0C0C0B",
-      maxWordsPerBeat: 5,
-      zone9x16: { top: 680, left: 80, width: 920, height: 520 },
-      zone16x9: { top: 760, left: 180, width: 1560, height: 220 },
-      ...rawCap
-    };
-    copy.safeZones = {
-      "9x16": {
-        width: 1080,
-        height: 1920,
-        fps: 30,
-        top: 280,
-        bottom: 520,
-        left: 80,
-        right: 80,
-        ...rawSz9
-      },
-      "16x9": {
-        width: 1920,
-        height: 1080,
-        fps: 30,
-        top: 64,
-        bottom: 120,
-        left: 96,
-        right: 96,
-        ...rawSz16
-      }
-    };
-    copy.audio = {
-      voTargetLufs: -15,
-      voTruePeakDb: -1.5,
-      bgmUnderVoVolume: 0.18,
-      bgmIntroOutroVolume: 0.42,
-      sfxVolume: 0.45,
-      enableSfx: false,
-      defaultBgm: "",
-      defaultSfx: [],
-      ...rawAudio
-    };
-    return copy;
-  }
-
   function loadProfileIntoDraft(profileId: string) {
     const found = profiles.find((p) => p.id === profileId) ?? profiles[0];
     if (!found) return;
     selectedId = found.id;
-    draft = cloneProfile(found);
+    draft = normalizeProfile(found);
     isNewDraft = false;
     dirty = false;
   }
 
-  // Initialize draft when entering Profile Studio
   $effect(() => {
     if (profiles.length === 0) return;
     if (!draft && !isNewDraft) {
@@ -311,6 +236,18 @@
       loadProfileIntoDraft(target);
     }
   });
+
+  // Auto-switch preview when inspecting Thumbnail or Outro tabs for instant visual feedback
+  function selectTab(tab: SectionTab) {
+    activeTab = tab;
+    if (tab === "thumbnail") {
+      previewMode = "thumbnail";
+    } else if (tab === "motion" && previewMode === "thumbnail") {
+      previewMode = "brand-outro";
+    } else if ((tab === "stage" || tab === "hud" || tab === "captions") && previewMode !== "video-frame") {
+      previewMode = "video-frame";
+    }
+  }
 
   function slugifyId(raw: string): string {
     const clean = raw
@@ -331,116 +268,35 @@
     return candidate;
   }
 
-  function buildStarterProfile(name: string, presetKey: string): BrandProfile {
-    const id = uniqueProfileId(name || presetKey);
-    const base = cloneProfile({
-      id,
-      name: name.trim() || "New Profile",
-      nameAr: "",
-      handle: "@itar",
-      tagline: "",
-      description: "",
-      layout: "cinematic-video",
-      color: {
-        carbon: "#0C0C0B",
-        carbonElevated: "#181715",
-        carbonSubtle: "#262421",
-        paper: "#FAF4E8",
-        paperWarm: "#EFE5D5",
-        paperCard: "#FCF8F0",
-        inkOnDark: "#FAF4E8",
-        inkOnDarkSecondary: "#D8CFC0",
-        inkOnDarkMuted: "#9C9284",
-        inkOnLight: "#141413",
-        inkOnLightSecondary: "#4A4843",
-        inkOnLightMuted: "#76726A",
-        accentPrimary: "#F5C518",
-        accentSecondary: "#C4222B",
-        borderOnDark: "rgba(250, 244, 232, 0.22)",
-        borderOnLight: "rgba(20, 20, 19, 0.18)"
-      },
-      typography: {
-        displayAr: "Cairo",
-        bodyUi: "Cairo",
-        monoTech: "JetBrains Mono",
-        fallbackDisplayAr: "Amiri",
-        fallbackBodyUi: "IBM Plex Sans Arabic",
-        fonts: []
-      },
-      background: { defaultSurface: "carbon", vignette: true },
-      captions: {
-        style: "karaoke-box",
-        fontSize9x16: 80,
-        fontSize16x9: 46,
-        fontWeight: 800,
-        highlightMode: "pill",
-        pillBg: "rgba(12, 13, 18, 0.84)",
-        pillText: "#FAF4E8",
-        upcomingText: "rgba(250, 244, 232, 0.55)",
-        highlightBg: "#F5C518",
-        highlightText: "#0C0C0B",
-        strokeColor: "#0C0C0B",
-        maxWordsPerBeat: 5
-      },
-      safeZones: {
-        "9x16": { width: 1080, height: 1920, fps: 30, top: 280, bottom: 520, left: 80, right: 80 },
-        "16x9": { width: 1920, height: 1080, fps: 30, top: 64, bottom: 120, left: 96, right: 96 }
-      }
-    });
-
-    if (presetKey === "evidence") {
-      base.layout = "evidence-board";
-      base.background.ribbedBoard = true;
-      base.board = { enabled: true, showLogo: false, showProgressBar: true, stackDepth: 3 };
-      base.typography.displayAr = "Amiri";
-      base.typography.bodyUi = "IBM Plex Sans Arabic";
-      base.captions.style = "torn-paper";
-      base.captions.fontSize9x16 = 62;
-      base.captions.pillBg = "#FBF7EE";
-      base.captions.pillText = "#171513";
-      base.captions.highlightBg = "#E5A93C";
-      base.captions.highlightText = "#171513";
-    } else if (presetKey === "editorial") {
-      base.layout = "editorial";
-      base.color.carbon = "#0B0D12";
-      base.color.accentPrimary = "#38BDF8";
-      base.color.accentSecondary = "#F59E0B";
-      base.background.halftoneGrid = true;
-      base.typography.displayAr = "Alexandria";
-      base.typography.bodyUi = "Almarai";
-      base.captions.style = "editorial-pill";
-      base.captions.fontSize9x16 = 66;
-      base.captions.pillBg = "rgba(15, 23, 42, 0.90)";
-      base.captions.highlightBg = "#38BDF8";
-      base.captions.highlightText = "#0F172A";
-    } else if (presetKey === "minimal") {
-      base.layout = "cinematic-video";
-      base.typography.displayAr = "El Messiri";
-      base.typography.bodyUi = "Tajawal";
-      base.captions.style = "minimal-shadow";
-      base.captions.highlightMode = "underline";
-      base.captions.fontSize9x16 = 74;
-      base.color.accentPrimary = "#EAB308";
-      base.captions.highlightBg = "#EAB308";
-      base.captions.highlightText = "#FAF4E8";
-    }
-    return base;
-  }
-
   function mutateDraft(fn: (p: BrandProfile) => void) {
     if (!draft) return;
     fn(draft);
-    // Keep legacy showTopLogo in sync with logo.mode
-    if (draft.cinematic && draft.logo) {
-      draft.cinematic.showTopLogo = draft.logo.mode !== "none";
-      if (draft.logo.widthPct9x16) draft.cinematic.topLogoWidthPct9x16 = draft.logo.widthPct9x16;
-      if (draft.logo.widthPct16x9) draft.cinematic.topLogoWidthPct16x9 = draft.logo.widthPct16x9;
+    // Keep mirrored legacy fields synced in real time
+    if (draft.hud && draft.cinematic && draft.board && draft.framing && draft.outro && draft.motion) {
+      draft.logo = { ...draft.hud.logo };
+      draft.layout =
+        draft.framing.mode === "polaroid"
+          ? "evidence-board"
+          : draft.framing.mode === "framed-card"
+            ? "editorial"
+            : "cinematic-video";
+      draft.cinematic.showTopLogo = draft.hud.logo.mode !== "none";
+      draft.cinematic.scrimDimOpacity = draft.framing.scrimOpacity;
+      draft.cinematic.outroBlurPx = draft.outro.blurPx;
+      draft.cinematic.outroDimOpacity = draft.outro.dimOpacity;
+      draft.cinematic.outroDurationSec = draft.outro.durationSec;
+      draft.cinematic.autoAppendOutro = draft.outro.autoAppend;
+      draft.cinematic.outroTransparentBg = draft.outro.transparentBg;
+      draft.cinematic.targetSceneSec = draft.motion.targetSceneSec;
+      draft.board.showProgressBar = draft.hud.progressBar.enabled;
+      draft.board.stackDepth = draft.framing.stackDepth;
     }
     dirty = true;
   }
 
   function createNewFromModal() {
-    const created = buildStarterProfile(newProfileName.trim() || "Custom Profile", newPresetKey);
+    const id = uniqueProfileId(newProfileName.trim() || newRecipeId);
+    const created = createProfileFromRecipe(newRecipeId, id, newProfileName.trim() || "Custom Profile");
     draft = created;
     selectedId = created.id;
     isNewDraft = true;
@@ -448,11 +304,12 @@
     newModalOpen = false;
     newProfileName = "";
     activeTab = "identity";
+    previewMode = "video-frame";
   }
 
   function duplicateCurrent() {
     if (!draft) return;
-    const copy = cloneProfile(draft);
+    const copy = normalizeProfile(draft);
     copy.id = uniqueProfileId(`${draft.id}-copy`);
     copy.name = `${draft.name} Copy`;
     draft = copy;
@@ -486,7 +343,10 @@
     editor.setProfile(draft.id);
     if (draft.audio) {
       const patch: Partial<Storyboard["settings"]> = {};
-      if (draft.audio.defaultBgm) patch.bgmFile = draft.audio.defaultBgm;
+      if (draft.audio.defaultBgm && editor.resolveBgmPath(draft.audio.defaultBgm)) {
+        patch.bgmFile = draft.audio.defaultBgm;
+        patch.enableBgm = true;
+      }
       if (typeof draft.audio.bgmUnderVoVolume === "number") {
         patch.bgmVolume = draft.audio.bgmUnderVoVolume;
       }
@@ -511,7 +371,7 @@
 
   function exportProfileJson() {
     if (!draft) return;
-    const json = JSON.stringify(draft, null, 2);
+    const json = JSON.stringify(normalizeProfile(draft), null, 2);
     const blob = new Blob([json], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -530,12 +390,12 @@
       });
       if (typeof res !== "string" || !res) return;
       const text = await api.readTextFile(res);
-      const parsed = JSON.parse(text) as BrandProfile;
+      const parsed = JSON.parse(text) as Partial<BrandProfile>;
       if (!parsed || typeof parsed !== "object" || !parsed.name) {
         editor.errorMessage = "Invalid profile JSON file";
         return;
       }
-      const normalized = cloneProfile(parsed);
+      const normalized = normalizeProfile(parsed);
       normalized.id = uniqueProfileId(parsed.id || parsed.name);
       draft = normalized;
       selectedId = normalized.id;
@@ -570,7 +430,8 @@
 
       if (category === "logos") {
         mutateDraft((p) => {
-          p.logo = { ...(p.logo || {}), mode: "custom-image", file: last.name };
+          p.hud!.logo.mode = "custom-image";
+          p.hud!.logo.file = last.name;
         });
       } else if (category === "textures") {
         mutateDraft((p) => {
@@ -623,7 +484,7 @@
         p.name.toLowerCase().includes(q) ||
         p.id.toLowerCase().includes(q) ||
         (p.nameAr || "").toLowerCase().includes(q) ||
-        (p.layout || "").toLowerCase().includes(q)
+        (p.framing?.mode || "").toLowerCase().includes(q)
     );
   });
 
@@ -647,17 +508,17 @@
     ...(editor.workspace?.sfx ?? []).map((s) => ({ value: s.name, label: s.name }))
   ]);
 
-  // Live Canvas2D Preview Effect
+  // Live Canvas2D Preview Effect (supports Video Frame, Brand Outro, Cover Thumbnail, Quote & Stat!)
   $effect(() => {
     if (!previewCanvasEl || !draft) return;
     void previewTick;
     void editor.fontsLoadedVersion;
-    const snapProfile: BrandProfile = JSON.parse(JSON.stringify($state.snapshot(draft)));
+    const snapProfile = normalizeProfile($state.snapshot(draft));
     const fmt = previewFormat;
-    const sz = snapProfile.safeZones?.[fmt];
-    const width = sz?.width || (fmt === "16x9" ? 1920 : 1080);
-    const height = sz?.height || (fmt === "16x9" ? 1080 : 1920);
-    const fps = sz?.fps || 30;
+    const sz = snapProfile.safeZones[fmt];
+    const width = sz.width || (fmt === "16x9" ? 1920 : 1080);
+    const height = sz.height || (fmt === "16x9" ? 1080 : 1920);
+    const fps = sz.fps || 30;
 
     if (previewCanvasEl.width !== width || previewCanvasEl.height !== height) {
       previewCanvasEl.width = width;
@@ -667,7 +528,15 @@
     if (!ctx) return;
 
     const capText = sampleCaptionText.trim() || "نص تجريبي للمعاينة المباشرة";
-    const sceneType: SceneType = previewSceneType;
+    const sceneType: SceneType =
+      previewMode === "brand-outro"
+        ? "brand-outro"
+        : previewMode === "quote-card"
+          ? "quote-card"
+          : previewMode === "stat-callout"
+            ? "stat-callout"
+            : "media-slot";
+
     const mockStoryboard: Storyboard = {
       schemaVersion: 1,
       episodeId: "profile-preview",
@@ -679,8 +548,16 @@
       duration: 10,
       meta: {
         seriesTitle: snapProfile.nameAr || snapProfile.name,
+        partBadge: snapProfile.hud?.cornerTag.text || "EP 01",
         brandTitle: snapProfile.nameAr || snapProfile.name,
-        brandSubtitle: snapProfile.taglineAr || snapProfile.tagline || snapProfile.handle
+        brandSubtitle: snapProfile.taglineAr || snapProfile.tagline || snapProfile.handle,
+        thumbnail: {
+          enabled: true,
+          title: capText,
+          highlightText: sampleHighlightWord.trim(),
+          subtitle: snapProfile.taglineAr || snapProfile.tagline || "معاينة الغلاف الافتراضي للقالب",
+          badgeText: snapProfile.hud?.cornerTag.text || "الجزء ١"
+        }
       },
       settings: {
         showSafeZones: previewShowSafeZones,
@@ -699,7 +576,7 @@
           end: 10,
           label: snapProfile.name,
           cueText: capText,
-          surface: snapProfile.background?.defaultSurface || "carbon",
+          surface: snapProfile.background.defaultSurface || "carbon",
           props: {
             title: snapProfile.nameAr || snapProfile.name,
             subtitle: snapProfile.taglineAr || snapProfile.tagline || "معاينة القالب المباشرة",
@@ -708,9 +585,7 @@
             statValue: "98%",
             statLabel: "دقة العرض وجودة التصدير",
             caption: capText,
-            showBadge: true,
-            badgeNum: "01",
-            badgeText: snapProfile.handle || "@itar"
+            showBadge: false
           }
         }
       ],
@@ -740,11 +615,12 @@
       playbackRate: 1,
       showSafeZones: previewShowSafeZones,
       showSelectionGuides: false,
+      forceThumbnailPreview: previewMode === "thumbnail",
       isExport: false
     };
 
-    // Draw rich sample gradient backdrop behind transparent media-slot so scrim/captions/logo pop cleanly
-    renderFrame(ctx, renderData, 3.2, previewCache);
+    const sampleTime = previewMode === "brand-outro" ? 2.2 : 3.4;
+    renderFrame(ctx, renderData, sampleTime, previewCache);
   });
 
   let activeBgmPath = $derived(editor.resolveBgmPath(draft?.audio?.defaultBgm));
@@ -760,49 +636,54 @@
 </script>
 
 <div class="flex-1 min-h-0 flex flex-col bg-[#0d0e11] text-zinc-100 overflow-hidden select-none">
-  <!-- Studio Header -->
-  <header class="h-13 px-4 bg-[#11131a] border-b border-white/10 flex items-center justify-between gap-3 shrink-0">
-    <div class="flex items-center gap-3 min-w-0">
+  <!-- Studio Header (Integrated Titlebar) -->
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <header
+    class="h-11 pl-3 {windowChrome.isTauri ? 'pr-0' : 'pr-3'} bg-[#11131a] border-b border-white/10 flex items-center justify-between gap-2.5 shrink-0"
+    onmousedown={handleTitlebarMouseDown}
+  >
+    <div class="flex items-center gap-2.5 min-w-0">
       <button
         type="button"
-        class="px-2.5 py-1.5 rounded-lg bg-white/6 hover:bg-white/12 border border-white/10 text-xs text-zinc-200 flex items-center gap-1.5 transition cursor-pointer shrink-0"
+        class="px-2 py-1 rounded-md bg-white/6 hover:bg-white/12 border border-white/10 text-xs text-zinc-200 flex items-center gap-1.5 transition cursor-pointer shrink-0"
         onclick={() => editor.closeProfileStudio()}
       >
         <ArrowLeft class="w-3.5 h-3.5 text-amber-300" />
         <span>{editor.previousView === "editor" && editor.episode ? "Back to Editor" : "Back to Home"}</span>
       </button>
 
-      <div class="h-5 w-px bg-white/10 shrink-0"></div>
+      <div class="h-4 w-px bg-white/10 shrink-0"></div>
 
-      <div class="flex items-center gap-2 min-w-0">
-        <div class="w-7 h-7 rounded-lg bg-amber-400/15 border border-amber-400/35 flex items-center justify-center text-amber-300 shrink-0">
-          <Palette class="w-4 h-4" />
+      <div
+        class="flex items-center gap-2 min-w-0"
+        title="Composable channel design system: Stage & Framing · HUD · Typography & Captions · Motion & Outro · Thumbnail · Audio"
+      >
+        <div class="w-6 h-6 rounded-md bg-amber-400/15 border border-amber-400/35 flex items-center justify-center text-amber-300 shrink-0">
+          <Layers class="w-3.5 h-3.5" />
         </div>
-        <div class="min-w-0 leading-tight">
-          <div class="flex items-center gap-2">
-            <h1 class="text-sm font-bold text-white truncate">Brand Profile Studio</h1>
-            {#if draft}
-              <span class="px-1.5 py-0.5 rounded bg-white/6 border border-white/10 text-[10px] mono-num text-zinc-400">
-                {draft.id}.json
-              </span>
-            {/if}
-            {#if dirty || isNewDraft}
-              <span class="px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-300 text-[10px] font-semibold">
-                {isNewDraft ? "New Draft" : "Unsaved"}
-              </span>
-            {/if}
-          </div>
-          <p class="text-[11px] text-zinc-500 truncate">
-            Create and customize reusable channel identities, custom logos, caption styles & audio presets
-          </p>
+        <div class="flex items-center gap-1.5 min-w-0">
+          <h1 class="text-xs sm:text-sm font-bold text-white truncate">Brand Profile Studio</h1>
+          {#if draft}
+            <span class="px-1.5 py-0.5 rounded bg-white/6 border border-white/10 text-[10px] mono-num text-zinc-400 hidden sm:inline">
+              {draft.id}.json
+            </span>
+            <span class="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-400/25 text-[10px] mono-num text-sky-300">
+              v2
+            </span>
+          {/if}
+          {#if dirty || isNewDraft}
+            <span class="px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-300 text-[10px] font-semibold">
+              {isNewDraft ? "New Draft" : "Unsaved"}
+            </span>
+          {/if}
         </div>
       </div>
     </div>
 
-    <div class="flex items-center gap-2 shrink-0">
+    <div class="flex items-center gap-1.5 h-full shrink-0">
       <button
         type="button"
-        class="px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-zinc-300 flex items-center gap-1.5 transition cursor-pointer"
+        class="px-2 py-1 rounded-md bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-zinc-300 flex items-center gap-1.5 transition cursor-pointer"
         onclick={importProfileJson}
         title="Import profile JSON file"
       >
@@ -812,10 +693,10 @@
 
       <button
         type="button"
-        class="px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-zinc-300 flex items-center gap-1.5 transition cursor-pointer disabled:opacity-40"
+        class="px-2 py-1 rounded-md bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-zinc-300 flex items-center gap-1.5 transition cursor-pointer disabled:opacity-40"
         disabled={!draft}
         onclick={exportProfileJson}
-        title="Export profile as JSON"
+        title="Export profile as v2 JSON"
       >
         <Download class="w-3.5 h-3.5" />
         <span class="hidden lg:inline">Export</span>
@@ -823,7 +704,7 @@
 
       <button
         type="button"
-        class="px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-zinc-300 flex items-center gap-1.5 transition cursor-pointer disabled:opacity-40"
+        class="px-2 py-1 rounded-md bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-zinc-300 flex items-center gap-1.5 transition cursor-pointer disabled:opacity-40"
         disabled={!draft}
         onclick={duplicateCurrent}
         title="Duplicate this profile as a new draft"
@@ -835,7 +716,7 @@
       {#if dirty && !isNewDraft}
         <button
           type="button"
-          class="px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-zinc-300 flex items-center gap-1.5 transition cursor-pointer"
+          class="px-2 py-1 rounded-md bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-zinc-300 flex items-center gap-1.5 transition cursor-pointer"
           onclick={() => loadProfileIntoDraft(selectedId)}
           title="Discard unsaved changes"
         >
@@ -847,7 +728,7 @@
       {#if editor.storyboard && draft}
         <button
           type="button"
-          class="px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 text-xs font-medium flex items-center gap-1.5 transition cursor-pointer"
+          class="px-2.5 py-1 rounded-md bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 text-xs font-medium flex items-center gap-1.5 transition cursor-pointer"
           onclick={applyToCurrentProject}
           title="Save and apply this profile + audio defaults to the open project"
         >
@@ -858,27 +739,31 @@
 
       <button
         type="button"
-        class="px-4 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-zinc-950 font-semibold text-xs flex items-center gap-1.5 shadow-lg shadow-amber-500/15 transition cursor-pointer disabled:opacity-40"
+        class="px-3 py-1 rounded-md bg-amber-400 hover:bg-amber-300 text-zinc-950 font-semibold text-xs flex items-center gap-1.5 shadow-lg shadow-amber-500/15 transition cursor-pointer disabled:opacity-40"
         disabled={!draft || saving}
         onclick={saveCurrent}
       >
         <Save class="w-3.5 h-3.5" />
         <span>{saving ? "Saving..." : "Save Profile"}</span>
       </button>
+
+      <WindowControls />
     </div>
   </header>
+
+  <SystemBanners />
 
   <!-- Main 3-Column Studio Body -->
   <div class="flex-1 min-h-0 flex overflow-hidden">
     <!-- Column 1: Profile Roster -->
-    <aside class="w-64 shrink-0 bg-[#101218] border-r border-white/8 flex flex-col overflow-hidden">
+    <aside class="w-60 shrink-0 bg-[#101218] border-r border-white/8 flex flex-col overflow-hidden">
       <div class="p-3 border-b border-white/8 space-y-2.5 shrink-0">
         <button
           type="button"
           class="w-full py-2 px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 font-semibold text-xs flex items-center justify-center gap-1.5 shadow transition cursor-pointer"
           onclick={() => {
             newProfileName = "";
-            newPresetKey = "cinematic";
+            newRecipeId = "cinematic-shorts";
             newModalOpen = true;
           }}
         >
@@ -957,7 +842,7 @@
 
             <div class="mt-2 flex items-center justify-between gap-1.5 text-[10px]">
               <span class="px-1.5 py-0.5 rounded bg-white/6 text-zinc-400 truncate">
-                {prof.layout || "cinematic-video"}
+                {prof.framing?.mode || "full-bleed"}
               </span>
               {#if isActiveOnProject}
                 <span class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-400/25 shrink-0">
@@ -970,26 +855,27 @@
       </div>
     </aside>
 
-    <!-- Column 2: Structured Controls -->
-    {#if draft}
+    <!-- Column 2: Composable Layer Editor -->
+    {#if draft && draft.framing && draft.hud && draft.outro && draft.motion && draft.locale}
       <div class="flex-1 min-w-0 flex flex-col overflow-hidden bg-[#12141c]">
-        <!-- Section Tab Bar -->
-        <div class="px-4 pt-3 border-b border-white/8 bg-[#10121a] flex items-center gap-1 overflow-x-auto shrink-0">
+        <!-- 7 Composable Layer Tabs -->
+        <div class="px-3 pt-2.5 border-b border-white/8 bg-[#10121a] flex items-center gap-1 overflow-x-auto shrink-0">
           {#each ([
             { id: "identity", label: "Identity", icon: Sparkles },
-            { id: "logo", label: "Logo & Outro", icon: ImageIcon },
-            { id: "typography", label: "Typography", icon: Type },
-            { id: "captions", label: "Captions & Zone", icon: Type },
-            { id: "colors", label: "Colors & Canvas", icon: Palette },
-            { id: "audio", label: "Audio Defaults", icon: Music }
+            { id: "stage", label: "Stage & Framing", icon: Frame },
+            { id: "hud", label: "HUD & Logo", icon: Layers },
+            { id: "captions", label: "Type & Captions", icon: Type },
+            { id: "motion", label: "Motion & Outro", icon: Film },
+            { id: "thumbnail", label: "Cover Preset", icon: ImageIcon },
+            { id: "audio", label: "Audio", icon: Music }
           ] as const) as tab}
             {@const Icon = tab.icon}
             <button
               type="button"
-              class="px-3 py-2 text-xs font-medium rounded-t-lg border-b-2 flex items-center gap-1.5 transition cursor-pointer shrink-0 {activeTab === tab.id
+              class="px-2.5 py-2 text-xs font-medium rounded-t-lg border-b-2 flex items-center gap-1.5 transition cursor-pointer shrink-0 {activeTab === tab.id
                 ? 'border-amber-400 text-amber-300 bg-[#151822]'
                 : 'border-transparent text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.03]'}"
-              onclick={() => (activeTab = tab.id)}
+              onclick={() => selectTab(tab.id)}
             >
               <Icon class="w-3.5 h-3.5" />
               <span>{tab.label}</span>
@@ -999,7 +885,7 @@
 
         <!-- Tab Body -->
         <div class="flex-1 overflow-y-auto p-5 space-y-5 text-xs">
-          <!-- TAB 1: IDENTITY -->
+          <!-- TAB 1: IDENTITY & LOCALE -->
           {#if activeTab === "identity"}
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
               <label class="space-y-1.5 block">
@@ -1025,12 +911,10 @@
                   disabled={!isNewDraft}
                   class="w-full bg-[#171a23] border border-white/12 rounded-lg px-3 py-2 text-xs text-zinc-200 mono-num outline-none focus:border-amber-400 disabled:opacity-55"
                   value={draft.id}
-                  oninput={(e) => {
-                    const v = (e.currentTarget as HTMLInputElement).value;
+                  oninput={(e) =>
                     mutateDraft((p) => {
-                      p.id = slugifyId(v);
-                    });
-                  }}
+                      p.id = slugifyId((e.currentTarget as HTMLInputElement).value);
+                    })}
                 />
               </label>
 
@@ -1080,7 +964,7 @@
                 <span class="text-zinc-300 font-medium">Tagline (English)</span>
                 <input
                   type="text"
-                  placeholder="Short tagline..."
+                  placeholder="Short channel tagline..."
                   class="w-full bg-[#171a23] border border-white/12 rounded-lg px-3 py-2 text-xs text-white outline-none focus:border-amber-400"
                   value={draft.tagline || ""}
                   oninput={(e) =>
@@ -1092,10 +976,10 @@
             </div>
 
             <label class="space-y-1.5 block">
-              <span class="text-zinc-300 font-medium">Description / Notes</span>
+              <span class="text-zinc-300 font-medium">Description / Channel Notes</span>
               <textarea
                 rows="3"
-                placeholder="Describe when to use this profile..."
+                placeholder="Describe this channel's style and usage..."
                 class="w-full bg-[#171a23] border border-white/12 rounded-lg px-3 py-2 text-xs text-white outline-none focus:border-amber-400"
                 value={draft.description || ""}
                 oninput={(e) =>
@@ -1105,741 +989,311 @@
               ></textarea>
             </label>
 
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-white/8">
-              <div class="space-y-1.5">
-                <span class="text-zinc-300 font-medium block">Template Layout Engine</span>
-                <Select
-                  size="md"
-                  value={draft.layout || "cinematic-video"}
-                  options={LAYOUT_OPTIONS}
-                  onchange={(v) =>
-                    mutateDraft((p) => {
-                      p.layout = v as BrandProfile["layout"];
-                    })}
-                />
-              </div>
-
-              <div class="space-y-1.5">
-                <span class="text-zinc-300 font-medium block">Default Card Surface</span>
-                <div class="grid grid-cols-2 gap-2 bg-[#0e1017] p-1 rounded-lg border border-white/10">
-                  {#each (["carbon", "paper"] as const) as surf}
-                    <button
-                      type="button"
-                      class="py-1.5 rounded-md text-xs font-medium capitalize cursor-pointer transition {draft.background.defaultSurface === surf
-                        ? 'bg-amber-400 text-zinc-950 font-semibold'
-                        : 'text-zinc-400 hover:text-white'}"
-                      onclick={() =>
-                        mutateDraft((p) => {
-                          p.background.defaultSurface = surf;
-                        })}
-                    >
-                      {surf === "carbon" ? "Dark (Carbon)" : "Light (Paper)"}
-                    </button>
-                  {/each}
-                </div>
-              </div>
-            </div>
-
-          <!-- TAB 2: LOGO & OUTRO -->
-          {:else if activeTab === "logo"}
-            <section class="space-y-4">
+            <section class="space-y-3 pt-3 border-t border-white/8">
               <div class="text-[11px] uppercase tracking-wider text-zinc-500 font-semibold">
-                Persistent Brand Logo
+                Locale &amp; Writing Direction
               </div>
-
-              <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div class="space-y-1.5">
-                  <span class="text-zinc-300 font-medium block">Logo Mode</span>
-                  <Select
-                    size="md"
-                    value={draft.logo?.mode || "none"}
-                    options={LOGO_MODE_OPTIONS}
-                    onchange={(v) =>
-                      mutateDraft((p) => {
-                        p.logo = { ...(p.logo || {}), mode: v as BrandLogoMode };
-                      })}
-                  />
-                </div>
-
-                {#if draft.logo?.mode === "custom-image"}
-                  <div class="space-y-1.5">
-                    <span class="text-zinc-300 font-medium block">Logo Placement</span>
-                    <Select
-                      size="md"
-                      value={draft.logo?.position || "top-center"}
-                      options={LOGO_POSITION_OPTIONS}
-                      onchange={(v) =>
-                        mutateDraft((p) => {
-                          p.logo = { ...(p.logo || {}), position: v as BrandLogoPosition };
-                        })}
-                    />
-                  </div>
-                {/if}
-              </div>
-
-              {#if draft.logo?.mode === "custom-image"}
-                <div class="p-3.5 rounded-xl bg-[#161923] border border-white/10 space-y-3">
-                  <div class="flex items-center justify-between gap-2">
-                    <span class="text-zinc-300 font-medium">Custom Logo Image (`_brand/logos/`)</span>
-                    <button
-                      type="button"
-                      class="px-3 py-1.5 rounded-lg bg-amber-400/18 hover:bg-amber-400/28 border border-amber-400/40 text-amber-200 text-xs font-medium flex items-center gap-1.5 cursor-pointer transition"
-                      onclick={() => pickWorkspaceAsset("logos")}
-                    >
-                      <Upload class="w-3.5 h-3.5" />
-                      <span>Upload PNG / SVG</span>
-                    </button>
-                  </div>
-
-                  <div class="flex items-center gap-3">
-                    <div class="w-16 h-16 rounded-lg bg-[#0b0d12] border border-white/12 flex items-center justify-center overflow-hidden shrink-0">
-                      {#if draft.logo?.file && editor.resolveLogoPath(draft.logo.file)}
-                        <img
-                          src={editor.fileUrl(editor.resolveLogoPath(draft.logo.file))}
-                          alt="Brand logo"
-                          class="max-w-full max-h-full object-contain p-1.5"
-                        />
-                      {:else}
-                        <ImageIcon class="w-5 h-5 text-zinc-600" />
-                      {/if}
-                    </div>
-                    <div class="flex-1 min-w-0">
-                      <Select
-                        size="sm"
-                        value={draft.logo?.file || ""}
-                        options={logoOptions}
-                        onchange={(v) =>
+              <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div class="space-y-1">
+                  <span class="text-[11px] text-zinc-400 block">Primary Language</span>
+                  <div class="grid grid-cols-2 bg-[#0e1017] p-1 rounded-lg border border-white/10">
+                    {#each ([
+                      { id: "ar", label: "Arabic (AR)" },
+                      { id: "en", label: "English (EN)" }
+                    ] as const) as lang}
+                      <button
+                        type="button"
+                        class="py-1 rounded text-xs cursor-pointer transition {draft.locale.primary === lang.id
+                          ? 'bg-amber-400 text-zinc-950 font-semibold'
+                          : 'text-zinc-400 hover:text-white'}"
+                        onclick={() =>
                           mutateDraft((p) => {
-                            p.logo = { ...(p.logo || {}), file: v };
+                            p.locale!.primary = lang.id;
+                            p.locale!.direction = lang.id === "ar" ? "rtl" : "ltr";
                           })}
-                      />
-                      <p class="text-[10px] text-zinc-500 mt-1">
-                        Transparent PNG or SVG recommended. Automatically applied to videos & thumbnails.
-                      </p>
-                    </div>
+                      >
+                        {lang.label}
+                      </button>
+                    {/each}
                   </div>
                 </div>
-              {/if}
 
-              {#if draft.logo?.mode !== "none"}
-                <div class="grid grid-cols-2 md:grid-cols-3 gap-3">
-                  <NumberInput
-                    label="9:16 Width"
-                    unit="%"
-                    min={5}
-                    max={60}
-                    step={1}
-                    value={draft.logo?.widthPct9x16 ?? 23}
-                    onchange={(v) =>
-                      mutateDraft((p) => {
-                        p.logo = { ...(p.logo || {}), widthPct9x16: v };
-                      })}
-                  />
-                  <NumberInput
-                    label="16:9 Width"
-                    unit="%"
-                    min={4}
-                    max={45}
-                    step={1}
-                    value={draft.logo?.widthPct16x9 ?? 12}
-                    onchange={(v) =>
-                      mutateDraft((p) => {
-                        p.logo = { ...(p.logo || {}), widthPct16x9: v };
-                      })}
-                  />
-                  <NumberInput
-                    label="Opacity"
-                    unit="%"
-                    min={5}
-                    max={100}
-                    step={5}
-                    value={Math.round((draft.logo?.opacity ?? 1) * 100)}
-                    onchange={(v) =>
-                      mutateDraft((p) => {
-                        p.logo = { ...(p.logo || {}), opacity: v / 100 };
-                      })}
-                  />
-                  {#if draft.logo?.mode === "custom-image"}
-                    <NumberInput
-                      label="Margin X"
-                      unit="px"
-                      min={0}
-                      max={300}
-                      step={4}
-                      value={draft.logo?.marginX ?? 56}
-                      onchange={(v) =>
-                        mutateDraft((p) => {
-                          p.logo = { ...(p.logo || {}), marginX: v };
-                        })}
-                    />
-                    <NumberInput
-                      label="Margin Y"
-                      unit="px"
-                      min={0}
-                      max={400}
-                      step={4}
-                      value={draft.logo?.marginY ?? 72}
-                      onchange={(v) =>
-                        mutateDraft((p) => {
-                          p.logo = { ...(p.logo || {}), marginY: v };
-                        })}
-                    />
-                  {/if}
+                <div class="space-y-1">
+                  <span class="text-[11px] text-zinc-400 block">Progress / Layout Direction</span>
+                  <div class="grid grid-cols-2 bg-[#0e1017] p-1 rounded-lg border border-white/10">
+                    {#each (["rtl", "ltr"] as const) as dir}
+                      <button
+                        type="button"
+                        class="py-1 rounded text-xs uppercase cursor-pointer transition {draft.locale.direction === dir
+                          ? 'bg-amber-400 text-zinc-950 font-semibold'
+                          : 'text-zinc-400 hover:text-white'}"
+                        onclick={() =>
+                          mutateDraft((p) => {
+                            p.locale!.direction = dir;
+                          })}
+                      >
+                        {dir}
+                      </button>
+                    {/each}
+                  </div>
                 </div>
-              {/if}
+
+                <div class="space-y-1">
+                  <span class="text-[11px] text-zinc-400 block">Numerals</span>
+                  <div class="grid grid-cols-2 bg-[#0e1017] p-1 rounded-lg border border-white/10">
+                    {#each ([
+                      { id: "western", label: "123" },
+                      { id: "arabic-indic", label: "١٢٣" }
+                    ] as const) as num}
+                      <button
+                        type="button"
+                        class="py-1 rounded text-xs cursor-pointer transition {draft.locale.numerals === num.id
+                          ? 'bg-amber-400 text-zinc-950 font-semibold'
+                          : 'text-zinc-400 hover:text-white'}"
+                        onclick={() =>
+                          mutateDraft((p) => {
+                            p.locale!.numerals = num.id;
+                          })}
+                      >
+                        {num.label}
+                      </button>
+                    {/each}
+                  </div>
+                </div>
+              </div>
             </section>
 
-            <section class="space-y-4 pt-4 border-t border-white/8">
+          <!-- TAB 2: STAGE, MEDIA FRAMING & PALETTE -->
+          {:else if activeTab === "stage"}
+            <section class="space-y-3">
               <div class="text-[11px] uppercase tracking-wider text-zinc-500 font-semibold">
-                Cinematic Scrim & Outro Behavior
-              </div>
-
-              <div class="grid grid-cols-2 md:grid-cols-3 gap-3">
-                <NumberInput
-                  label="Scene Scrim Dim"
-                  unit="%"
-                  min={0}
-                  max={90}
-                  step={2}
-                  value={Math.round((draft.cinematic?.scrimDimOpacity ?? 0.35) * 100)}
-                  onchange={(v) =>
-                    mutateDraft((p) => {
-                      p.cinematic = { ...(p.cinematic || {}), scrimDimOpacity: v / 100 };
-                    })}
-                />
-                <NumberInput
-                  label="Outro Dim"
-                  unit="%"
-                  min={0}
-                  max={95}
-                  step={2}
-                  value={Math.round((draft.cinematic?.outroDimOpacity ?? 0.55) * 100)}
-                  onchange={(v) =>
-                    mutateDraft((p) => {
-                      p.cinematic = { ...(p.cinematic || {}), outroDimOpacity: v / 100 };
-                    })}
-                />
-                <NumberInput
-                  label="Outro Blur"
-                  unit="px"
-                  min={0}
-                  max={24}
-                  step={1}
-                  value={draft.cinematic?.outroBlurPx ?? 4}
-                  onchange={(v) =>
-                    mutateDraft((p) => {
-                      p.cinematic = { ...(p.cinematic || {}), outroBlurPx: v };
-                    })}
-                />
-                <NumberInput
-                  label="Outro Duration"
-                  unit="s"
-                  min={1}
-                  max={10}
-                  step={0.5}
-                  precision={1}
-                  value={draft.cinematic?.outroDurationSec ?? 3.5}
-                  onchange={(v) =>
-                    mutateDraft((p) => {
-                      p.cinematic = { ...(p.cinematic || {}), outroDurationSec: v };
-                    })}
-                />
-                <NumberInput
-                  label="Target Scene Len"
-                  unit="s"
-                  min={1}
-                  max={15}
-                  step={0.5}
-                  precision={1}
-                  value={draft.cinematic?.targetSceneSec ?? 3.5}
-                  onchange={(v) =>
-                    mutateDraft((p) => {
-                      p.cinematic = { ...(p.cinematic || {}), targetSceneSec: v };
-                    })}
-                />
+                Media Framing Layer (How Footage &amp; Photos Sit on Canvas)
               </div>
 
               <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <label class="flex items-center justify-between px-3 py-2 rounded-lg bg-[#161923] border border-white/8 cursor-pointer">
-                  <span class="text-zinc-200">Auto-Append Brand Outro on SRT Bootstrap</span>
-                  <input
-                    type="checkbox"
-                    class="accent-amber-400"
-                    checked={Boolean(draft.cinematic?.autoAppendOutro)}
-                    onchange={(e) =>
+                <div class="space-y-1">
+                  <span class="text-[11px] text-zinc-400 block">Framing Style</span>
+                  <Select
+                    size="sm"
+                    value={draft.framing.mode}
+                    options={FRAMING_MODE_OPTIONS}
+                    onchange={(v) =>
                       mutateDraft((p) => {
-                        p.cinematic = {
-                          ...(p.cinematic || {}),
-                          autoAppendOutro: (e.currentTarget as HTMLInputElement).checked
-                        };
+                        const mode = v as ProfileMediaFramingMode;
+                        p.framing!.mode = mode;
+                        if (mode === "framed-card") {
+                          p.framing!.paddingPct = p.framing!.paddingPct || 6;
+                          p.framing!.borderRadius = p.framing!.borderRadius || 24;
+                          p.framing!.shadowStrength = p.framing!.shadowStrength || 0.72;
+                        } else if (mode === "inset") {
+                          p.framing!.paddingPct = p.framing!.paddingPct || 10;
+                          p.framing!.borderRadius = p.framing!.borderRadius || 18;
+                          p.framing!.shadowStrength = p.framing!.shadowStrength || 0.65;
+                        }
                       })}
                   />
-                </label>
+                </div>
 
-                <label class="flex items-center justify-between px-3 py-2 rounded-lg bg-[#161923] border border-white/8 cursor-pointer">
-                  <span class="text-zinc-200">Transparent Outro Over Last Video</span>
-                  <input
-                    type="checkbox"
-                    class="accent-amber-400"
-                    checked={Boolean(draft.cinematic?.outroTransparentBg)}
-                    onchange={(e) =>
+                <div class="space-y-1">
+                  <span class="text-[11px] text-zinc-400 block">Readability Scrim</span>
+                  <Select
+                    size="sm"
+                    value={draft.framing.scrimStyle}
+                    options={SCRIM_STYLE_OPTIONS}
+                    onchange={(v) =>
                       mutateDraft((p) => {
-                        p.cinematic = {
-                          ...(p.cinematic || {}),
-                          outroTransparentBg: (e.currentTarget as HTMLInputElement).checked
-                        };
+                        p.framing!.scrimStyle = v as ProfileScrimStyle;
                       })}
                   />
-                </label>
-              </div>
-            </section>
-
-          <!-- TAB 3: TYPOGRAPHY -->
-          {:else if activeTab === "typography"}
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div class="space-y-1.5">
-                <span class="text-zinc-300 font-medium block">Display / Headline Arabic Font</span>
-                <FontPicker
-                  size="sm"
-                  value={draft.typography.displayAr}
-                  families={editor.availableFontFamilies}
-                  onImport={() => pickWorkspaceAsset("fonts")}
-                  onchange={(v) =>
-                    mutateDraft((p) => {
-                      p.typography.displayAr = v;
-                    })}
-                />
-              </div>
-
-              <div class="space-y-1.5">
-                <span class="text-zinc-300 font-medium block">Body / Caption Font</span>
-                <FontPicker
-                  size="sm"
-                  value={draft.typography.bodyUi}
-                  families={editor.availableFontFamilies}
-                  onImport={() => pickWorkspaceAsset("fonts")}
-                  onchange={(v) =>
-                    mutateDraft((p) => {
-                      p.typography.bodyUi = v;
-                    })}
-                />
-              </div>
-
-              <div class="space-y-1.5">
-                <span class="text-zinc-300 font-medium block">Fallback Display Font</span>
-                <FontPicker
-                  size="sm"
-                  value={draft.typography.fallbackDisplayAr || "Amiri"}
-                  families={editor.availableFontFamilies}
-                  onchange={(v) =>
-                    mutateDraft((p) => {
-                      p.typography.fallbackDisplayAr = v;
-                    })}
-                />
-              </div>
-
-              <div class="space-y-1.5">
-                <span class="text-zinc-300 font-medium block">Monospace / Tech Font</span>
-                <FontPicker
-                  size="sm"
-                  value={draft.typography.monoTech || "JetBrains Mono"}
-                  families={editor.availableFontFamilies}
-                  onchange={(v) =>
-                    mutateDraft((p) => {
-                      p.typography.monoTech = v;
-                    })}
-                />
-              </div>
-            </div>
-
-            <div class="grid grid-cols-2 md:grid-cols-4 gap-3 pt-4 border-t border-white/8">
-              <div class="space-y-1">
-                <span class="text-[11px] text-zinc-400 block">Caption Weight</span>
-                <Select
-                  size="xs"
-                  value={String(draft.captions.fontWeight ?? 700)}
-                  options={WEIGHT_OPTIONS}
-                  onchange={(v) =>
-                    mutateDraft((p) => {
-                      p.captions.fontWeight = Number(v);
-                    })}
-                />
-              </div>
-              <NumberInput
-                label="Line Height"
-                min={0.95}
-                max={2.0}
-                step={0.05}
-                precision={2}
-                value={draft.captions.lineHeight ?? 1.38}
-                onchange={(v) =>
-                  mutateDraft((p) => {
-                    p.captions.lineHeight = v;
-                  })}
-              />
-              <NumberInput
-                label="Letter Spacing"
-                unit="px"
-                min={-4}
-                max={16}
-                step={0.5}
-                precision={1}
-                value={draft.captions.letterSpacing ?? 0}
-                onchange={(v) =>
-                  mutateDraft((p) => {
-                    p.captions.letterSpacing = v;
-                  })}
-              />
-              <div class="flex items-end">
-                <label class="w-full h-7 px-2.5 rounded-md bg-[#151821] border border-white/12 flex items-center justify-between cursor-pointer">
-                  <span class="text-[11px] text-zinc-300">Uppercase</span>
-                  <input
-                    type="checkbox"
-                    class="accent-amber-400"
-                    checked={Boolean(draft.captions.uppercase)}
-                    onchange={(e) =>
-                      mutateDraft((p) => {
-                        p.captions.uppercase = (e.currentTarget as HTMLInputElement).checked;
-                      })}
-                  />
-                </label>
-              </div>
-            </div>
-
-            <!-- Live Arabic Font Specimen -->
-            <div class="p-4 rounded-xl bg-[#161923] border border-white/10 space-y-2">
-              <div class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">
-                Live Typography Specimen ({editor.availableFontFamilies.length} Fonts Loaded)
-              </div>
-              <div
-                class="text-2xl text-white rtl-input text-right leading-relaxed"
-                style:font-family={`"${draft.typography.displayAr}", sans-serif`}
-                style:font-weight={draft.captions.fontWeight ?? 700}
-              >
-                {draft.nameAr || "إطار — عناوين عربية واضحة وعصرية"}
-              </div>
-              <div
-                class="text-base text-zinc-300 rtl-input text-right leading-relaxed"
-                style:font-family={`"${draft.typography.bodyUi}", sans-serif`}
-              >
-                نص الترجمة التفاعلية بخط {draft.typography.bodyUi} — Arabic &amp; English Bilingual Studio
-              </div>
-            </div>
-
-          <!-- TAB 4: CAPTIONS & ZONE -->
-          {:else if activeTab === "captions"}
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
-              <div class="space-y-1">
-                <span class="text-[11px] text-zinc-400 block">Caption Style</span>
-                <Select
-                  size="sm"
-                  value={draft.captions.style}
-                  options={CAPTION_STYLE_OPTIONS}
-                  onchange={(v) =>
-                    mutateDraft((p) => {
-                      p.captions.style = v as CaptionStyle;
-                    })}
-                />
-              </div>
-              <div class="space-y-1">
-                <span class="text-[11px] text-zinc-400 block">Highlight Mode</span>
-                <Select
-                  size="sm"
-                  value={draft.captions.highlightMode || "color"}
-                  options={HIGHLIGHT_MODE_OPTIONS}
-                  onchange={(v) =>
-                    mutateDraft((p) => {
-                      p.captions.highlightMode = v as CaptionHighlightMode;
-                    })}
-                />
-              </div>
-              <div class="space-y-1">
-                <span class="text-[11px] text-zinc-400 block">Beat Animation</span>
-                <Select
-                  size="sm"
-                  value={draft.captions.animation || "fade-slide"}
-                  options={ANIMATION_OPTIONS}
-                  onchange={(v) =>
-                    mutateDraft((p) => {
-                      p.captions.animation = v as CaptionAnimationMode;
-                    })}
-                />
-              </div>
-            </div>
-
-            <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
-              <NumberInput
-                label="9:16 Font Size"
-                unit="px"
-                min={20}
-                max={160}
-                step={2}
-                value={draft.captions.fontSize9x16}
-                onchange={(v) =>
-                  mutateDraft((p) => {
-                    p.captions.fontSize9x16 = v;
-                  })}
-              />
-              <NumberInput
-                label="16:9 Font Size"
-                unit="px"
-                min={18}
-                max={120}
-                step={2}
-                value={draft.captions.fontSize16x9}
-                onchange={(v) =>
-                  mutateDraft((p) => {
-                    p.captions.fontSize16x9 = v;
-                  })}
-              />
-              <NumberInput
-                label="Max Words / Beat"
-                min={1}
-                max={14}
-                step={1}
-                value={draft.captions.maxWordsPerBeat ?? 5}
-                onchange={(v) =>
-                  mutateDraft((p) => {
-                    p.captions.maxWordsPerBeat = v;
-                  })}
-              />
-              <NumberInput
-                label="Outline Stroke"
-                unit="px"
-                min={0}
-                max={18}
-                step={1}
-                value={draft.captions.strokeWidth ?? 0}
-                onchange={(v) =>
-                  mutateDraft((p) => {
-                    p.captions.strokeWidth = v;
-                  })}
-              />
-              <NumberInput
-                label="Shadow Blur"
-                unit="px"
-                min={0}
-                max={60}
-                step={2}
-                value={draft.captions.shadowBlur ?? 18}
-                onchange={(v) =>
-                  mutateDraft((p) => {
-                    p.captions.shadowBlur = v;
-                  })}
-              />
-              <NumberInput
-                label="Shadow Opacity"
-                unit="%"
-                min={0}
-                max={100}
-                step={5}
-                value={Math.round((draft.captions.shadowOpacity ?? 0.82) * 100)}
-                onchange={(v) =>
-                  mutateDraft((p) => {
-                    p.captions.shadowOpacity = v / 100;
-                  })}
-              />
-              <NumberInput
-                label="Box Radius"
-                unit="px"
-                min={0}
-                max={48}
-                step={2}
-                value={draft.captions.pillRadius ?? 12}
-                onchange={(v) =>
-                  mutateDraft((p) => {
-                    p.captions.pillRadius = v;
-                  })}
-              />
-              <NumberInput
-                label="Box Padding X"
-                unit="px"
-                min={8}
-                max={96}
-                step={2}
-                value={draft.captions.pillPaddingX ?? 32}
-                onchange={(v) =>
-                  mutateDraft((p) => {
-                    p.captions.pillPaddingX = v;
-                  })}
-              />
-            </div>
-
-            <!-- Caption Colors -->
-            <div class="grid grid-cols-3 md:grid-cols-6 gap-2.5 pt-3 border-t border-white/8">
-              <label class="space-y-1">
-                <span class="text-[10px] text-zinc-400 block truncate">Text</span>
-                <input
-                  type="color"
-                  class="w-full h-8 rounded bg-zinc-900 border border-white/15 cursor-pointer"
-                  value={draft.captions.pillText.startsWith("#") ? draft.captions.pillText : "#FAF4E8"}
-                  oninput={(e) =>
-                    mutateDraft((p) => {
-                      p.captions.pillText = (e.currentTarget as HTMLInputElement).value;
-                    })}
-                />
-              </label>
-              <label class="space-y-1">
-                <span class="text-[10px] text-zinc-400 block truncate">Upcoming</span>
-                <input
-                  type="color"
-                  class="w-full h-8 rounded bg-zinc-900 border border-white/15 cursor-pointer"
-                  value={(draft.captions.upcomingText || "#837C71").startsWith("#") ? draft.captions.upcomingText || "#837C71" : "#837C71"}
-                  oninput={(e) =>
-                    mutateDraft((p) => {
-                      p.captions.upcomingText = (e.currentTarget as HTMLInputElement).value;
-                    })}
-                />
-              </label>
-              <label class="space-y-1">
-                <span class="text-[10px] text-zinc-400 block truncate">Box Bg</span>
-                <input
-                  type="color"
-                  class="w-full h-8 rounded bg-zinc-900 border border-white/15 cursor-pointer"
-                  value={draft.captions.pillBg.startsWith("#") ? draft.captions.pillBg : "#141413"}
-                  oninput={(e) =>
-                    mutateDraft((p) => {
-                      p.captions.pillBg = (e.currentTarget as HTMLInputElement).value;
-                    })}
-                />
-              </label>
-              <label class="space-y-1">
-                <span class="text-[10px] text-zinc-400 block truncate">Highlight Bg</span>
-                <input
-                  type="color"
-                  class="w-full h-8 rounded bg-zinc-900 border border-white/15 cursor-pointer"
-                  value={draft.captions.highlightBg.startsWith("#") ? draft.captions.highlightBg : "#F5C518"}
-                  oninput={(e) =>
-                    mutateDraft((p) => {
-                      p.captions.highlightBg = (e.currentTarget as HTMLInputElement).value;
-                    })}
-                />
-              </label>
-              <label class="space-y-1">
-                <span class="text-[10px] text-zinc-400 block truncate">Highlight Ink</span>
-                <input
-                  type="color"
-                  class="w-full h-8 rounded bg-zinc-900 border border-white/15 cursor-pointer"
-                  value={draft.captions.highlightText.startsWith("#") ? draft.captions.highlightText : "#F5C518"}
-                  oninput={(e) =>
-                    mutateDraft((p) => {
-                      p.captions.highlightText = (e.currentTarget as HTMLInputElement).value;
-                    })}
-                />
-              </label>
-              <label class="space-y-1">
-                <span class="text-[10px] text-zinc-400 block truncate">Stroke</span>
-                <input
-                  type="color"
-                  class="w-full h-8 rounded bg-zinc-900 border border-white/15 cursor-pointer"
-                  value={draft.captions.strokeColor.startsWith("#") ? draft.captions.strokeColor : "#0C0C0B"}
-                  oninput={(e) =>
-                    mutateDraft((p) => {
-                      p.captions.strokeColor = (e.currentTarget as HTMLInputElement).value;
-                    })}
-                />
-              </label>
-            </div>
-
-            <!-- Caption Zone Position -->
-            <div class="p-3.5 rounded-xl bg-[#161923] border border-white/10 space-y-3">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <span class="text-zinc-200 font-medium">
-                  Caption Zone ({previewFormat === "9x16" ? "9:16 Portrait" : "16:9 Widescreen"})
-                </span>
-                <div class="flex items-center gap-1">
-                  {#each ([
-                    { id: "top", label: "Top" },
-                    { id: "center", label: "Center" },
-                    { id: "lower-third", label: "Lower 3rd" },
-                    { id: "bottom", label: "Bottom" }
-                  ] as const) as pos}
-                    <button
-                      type="button"
-                      class="px-2 py-0.5 rounded bg-white/6 hover:bg-amber-400/20 hover:text-amber-200 text-[10px] text-zinc-300 cursor-pointer transition"
-                      onclick={() => applyZonePreset(pos.id)}
-                    >
-                      {pos.label}
-                    </button>
-                  {/each}
                 </div>
               </div>
 
               <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
                 <NumberInput
-                  label="Top (Y)"
-                  unit="px"
+                  label="Scrim Opacity"
+                  unit="%"
                   min={0}
-                  max={1900}
-                  step={10}
-                  value={currentZone.top}
+                  max={90}
+                  step={2}
+                  value={Math.round(draft.framing.scrimOpacity * 100)}
                   onchange={(v) =>
                     mutateDraft((p) => {
-                      if (previewFormat === "9x16") {
-                        p.captions.zone9x16 = { ...currentZone, top: v };
-                      } else {
-                        p.captions.zone16x9 = { ...currentZone, top: v };
-                      }
+                      p.framing!.scrimOpacity = v / 100;
                     })}
                 />
-                <NumberInput
-                  label="Left (X)"
-                  unit="px"
-                  min={0}
-                  max={1600}
-                  step={10}
-                  value={currentZone.left}
-                  onchange={(v) =>
-                    mutateDraft((p) => {
-                      if (previewFormat === "9x16") {
-                        p.captions.zone9x16 = { ...currentZone, left: v };
-                      } else {
-                        p.captions.zone16x9 = { ...currentZone, left: v };
-                      }
-                    })}
-                />
-                <NumberInput
-                  label="Width"
-                  unit="px"
-                  min={240}
-                  max={1920}
-                  step={20}
-                  value={currentZone.width}
-                  onchange={(v) =>
-                    mutateDraft((p) => {
-                      if (previewFormat === "9x16") {
-                        p.captions.zone9x16 = { ...currentZone, width: v };
-                      } else {
-                        p.captions.zone16x9 = { ...currentZone, width: v };
-                      }
-                    })}
-                />
-                <NumberInput
-                  label="Height"
-                  unit="px"
-                  min={80}
-                  max={1200}
-                  step={10}
-                  value={currentZone.height}
-                  onchange={(v) =>
-                    mutateDraft((p) => {
-                      if (previewFormat === "9x16") {
-                        p.captions.zone9x16 = { ...currentZone, height: v };
-                      } else {
-                        p.captions.zone16x9 = { ...currentZone, height: v };
-                      }
-                    })}
-                />
-              </div>
-            </div>
 
-          <!-- TAB 5: COLORS & CANVAS -->
-          {:else if activeTab === "colors"}
-            <section class="space-y-3">
-              <div class="text-[11px] uppercase tracking-wider text-zinc-500 font-semibold">
-                Brand Color Palette
+                {#if draft.framing.mode !== "full-bleed"}
+                  <NumberInput
+                    label="Stage Padding"
+                    unit="%"
+                    min={0}
+                    max={18}
+                    step={1}
+                    value={draft.framing.paddingPct}
+                    onchange={(v) =>
+                      mutateDraft((p) => {
+                        p.framing!.paddingPct = v;
+                      })}
+                  />
+                  <NumberInput
+                    label="Corner Radius"
+                    unit="px"
+                    min={0}
+                    max={48}
+                    step={2}
+                    value={draft.framing.borderRadius}
+                    onchange={(v) =>
+                      mutateDraft((p) => {
+                        p.framing!.borderRadius = v;
+                      })}
+                  />
+                  <NumberInput
+                    label="Card Tilt"
+                    unit="°"
+                    min={-6}
+                    max={6}
+                    step={0.5}
+                    precision={1}
+                    value={draft.framing.tiltDeg}
+                    onchange={(v) =>
+                      mutateDraft((p) => {
+                        p.framing!.tiltDeg = v;
+                      })}
+                  />
+                  <NumberInput
+                    label="Border Width"
+                    unit="px"
+                    min={0}
+                    max={16}
+                    step={1}
+                    value={draft.framing.borderWidth}
+                    onchange={(v) =>
+                      mutateDraft((p) => {
+                        p.framing!.borderWidth = v;
+                      })}
+                  />
+                  <NumberInput
+                    label="Drop Shadow"
+                    unit="%"
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={Math.round(draft.framing.shadowStrength * 100)}
+                    onchange={(v) =>
+                      mutateDraft((p) => {
+                        p.framing!.shadowStrength = v / 100;
+                      })}
+                  />
+                  {#if draft.framing.mode === "polaroid"}
+                    <NumberInput
+                      label="Stack Depth"
+                      min={1}
+                      max={5}
+                      step={1}
+                      value={draft.framing.stackDepth}
+                      onchange={(v) =>
+                        mutateDraft((p) => {
+                          p.framing!.stackDepth = v;
+                        })}
+                    />
+                  {/if}
+                {/if}
               </div>
-              <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            </section>
+
+            <!-- Backdrop Stage -->
+            <section class="space-y-3 pt-4 border-t border-white/8">
+              <div class="flex items-center justify-between">
+                <span class="text-[11px] uppercase tracking-wider text-zinc-500 font-semibold">
+                  Backdrop Stage &amp; Textures
+                </span>
+                <button
+                  type="button"
+                  class="px-2 py-1 rounded bg-white/6 hover:bg-amber-400/20 border border-white/10 text-[11px] text-zinc-300 hover:text-amber-200 flex items-center gap-1 cursor-pointer"
+                  onclick={() => pickWorkspaceAsset("textures")}
+                >
+                  <Plus class="w-3 h-3" />
+                  <span>Import Texture</span>
+                </button>
+              </div>
+
+              <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div class="space-y-1">
+                  <span class="text-[11px] text-zinc-400 block">Default Surface</span>
+                  <div class="grid grid-cols-2 bg-[#0e1017] p-0.5 rounded-lg border border-white/10">
+                    {#each (["carbon", "paper"] as const) as surf}
+                      <button
+                        type="button"
+                        class="py-1 rounded text-xs cursor-pointer transition {draft.background.defaultSurface === surf
+                          ? 'bg-amber-400 text-zinc-950 font-semibold'
+                          : 'text-zinc-400 hover:text-white'}"
+                        onclick={() =>
+                          mutateDraft((p) => {
+                            p.background.defaultSurface = surf;
+                          })}
+                      >
+                        {surf === "carbon" ? "Dark" : "Light"}
+                      </button>
+                    {/each}
+                  </div>
+                </div>
+
+                <div class="space-y-1">
+                  <span class="text-[11px] text-zinc-400 block">Texture Image</span>
+                  <Select
+                    size="sm"
+                    value={draft.background.texture || ""}
+                    options={textureOptions}
+                    onchange={(v) =>
+                      mutateDraft((p) => {
+                        p.background.texture = v || undefined;
+                      })}
+                  />
+                </div>
+
+                <NumberInput
+                  label="Texture Opacity"
+                  unit="%"
+                  min={0}
+                  max={100}
+                  step={5}
+                  value={Math.round((draft.background.textureOpacity ?? 0.35) * 100)}
+                  onchange={(v) =>
+                    mutateDraft((p) => {
+                      p.background.textureOpacity = v / 100;
+                    })}
+                />
+              </div>
+
+              <div class="grid grid-cols-2 md:grid-cols-4 gap-2">
+                {#each ([
+                  ["fullBackground", "Opaque Texture"],
+                  ["vignette", "Stage Vignette"],
+                  ["ribbedBoard", "Ribbed Desk"],
+                  ["halftoneGrid", "Halftone Grid"]
+                ] as const) as [field, lbl]}
+                  <label class="px-2.5 py-2 rounded-lg bg-[#161923] border border-white/8 flex items-center justify-between cursor-pointer">
+                    <span class="text-[11px] text-zinc-300">{lbl}</span>
+                    <input
+                      type="checkbox"
+                      class="accent-amber-400"
+                      checked={Boolean(draft.background[field])}
+                      onchange={(e) =>
+                        mutateDraft((p) => {
+                          p.background[field] = (e.currentTarget as HTMLInputElement).checked;
+                        })}
+                    />
+                  </label>
+                {/each}
+              </div>
+            </section>
+
+            <!-- Semantic Color Palette -->
+            <section class="space-y-3 pt-4 border-t border-white/8">
+              <div class="text-[11px] uppercase tracking-wider text-zinc-500 font-semibold">
+                Semantic Color Palette
+              </div>
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 {#each ([
                   ["accentPrimary", "Accent Primary"],
                   ["accentSecondary", "Accent Secondary"],
@@ -1857,7 +1311,7 @@
                     </div>
                     <input
                       type="color"
-                      class="w-9 h-7 rounded bg-zinc-900 border border-white/15 cursor-pointer shrink-0"
+                      class="w-8 h-7 rounded bg-zinc-900 border border-white/15 cursor-pointer shrink-0"
                       value={draft.color[key].startsWith("#") ? draft.color[key] : "#0C0C0B"}
                       oninput={(e) => {
                         const val = (e.currentTarget as HTMLInputElement).value;
@@ -1871,98 +1325,863 @@
               </div>
             </section>
 
+          <!-- TAB 3: PERSISTENT HUD & BRAND LOGO -->
+          {:else if activeTab === "hud"}
+            <section class="space-y-3">
+              <div class="text-[11px] uppercase tracking-wider text-zinc-500 font-semibold">
+                Persistent Brand Logo Overlay
+              </div>
+
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div class="space-y-1">
+                  <span class="text-[11px] text-zinc-400 block">Logo Mode</span>
+                  <Select
+                    size="sm"
+                    value={draft.hud.logo.mode || "none"}
+                    options={LOGO_MODE_OPTIONS}
+                    onchange={(v) =>
+                      mutateDraft((p) => {
+                        p.hud!.logo.mode = v as BrandLogoMode;
+                      })}
+                  />
+                </div>
+
+                {#if draft.hud.logo.mode === "custom-image"}
+                  <div class="space-y-1">
+                    <span class="text-[11px] text-zinc-400 block">Logo Placement</span>
+                    <Select
+                      size="sm"
+                      value={draft.hud.logo.position || "top-center"}
+                      options={LOGO_POSITION_OPTIONS}
+                      onchange={(v) =>
+                        mutateDraft((p) => {
+                          p.hud!.logo.position = v as BrandLogoPosition;
+                        })}
+                    />
+                  </div>
+                {/if}
+              </div>
+
+              {#if draft.hud.logo.mode === "custom-image"}
+                <div class="p-3 rounded-xl bg-[#161923] border border-white/10 space-y-3">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-zinc-300 font-medium">Custom Logo (`_brand/logos/`)</span>
+                    <button
+                      type="button"
+                      class="px-3 py-1 rounded-lg bg-amber-400/18 hover:bg-amber-400/28 border border-amber-400/40 text-amber-200 text-xs font-medium flex items-center gap-1.5 cursor-pointer"
+                      onclick={() => pickWorkspaceAsset("logos")}
+                    >
+                      <Upload class="w-3.5 h-3.5" />
+                      <span>Upload PNG / SVG</span>
+                    </button>
+                  </div>
+                  <div class="flex items-center gap-3">
+                    <div class="w-14 h-14 rounded-lg bg-[#0b0d12] border border-white/12 flex items-center justify-center overflow-hidden shrink-0">
+                      {#if draft.hud.logo.file && editor.resolveLogoPath(draft.hud.logo.file)}
+                        <img
+                          src={editor.fileUrl(editor.resolveLogoPath(draft.hud.logo.file))}
+                          alt="Brand logo"
+                          class="max-w-full max-h-full object-contain p-1"
+                        />
+                      {:else}
+                        <ImageIcon class="w-5 h-5 text-zinc-600" />
+                      {/if}
+                    </div>
+                    <div class="flex-1 min-w-0">
+                      <Select
+                        size="sm"
+                        value={draft.hud.logo.file || ""}
+                        options={logoOptions}
+                        onchange={(v) =>
+                          mutateDraft((p) => {
+                            p.hud!.logo.file = v;
+                          })}
+                      />
+                    </div>
+                  </div>
+                </div>
+              {/if}
+
+              {#if draft.hud.logo.mode !== "none"}
+                <div class="grid grid-cols-2 md:grid-cols-3 gap-3">
+                  <NumberInput
+                    label="9:16 Width"
+                    unit="%"
+                    min={5}
+                    max={60}
+                    step={1}
+                    value={draft.hud.logo.widthPct9x16 ?? 23}
+                    onchange={(v) =>
+                      mutateDraft((p) => {
+                        p.hud!.logo.widthPct9x16 = v;
+                      })}
+                  />
+                  <NumberInput
+                    label="16:9 Width"
+                    unit="%"
+                    min={4}
+                    max={45}
+                    step={1}
+                    value={draft.hud.logo.widthPct16x9 ?? 12}
+                    onchange={(v) =>
+                      mutateDraft((p) => {
+                        p.hud!.logo.widthPct16x9 = v;
+                      })}
+                  />
+                  <NumberInput
+                    label="Opacity"
+                    unit="%"
+                    min={5}
+                    max={100}
+                    step={5}
+                    value={Math.round((draft.hud.logo.opacity ?? 1) * 100)}
+                    onchange={(v) =>
+                      mutateDraft((p) => {
+                        p.hud!.logo.opacity = v / 100;
+                      })}
+                  />
+                  {#if draft.hud.logo.mode === "custom-image"}
+                    <NumberInput
+                      label="Margin X"
+                      unit="px"
+                      min={0}
+                      max={300}
+                      step={4}
+                      value={draft.hud.logo.marginX ?? 56}
+                      onchange={(v) =>
+                        mutateDraft((p) => {
+                          p.hud!.logo.marginX = v;
+                        })}
+                    />
+                    <NumberInput
+                      label="Margin Y"
+                      unit="px"
+                      min={0}
+                      max={400}
+                      step={4}
+                      value={draft.hud.logo.marginY ?? 72}
+                      onchange={(v) =>
+                        mutateDraft((p) => {
+                          p.hud!.logo.marginY = v;
+                        })}
+                    />
+                  {/if}
+                </div>
+              {/if}
+            </section>
+
+            <!-- Progress Bar HUD -->
             <section class="space-y-3 pt-4 border-t border-white/8">
               <div class="flex items-center justify-between">
                 <span class="text-[11px] uppercase tracking-wider text-zinc-500 font-semibold">
-                  Background Texture & Effects
+                  Timeline Progress Bar (RTL-Aware)
+                </span>
+                <label class="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    class="accent-amber-400"
+                    checked={draft.hud.progressBar.enabled}
+                    onchange={(e) =>
+                      mutateDraft((p) => {
+                        p.hud!.progressBar.enabled = (e.currentTarget as HTMLInputElement).checked;
+                      })}
+                  />
+                  <span class="text-xs text-zinc-200">Enabled</span>
+                </label>
+              </div>
+
+              {#if draft.hud.progressBar.enabled}
+                <div class="grid grid-cols-2 md:grid-cols-4 gap-3 items-end">
+                  <div class="space-y-1">
+                    <span class="text-[11px] text-zinc-400 block">Edge</span>
+                    <div class="grid grid-cols-2 bg-[#0e1017] p-0.5 rounded-lg border border-white/10">
+                      {#each (["bottom", "top"] as const) as pos}
+                        <button
+                          type="button"
+                          class="py-1 rounded text-xs capitalize cursor-pointer {draft.hud.progressBar.position === pos
+                            ? 'bg-amber-400 text-zinc-950 font-semibold'
+                            : 'text-zinc-400 hover:text-white'}"
+                          onclick={() =>
+                            mutateDraft((p) => {
+                              p.hud!.progressBar.position = pos;
+                            })}
+                        >
+                          {pos}
+                        </button>
+                      {/each}
+                    </div>
+                  </div>
+                  <NumberInput
+                    label="Height"
+                    unit="px"
+                    min={3}
+                    max={18}
+                    step={1}
+                    value={draft.hud.progressBar.heightPx}
+                    onchange={(v) =>
+                      mutateDraft((p) => {
+                        p.hud!.progressBar.heightPx = v;
+                      })}
+                  />
+                  <NumberInput
+                    label="Edge Margin"
+                    unit="px"
+                    min={8}
+                    max={220}
+                    step={4}
+                    value={draft.hud.progressBar.marginY}
+                    onchange={(v) =>
+                      mutateDraft((p) => {
+                        p.hud!.progressBar.marginY = v;
+                      })}
+                  />
+                  <label class="space-y-1">
+                    <span class="text-[10px] text-zinc-400 block">Bar Color</span>
+                    <input
+                      type="color"
+                      class="w-full h-7 rounded bg-zinc-900 border border-white/15 cursor-pointer"
+                      value={(draft.hud.progressBar.color || draft.color.accentPrimary).startsWith("#")
+                        ? draft.hud.progressBar.color || draft.color.accentPrimary
+                        : "#F5C518"}
+                      oninput={(e) =>
+                        mutateDraft((p) => {
+                          p.hud!.progressBar.color = (e.currentTarget as HTMLInputElement).value;
+                        })}
+                    />
+                  </label>
+                </div>
+              {/if}
+            </section>
+
+            <!-- Corner Channel Tag -->
+            <section class="space-y-3 pt-4 border-t border-white/8">
+              <div class="flex items-center justify-between">
+                <span class="text-[11px] uppercase tracking-wider text-zinc-500 font-semibold">
+                  Persistent Corner Tag / Series Pill
+                </span>
+                <label class="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    class="accent-amber-400"
+                    checked={draft.hud.cornerTag.enabled}
+                    onchange={(e) =>
+                      mutateDraft((p) => {
+                        p.hud!.cornerTag.enabled = (e.currentTarget as HTMLInputElement).checked;
+                      })}
+                  />
+                  <span class="text-xs text-zinc-200">Enabled</span>
+                </label>
+              </div>
+
+              {#if draft.hud.cornerTag.enabled}
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <label class="space-y-1 block">
+                    <span class="text-[11px] text-zinc-400">Default Tag Text (blank = part badge / handle)</span>
+                    <input
+                      type="text"
+                      placeholder="e.g. تحقيق خاص  or  @itar"
+                      class="w-full bg-[#171a23] border border-white/12 rounded-lg px-2.5 py-1.5 text-xs text-white rtl-input outline-none focus:border-amber-400"
+                      value={draft.hud.cornerTag.text || ""}
+                      oninput={(e) =>
+                        mutateDraft((p) => {
+                          p.hud!.cornerTag.text = (e.currentTarget as HTMLInputElement).value;
+                        })}
+                    />
+                  </label>
+                  <div class="space-y-1">
+                    <span class="text-[11px] text-zinc-400 block">Corner Position</span>
+                    <Select
+                      size="sm"
+                      value={draft.hud.cornerTag.position}
+                      options={CORNER_TAG_POS_OPTIONS}
+                      onchange={(v) =>
+                        mutateDraft((p) => {
+                          p.hud!.cornerTag.position = v as ProfileCornerTagConfig["position"];
+                        })}
+                    />
+                  </div>
+                </div>
+                <div class="grid grid-cols-2 gap-3 max-w-sm">
+                  <div class="space-y-1">
+                    <span class="text-[11px] text-zinc-400 block">Style</span>
+                    <div class="grid grid-cols-2 bg-[#0e1017] p-0.5 rounded-lg border border-white/10">
+                      {#each (["pill", "minimal"] as const) as st}
+                        <button
+                          type="button"
+                          class="py-1 rounded text-xs capitalize cursor-pointer {draft.hud.cornerTag.style === st
+                            ? 'bg-amber-400 text-zinc-950 font-semibold'
+                            : 'text-zinc-400 hover:text-white'}"
+                          onclick={() =>
+                            mutateDraft((p) => {
+                              p.hud!.cornerTag.style = st;
+                            })}
+                        >
+                          {st}
+                        </button>
+                      {/each}
+                    </div>
+                  </div>
+                  <NumberInput
+                    label="Opacity"
+                    unit="%"
+                    min={10}
+                    max={100}
+                    step={5}
+                    value={Math.round(draft.hud.cornerTag.opacity * 100)}
+                    onchange={(v) =>
+                      mutateDraft((p) => {
+                        p.hud!.cornerTag.opacity = v / 100;
+                      })}
+                  />
+                </div>
+              {/if}
+            </section>
+
+          <!-- TAB 4: TYPOGRAPHY & CAPTIONS -->
+          {:else if activeTab === "captions"}
+            <section class="space-y-3">
+              <div class="text-[11px] uppercase tracking-wider text-zinc-500 font-semibold">
+                Typography Roles ({editor.availableFontFamilies.length} Fonts Loaded)
+              </div>
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div class="space-y-1">
+                  <span class="text-[11px] text-zinc-400 block">Display / Headline Font</span>
+                  <FontPicker
+                    size="sm"
+                    value={draft.typography.displayAr}
+                    families={editor.availableFontFamilies}
+                    onImport={() => pickWorkspaceAsset("fonts")}
+                    onchange={(v) =>
+                      mutateDraft((p) => {
+                        p.typography.displayAr = v;
+                      })}
+                  />
+                </div>
+                <div class="space-y-1">
+                  <span class="text-[11px] text-zinc-400 block">Caption / Body Font</span>
+                  <FontPicker
+                    size="sm"
+                    value={draft.typography.bodyUi}
+                    families={editor.availableFontFamilies}
+                    onImport={() => pickWorkspaceAsset("fonts")}
+                    onchange={(v) =>
+                      mutateDraft((p) => {
+                        p.typography.bodyUi = v;
+                      })}
+                  />
+                </div>
+              </div>
+            </section>
+
+            <section class="space-y-3 pt-4 border-t border-white/8">
+              <div class="text-[11px] uppercase tracking-wider text-zinc-500 font-semibold">
+                Caption Engine &amp; Styling
+              </div>
+              <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div class="space-y-1">
+                  <span class="text-[11px] text-zinc-400 block">Caption Style</span>
+                  <Select
+                    size="sm"
+                    value={draft.captions.style}
+                    options={CAPTION_STYLE_OPTIONS}
+                    onchange={(v) =>
+                      mutateDraft((p) => {
+                        p.captions.style = v as CaptionStyle;
+                      })}
+                  />
+                </div>
+                <div class="space-y-1">
+                  <span class="text-[11px] text-zinc-400 block">Highlight Mode</span>
+                  <Select
+                    size="sm"
+                    value={draft.captions.highlightMode || "color"}
+                    options={HIGHLIGHT_MODE_OPTIONS}
+                    onchange={(v) =>
+                      mutateDraft((p) => {
+                        p.captions.highlightMode = v as CaptionHighlightMode;
+                      })}
+                  />
+                </div>
+                <div class="space-y-1">
+                  <span class="text-[11px] text-zinc-400 block">Beat Animation</span>
+                  <Select
+                    size="sm"
+                    value={draft.captions.animation || "fade-slide"}
+                    options={ANIMATION_OPTIONS}
+                    onchange={(v) =>
+                      mutateDraft((p) => {
+                        p.captions.animation = v as CaptionAnimationMode;
+                      })}
+                  />
+                </div>
+              </div>
+
+              <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+                <NumberInput
+                  label="9:16 Font Size"
+                  unit="px"
+                  min={20}
+                  max={160}
+                  step={2}
+                  value={draft.captions.fontSize9x16}
+                  onchange={(v) =>
+                    mutateDraft((p) => {
+                      p.captions.fontSize9x16 = v;
+                    })}
+                />
+                <NumberInput
+                  label="16:9 Font Size"
+                  unit="px"
+                  min={18}
+                  max={120}
+                  step={2}
+                  value={draft.captions.fontSize16x9}
+                  onchange={(v) =>
+                    mutateDraft((p) => {
+                      p.captions.fontSize16x9 = v;
+                    })}
+                />
+                <div class="space-y-1">
+                  <span class="text-[11px] text-zinc-400 block">Font Weight</span>
+                  <Select
+                    size="xs"
+                    value={String(draft.captions.fontWeight ?? 700)}
+                    options={WEIGHT_OPTIONS}
+                    onchange={(v) =>
+                      mutateDraft((p) => {
+                        p.captions.fontWeight = Number(v);
+                      })}
+                  />
+                </div>
+                <NumberInput
+                  label="Max Words / Beat"
+                  min={1}
+                  max={14}
+                  step={1}
+                  value={draft.captions.maxWordsPerBeat ?? 5}
+                  onchange={(v) =>
+                    mutateDraft((p) => {
+                      p.captions.maxWordsPerBeat = v;
+                    })}
+                />
+                <NumberInput
+                  label="Line Height"
+                  min={0.95}
+                  max={2.0}
+                  step={0.05}
+                  precision={2}
+                  value={draft.captions.lineHeight ?? 1.38}
+                  onchange={(v) =>
+                    mutateDraft((p) => {
+                      p.captions.lineHeight = v;
+                    })}
+                />
+                <NumberInput
+                  label="Outline Stroke"
+                  unit="px"
+                  min={0}
+                  max={18}
+                  step={1}
+                  value={draft.captions.strokeWidth ?? 0}
+                  onchange={(v) =>
+                    mutateDraft((p) => {
+                      p.captions.strokeWidth = v;
+                    })}
+                />
+                <NumberInput
+                  label="Shadow Blur"
+                  unit="px"
+                  min={0}
+                  max={60}
+                  step={2}
+                  value={draft.captions.shadowBlur ?? 18}
+                  onchange={(v) =>
+                    mutateDraft((p) => {
+                      p.captions.shadowBlur = v;
+                    })}
+                />
+                <NumberInput
+                  label="Box Radius"
+                  unit="px"
+                  min={0}
+                  max={48}
+                  step={2}
+                  value={draft.captions.pillRadius ?? 12}
+                  onchange={(v) =>
+                    mutateDraft((p) => {
+                      p.captions.pillRadius = v;
+                    })}
+                />
+              </div>
+
+              <div class="grid grid-cols-3 md:grid-cols-6 gap-2">
+                <label class="space-y-1">
+                  <span class="text-[10px] text-zinc-400 block">Text</span>
+                  <input
+                    type="color"
+                    class="w-full h-7 rounded bg-zinc-900 border border-white/15 cursor-pointer"
+                    value={draft.captions.pillText.startsWith("#") ? draft.captions.pillText : "#FAF4E8"}
+                    oninput={(e) =>
+                      mutateDraft((p) => {
+                        p.captions.pillText = (e.currentTarget as HTMLInputElement).value;
+                      })}
+                  />
+                </label>
+                <label class="space-y-1">
+                  <span class="text-[10px] text-zinc-400 block">Upcoming</span>
+                  <input
+                    type="color"
+                    class="w-full h-7 rounded bg-zinc-900 border border-white/15 cursor-pointer"
+                    value={(draft.captions.upcomingText || "#837C71").startsWith("#")
+                      ? draft.captions.upcomingText || "#837C71"
+                      : "#837C71"}
+                    oninput={(e) =>
+                      mutateDraft((p) => {
+                        p.captions.upcomingText = (e.currentTarget as HTMLInputElement).value;
+                      })}
+                  />
+                </label>
+                <label class="space-y-1">
+                  <span class="text-[10px] text-zinc-400 block">Box Bg</span>
+                  <input
+                    type="color"
+                    class="w-full h-7 rounded bg-zinc-900 border border-white/15 cursor-pointer"
+                    value={draft.captions.pillBg.startsWith("#") ? draft.captions.pillBg : "#141413"}
+                    oninput={(e) =>
+                      mutateDraft((p) => {
+                        p.captions.pillBg = (e.currentTarget as HTMLInputElement).value;
+                      })}
+                  />
+                </label>
+                <label class="space-y-1">
+                  <span class="text-[10px] text-zinc-400 block">Highlight Bg</span>
+                  <input
+                    type="color"
+                    class="w-full h-7 rounded bg-zinc-900 border border-white/15 cursor-pointer"
+                    value={draft.captions.highlightBg.startsWith("#") ? draft.captions.highlightBg : "#F5C518"}
+                    oninput={(e) =>
+                      mutateDraft((p) => {
+                        p.captions.highlightBg = (e.currentTarget as HTMLInputElement).value;
+                      })}
+                  />
+                </label>
+                <label class="space-y-1">
+                  <span class="text-[10px] text-zinc-400 block">Highlight Ink</span>
+                  <input
+                    type="color"
+                    class="w-full h-7 rounded bg-zinc-900 border border-white/15 cursor-pointer"
+                    value={draft.captions.highlightText.startsWith("#") ? draft.captions.highlightText : "#F5C518"}
+                    oninput={(e) =>
+                      mutateDraft((p) => {
+                        p.captions.highlightText = (e.currentTarget as HTMLInputElement).value;
+                      })}
+                  />
+                </label>
+                <label class="space-y-1">
+                  <span class="text-[10px] text-zinc-400 block">Stroke</span>
+                  <input
+                    type="color"
+                    class="w-full h-7 rounded bg-zinc-900 border border-white/15 cursor-pointer"
+                    value={draft.captions.strokeColor.startsWith("#") ? draft.captions.strokeColor : "#0C0C0B"}
+                    oninput={(e) =>
+                      mutateDraft((p) => {
+                        p.captions.strokeColor = (e.currentTarget as HTMLInputElement).value;
+                      })}
+                  />
+                </label>
+              </div>
+
+              <!-- Caption Zone Geometry -->
+              <div class="p-3 rounded-xl bg-[#161923] border border-white/10 space-y-2.5">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <span class="text-zinc-200 font-medium">Caption Zone ({previewFormat})</span>
+                  <div class="flex items-center gap-1">
+                    {#each ([
+                      { id: "top", label: "Top" },
+                      { id: "center", label: "Center" },
+                      { id: "lower-third", label: "Lower 3rd" },
+                      { id: "bottom", label: "Bottom" }
+                    ] as const) as pos}
+                      <button
+                        type="button"
+                        class="px-2 py-0.5 rounded bg-white/6 hover:bg-amber-400/20 hover:text-amber-200 text-[10px] text-zinc-300 cursor-pointer"
+                        onclick={() => applyZonePreset(pos.id)}
+                      >
+                        {pos.label}
+                      </button>
+                    {/each}
+                  </div>
+                </div>
+                <div class="grid grid-cols-2 md:grid-cols-4 gap-2.5">
+                  <NumberInput
+                    label="Top"
+                    unit="px"
+                    min={0}
+                    max={1900}
+                    step={10}
+                    value={currentZone.top}
+                    onchange={(v) =>
+                      mutateDraft((p) => {
+                        if (previewFormat === "9x16") p.captions.zone9x16 = { ...currentZone, top: v };
+                        else p.captions.zone16x9 = { ...currentZone, top: v };
+                      })}
+                  />
+                  <NumberInput
+                    label="Left"
+                    unit="px"
+                    min={0}
+                    max={1600}
+                    step={10}
+                    value={currentZone.left}
+                    onchange={(v) =>
+                      mutateDraft((p) => {
+                        if (previewFormat === "9x16") p.captions.zone9x16 = { ...currentZone, left: v };
+                        else p.captions.zone16x9 = { ...currentZone, left: v };
+                      })}
+                  />
+                  <NumberInput
+                    label="Width"
+                    unit="px"
+                    min={240}
+                    max={1920}
+                    step={20}
+                    value={currentZone.width}
+                    onchange={(v) =>
+                      mutateDraft((p) => {
+                        if (previewFormat === "9x16") p.captions.zone9x16 = { ...currentZone, width: v };
+                        else p.captions.zone16x9 = { ...currentZone, width: v };
+                      })}
+                  />
+                  <NumberInput
+                    label="Height"
+                    unit="px"
+                    min={80}
+                    max={1200}
+                    step={10}
+                    value={currentZone.height}
+                    onchange={(v) =>
+                      mutateDraft((p) => {
+                        if (previewFormat === "9x16") p.captions.zone9x16 = { ...currentZone, height: v };
+                        else p.captions.zone16x9 = { ...currentZone, height: v };
+                      })}
+                  />
+                </div>
+              </div>
+            </section>
+
+          <!-- TAB 5: MOTION, PACING, OUTRO & SAFE ZONES -->
+          {:else if activeTab === "motion"}
+            <section class="space-y-3">
+              <div class="text-[11px] uppercase tracking-wider text-zinc-500 font-semibold">
+                Default Motion &amp; Editorial Pacing
+              </div>
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div class="space-y-1">
+                  <span class="text-[11px] text-zinc-400 block">Default Scene Motion</span>
+                  <Select
+                    size="sm"
+                    value={draft.motion.defaultMotion}
+                    options={MOTION_PRESET_OPTIONS}
+                    onchange={(v) =>
+                      mutateDraft((p) => {
+                        p.motion!.defaultMotion = v as MotionPreset;
+                      })}
+                  />
+                </div>
+                <div class="space-y-1">
+                  <span class="text-[11px] text-zinc-400 block">Default Scene Transition</span>
+                  <Select
+                    size="sm"
+                    value={draft.motion.defaultTransition}
+                    options={TRANSITION_OPTIONS}
+                    onchange={(v) =>
+                      mutateDraft((p) => {
+                        p.motion!.defaultTransition = v as TransitionType;
+                      })}
+                  />
+                </div>
+              </div>
+
+              <div class="grid grid-cols-2 md:grid-cols-3 gap-3 items-end">
+                <NumberInput
+                  label="Transition Duration"
+                  unit="s"
+                  min={0.05}
+                  max={2.0}
+                  step={0.05}
+                  precision={2}
+                  value={draft.motion.defaultTransitionDuration}
+                  onchange={(v) =>
+                    mutateDraft((p) => {
+                      p.motion!.defaultTransitionDuration = v;
+                    })}
+                />
+                <NumberInput
+                  label="Target Scene Length"
+                  unit="s"
+                  min={1}
+                  max={15}
+                  step={0.5}
+                  precision={1}
+                  value={draft.motion.targetSceneSec}
+                  onchange={(v) =>
+                    mutateDraft((p) => {
+                      p.motion!.targetSceneSec = v;
+                    })}
+                />
+                <label class="h-7 px-2.5 rounded-md bg-[#161923] border border-white/10 flex items-center justify-between cursor-pointer">
+                  <span class="text-[11px] text-zinc-300">Alternate Motion</span>
+                  <input
+                    type="checkbox"
+                    class="accent-amber-400"
+                    checked={draft.motion.alternateMotion}
+                    onchange={(e) =>
+                      mutateDraft((p) => {
+                        p.motion!.alternateMotion = (e.currentTarget as HTMLInputElement).checked;
+                      })}
+                  />
+                </label>
+              </div>
+            </section>
+
+            <section class="space-y-3 pt-4 border-t border-white/8">
+              <div class="flex items-center justify-between">
+                <span class="text-[11px] uppercase tracking-wider text-zinc-500 font-semibold">
+                  Channel Brand Outro
                 </span>
                 <button
                   type="button"
-                  class="px-2 py-1 rounded bg-white/6 hover:bg-amber-400/20 border border-white/10 text-[11px] text-zinc-300 hover:text-amber-200 flex items-center gap-1 cursor-pointer"
-                  onclick={() => pickWorkspaceAsset("textures")}
+                  class="text-[11px] text-amber-300 hover:text-amber-200 cursor-pointer"
+                  onclick={() => (previewMode = "brand-outro")}
                 >
-                  <Plus class="w-3 h-3" />
-                  <span>Import Texture</span>
+                  Preview Outro →
                 </button>
               </div>
 
               <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <div class="space-y-1">
-                  <span class="text-[11px] text-zinc-400 block">Primary Texture</span>
+                  <span class="text-[11px] text-zinc-400 block">Outro Renderer Mode</span>
                   <Select
                     size="sm"
-                    value={draft.background.texture || ""}
-                    options={textureOptions}
+                    value={draft.outro.mode}
+                    options={OUTRO_MODE_OPTIONS}
                     onchange={(v) =>
                       mutateDraft((p) => {
-                        p.background.texture = v || undefined;
+                        p.outro!.mode = v as ProfileOutroMode;
                       })}
                   />
                 </div>
-                <NumberInput
-                  label="Texture Opacity"
-                  unit="%"
-                  min={0}
-                  max={100}
-                  step={5}
-                  value={Math.round((draft.background.textureOpacity ?? 0.35) * 100)}
-                  onchange={(v) =>
-                    mutateDraft((p) => {
-                      p.background.textureOpacity = v / 100;
-                    })}
-                />
-              </div>
-
-              <div class="grid grid-cols-2 md:grid-cols-4 gap-2">
-                {#each ([
-                  ["fullBackground", "Full Opaque Tex"],
-                  ["vignette", "Vignette"],
-                  ["ribbedBoard", "Ribbed Board"],
-                  ["halftoneGrid", "Halftone Grid"]
-                ] as const) as [field, lbl]}
-                  <label class="px-2.5 py-2 rounded-lg bg-[#161923] border border-white/8 flex items-center justify-between cursor-pointer">
-                    <span class="text-[11px] text-zinc-300">{lbl}</span>
+                {#if draft.outro.mode === "logo-cta"}
+                  <label class="space-y-1 block">
+                    <span class="text-[11px] text-zinc-400">Call-To-Action Text (CTA)</span>
                     <input
-                      type="checkbox"
-                      class="accent-amber-400"
-                      checked={Boolean(draft.background[field])}
-                      onchange={(e) =>
+                      type="text"
+                      placeholder="مثال: اشترك للمزيد"
+                      class="w-full bg-[#171a23] border border-white/12 rounded-lg px-2.5 py-1.5 text-xs text-white rtl-input outline-none focus:border-amber-400"
+                      value={draft.outro.ctaText || ""}
+                      oninput={(e) =>
                         mutateDraft((p) => {
-                          p.background[field] = (e.currentTarget as HTMLInputElement).checked;
+                          p.outro!.ctaText = (e.currentTarget as HTMLInputElement).value;
                         })}
                     />
                   </label>
-                {/each}
+                {/if}
               </div>
 
-              <div class="grid grid-cols-2 gap-3 pt-2">
-                <label class="px-3 py-2 rounded-lg bg-[#161923] border border-white/8 flex items-center justify-between cursor-pointer">
-                  <span class="text-zinc-300">Show Evidence Progress Bar</span>
-                  <input
-                    type="checkbox"
-                    class="accent-amber-400"
-                    checked={Boolean(draft.board?.showProgressBar)}
-                    onchange={(e) =>
+              {#if draft.outro.mode !== "none"}
+                <div class="grid grid-cols-3 gap-3">
+                  <NumberInput
+                    label="Outro Duration"
+                    unit="s"
+                    min={1}
+                    max={10}
+                    step={0.5}
+                    precision={1}
+                    value={draft.outro.durationSec}
+                    onchange={(v) =>
                       mutateDraft((p) => {
-                        p.board = {
-                          ...(p.board || {}),
-                          showProgressBar: (e.currentTarget as HTMLInputElement).checked
-                        };
+                        p.outro!.durationSec = v;
                       })}
                   />
-                </label>
-                <NumberInput
-                  label="Polaroid Stack Depth"
-                  min={1}
-                  max={5}
-                  step={1}
-                  value={draft.board?.stackDepth ?? 3}
-                  onchange={(v) =>
-                    mutateDraft((p) => {
-                      p.board = { ...(p.board || {}), stackDepth: v };
-                    })}
-                />
-              </div>
+                  <NumberInput
+                    label="Outro Dim"
+                    unit="%"
+                    min={0}
+                    max={95}
+                    step={2}
+                    value={Math.round(draft.outro.dimOpacity * 100)}
+                    onchange={(v) =>
+                      mutateDraft((p) => {
+                        p.outro!.dimOpacity = v / 100;
+                      })}
+                  />
+                  <NumberInput
+                    label="Outro Blur"
+                    unit="px"
+                    min={0}
+                    max={24}
+                    step={1}
+                    value={draft.outro.blurPx}
+                    onchange={(v) =>
+                      mutateDraft((p) => {
+                        p.outro!.blurPx = v;
+                      })}
+                  />
+                </div>
+
+                <div class="grid grid-cols-2 md:grid-cols-4 gap-2">
+                  <label class="px-2.5 py-2 rounded-lg bg-[#161923] border border-white/8 flex items-center justify-between cursor-pointer">
+                    <span class="text-[11px] text-zinc-300">Auto-Append</span>
+                    <input
+                      type="checkbox"
+                      class="accent-amber-400"
+                      checked={draft.outro.autoAppend}
+                      onchange={(e) =>
+                        mutateDraft((p) => {
+                          p.outro!.autoAppend = (e.currentTarget as HTMLInputElement).checked;
+                        })}
+                    />
+                  </label>
+                  <label class="px-2.5 py-2 rounded-lg bg-[#161923] border border-white/8 flex items-center justify-between cursor-pointer">
+                    <span class="text-[11px] text-zinc-300">Over Video</span>
+                    <input
+                      type="checkbox"
+                      class="accent-amber-400"
+                      checked={draft.outro.transparentBg}
+                      onchange={(e) =>
+                        mutateDraft((p) => {
+                          p.outro!.transparentBg = (e.currentTarget as HTMLInputElement).checked;
+                        })}
+                    />
+                  </label>
+                  {#if draft.outro.mode === "logo-cta"}
+                    <label class="px-2.5 py-2 rounded-lg bg-[#161923] border border-white/8 flex items-center justify-between cursor-pointer">
+                      <span class="text-[11px] text-zinc-300">Show Tagline</span>
+                      <input
+                        type="checkbox"
+                        class="accent-amber-400"
+                        checked={draft.outro.showTagline}
+                        onchange={(e) =>
+                          mutateDraft((p) => {
+                            p.outro!.showTagline = (e.currentTarget as HTMLInputElement).checked;
+                          })}
+                      />
+                    </label>
+                    <label class="px-2.5 py-2 rounded-lg bg-[#161923] border border-white/8 flex items-center justify-between cursor-pointer">
+                      <span class="text-[11px] text-zinc-300">Show Handle</span>
+                      <input
+                        type="checkbox"
+                        class="accent-amber-400"
+                        checked={draft.outro.showHandle}
+                        onchange={(e) =>
+                          mutateDraft((p) => {
+                            p.outro!.showHandle = (e.currentTarget as HTMLInputElement).checked;
+                          })}
+                      />
+                    </label>
+                  {/if}
+                </div>
+              {/if}
             </section>
 
             <!-- Safe Zones -->
@@ -1988,7 +2207,227 @@
               </div>
             </section>
 
-          <!-- TAB 6: AUDIO DEFAULTS -->
+          <!-- TAB 6: DEFAULT THUMBNAIL / COVER PRESET -->
+          {:else if activeTab === "thumbnail"}
+            {@const td = draft.thumbnailDefaults ?? {}}
+            <section class="space-y-4">
+              <div class="flex items-center justify-between">
+                <div>
+                  <div class="text-[11px] uppercase tracking-wider text-zinc-500 font-semibold">
+                    Channel Default Thumbnail Recipe
+                  </div>
+                  <p class="text-[11px] text-zinc-500 mt-0.5">
+                    Every project using this profile automatically inherits these cover defaults (customizable per episode).
+                  </p>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div class="space-y-1">
+                  <span class="text-[11px] text-zinc-400 block">Default Cover Layout</span>
+                  <Select
+                    size="sm"
+                    value={td.layout || "cinematic"}
+                    options={THUMB_LAYOUT_OPTIONS}
+                    onchange={(v) =>
+                      mutateDraft((p) => {
+                        p.thumbnailDefaults = { ...(p.thumbnailDefaults || {}), layout: v as ThumbnailLayout };
+                      })}
+                  />
+                </div>
+                <div class="space-y-1">
+                  <span class="text-[11px] text-zinc-400 block">Default Scrim Style</span>
+                  <Select
+                    size="sm"
+                    value={td.scrimStyle || "center-radial"}
+                    options={THUMB_SCRIM_OPTIONS}
+                    onchange={(v) =>
+                      mutateDraft((p) => {
+                        p.thumbnailDefaults = { ...(p.thumbnailDefaults || {}), scrimStyle: v as ThumbnailScrimStyle };
+                      })}
+                  />
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div class="space-y-1">
+                  <span class="text-[11px] text-zinc-400 block">Cover Headline Font</span>
+                  <FontPicker
+                    size="sm"
+                    value={td.fontFamily || draft.typography.displayAr}
+                    families={editor.availableFontFamilies}
+                    onImport={() => pickWorkspaceAsset("fonts")}
+                    onchange={(v) =>
+                      mutateDraft((p) => {
+                        p.thumbnailDefaults = { ...(p.thumbnailDefaults || {}), fontFamily: v };
+                      })}
+                  />
+                </div>
+                <div class="space-y-1">
+                  <span class="text-[11px] text-zinc-400 block">Word Highlight Style</span>
+                  <div class="grid grid-cols-3 bg-[#0e1017] p-0.5 rounded-lg border border-white/10 text-[11px]">
+                    {#each ([
+                      { id: "text-color", label: "Color" },
+                      { id: "marker-pill", label: "Pill" },
+                      { id: "underline", label: "Underline" }
+                    ] as const) as hs}
+                      <button
+                        type="button"
+                        class="py-1 rounded cursor-pointer {(td.highlightStyle || 'text-color') === hs.id
+                          ? 'bg-amber-400 text-zinc-950 font-semibold'
+                          : 'text-zinc-400 hover:text-white'}"
+                        onclick={() =>
+                          mutateDraft((p) => {
+                            p.thumbnailDefaults = {
+                              ...(p.thumbnailDefaults || {}),
+                              highlightStyle: hs.id as ThumbnailHighlightStyle
+                            };
+                          })}
+                      >
+                        {hs.label}
+                      </button>
+                    {/each}
+                  </div>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+                <NumberInput
+                  label="Scrim Dim"
+                  unit="%"
+                  min={0}
+                  max={92}
+                  step={2}
+                  value={Math.round((td.dimOpacity ?? 0.42) * 100)}
+                  onchange={(v) =>
+                    mutateDraft((p) => {
+                      p.thumbnailDefaults = { ...(p.thumbnailDefaults || {}), dimOpacity: v / 100 };
+                    })}
+                />
+                <NumberInput
+                  label="Outline Width"
+                  unit="px"
+                  min={0}
+                  max={18}
+                  step={1}
+                  value={td.strokeWidth ?? 4}
+                  onchange={(v) =>
+                    mutateDraft((p) => {
+                      p.thumbnailDefaults = { ...(p.thumbnailDefaults || {}), strokeWidth: v };
+                    })}
+                />
+                <div class="space-y-1">
+                  <span class="text-[11px] text-zinc-400 block">Bg Mode</span>
+                  <Select
+                    size="xs"
+                    value={td.bgMode || "frame0"}
+                    options={[
+                      { value: "frame0", label: "Frame 0" },
+                      { value: "gradient", label: "Gradient" },
+                      { value: "solid", label: "Solid" }
+                    ]}
+                    onchange={(v) =>
+                      mutateDraft((p) => {
+                        p.thumbnailDefaults = { ...(p.thumbnailDefaults || {}), bgMode: v as ThumbnailBgMode };
+                      })}
+                  />
+                </div>
+                <div class="space-y-1">
+                  <span class="text-[11px] text-zinc-400 block">Title Weight</span>
+                  <Select
+                    size="xs"
+                    value={String(td.titleWeight ?? 800)}
+                    options={WEIGHT_OPTIONS}
+                    onchange={(v) =>
+                      mutateDraft((p) => {
+                        p.thumbnailDefaults = { ...(p.thumbnailDefaults || {}), titleWeight: Number(v) };
+                      })}
+                  />
+                </div>
+              </div>
+
+              {#if td.bgMode === "gradient"}
+                <div class="grid grid-cols-3 gap-3 p-3 rounded-xl bg-[#161923] border border-white/10 items-end">
+                  <label class="space-y-1">
+                    <span class="text-[10px] text-zinc-400 block">Gradient Start</span>
+                    <input
+                      type="color"
+                      class="w-full h-7 rounded bg-zinc-900 border border-white/15 cursor-pointer"
+                      value={td.bgGradientStart || draft.color.carbon}
+                      oninput={(e) =>
+                        mutateDraft((p) => {
+                          p.thumbnailDefaults = {
+                            ...(p.thumbnailDefaults || {}),
+                            bgGradientStart: (e.currentTarget as HTMLInputElement).value
+                          };
+                        })}
+                    />
+                  </label>
+                  <label class="space-y-1">
+                    <span class="text-[10px] text-zinc-400 block">Gradient End</span>
+                    <input
+                      type="color"
+                      class="w-full h-7 rounded bg-zinc-900 border border-white/15 cursor-pointer"
+                      value={td.bgGradientEnd || draft.color.accentSecondary}
+                      oninput={(e) =>
+                        mutateDraft((p) => {
+                          p.thumbnailDefaults = {
+                            ...(p.thumbnailDefaults || {}),
+                            bgGradientEnd: (e.currentTarget as HTMLInputElement).value
+                          };
+                        })}
+                    />
+                  </label>
+                  <NumberInput
+                    label="Angle"
+                    unit="°"
+                    min={0}
+                    max={360}
+                    step={5}
+                    value={td.bgGradientAngle ?? 135}
+                    onchange={(v) =>
+                      mutateDraft((p) => {
+                        p.thumbnailDefaults = { ...(p.thumbnailDefaults || {}), bgGradientAngle: v };
+                      })}
+                  />
+                </div>
+              {/if}
+
+              <div class="grid grid-cols-2 gap-3">
+                <label class="px-3 py-2 rounded-lg bg-[#161923] border border-white/8 flex items-center justify-between cursor-pointer">
+                  <span class="text-zinc-300">Show Brand Logo on Cover</span>
+                  <input
+                    type="checkbox"
+                    class="accent-amber-400"
+                    checked={td.showLogo ?? draft.hud.logo.mode !== "none"}
+                    onchange={(e) =>
+                      mutateDraft((p) => {
+                        p.thumbnailDefaults = {
+                          ...(p.thumbnailDefaults || {}),
+                          showLogo: (e.currentTarget as HTMLInputElement).checked
+                        };
+                      })}
+                  />
+                </label>
+                <label class="px-3 py-2 rounded-lg bg-[#161923] border border-white/8 flex items-center justify-between cursor-pointer">
+                  <span class="text-zinc-300">Accent Frame Border</span>
+                  <input
+                    type="checkbox"
+                    class="accent-amber-400"
+                    checked={Boolean(td.showFrameBorder)}
+                    onchange={(e) =>
+                      mutateDraft((p) => {
+                        p.thumbnailDefaults = {
+                          ...(p.thumbnailDefaults || {}),
+                          showFrameBorder: (e.currentTarget as HTMLInputElement).checked
+                        };
+                      })}
+                  />
+                </label>
+              </div>
+            </section>
+
+          <!-- TAB 7: AUDIO DEFAULTS -->
           {:else if activeTab === "audio"}
             <section class="space-y-4">
               <div class="text-[11px] uppercase tracking-wider text-zinc-500 font-semibold">
@@ -2161,7 +2600,7 @@
       </div>
     {/if}
 
-    <!-- Column 3: Live Canvas Preview -->
+    <!-- Column 3: Live Multi-Mode Canvas Preview -->
     <aside class="w-[340px] xl:w-[410px] shrink-0 bg-[#0b0d12] border-l border-white/10 flex flex-col overflow-hidden">
       <div class="px-3.5 py-2.5 bg-[#101219] border-b border-white/8 flex items-center justify-between gap-2 shrink-0">
         <div class="flex items-center bg-[#181b25] rounded-md p-0.5 border border-white/10 text-[11px]">
@@ -2189,11 +2628,11 @@
 
         <Select
           size="xs"
-          value={previewSceneType}
-          options={PREVIEW_SCENE_OPTIONS}
+          value={previewMode}
+          options={PREVIEW_MODE_OPTIONS}
           fullWidth={false}
-          minMenuWidth={150}
-          onchange={(v) => (previewSceneType = v as PreviewScenePreset)}
+          minMenuWidth={155}
+          onchange={(v) => (previewMode = v as PreviewMode)}
         />
 
         <button
@@ -2226,7 +2665,7 @@
       <div class="p-3 bg-[#101219] border-t border-white/8 space-y-2 shrink-0 text-xs">
         <label class="space-y-1 block">
           <span class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">
-            Preview Sample Caption
+            Preview Sample Text
           </span>
           <input
             type="text"
@@ -2247,7 +2686,7 @@
   </div>
 </div>
 
-<!-- Create New Profile Modal -->
+<!-- Create New Profile Modal (Composable Recipes) -->
 {#if newModalOpen}
   <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
   <div
@@ -2256,7 +2695,7 @@
       if (e.target === e.currentTarget) newModalOpen = false;
     }}
   >
-    <div class="w-full max-w-md bg-[#141720] border border-white/14 rounded-2xl shadow-2xl overflow-hidden">
+    <div class="w-full max-w-lg bg-[#141720] border border-white/14 rounded-2xl shadow-2xl overflow-hidden">
       <div class="px-5 py-3.5 border-b border-white/8 bg-[#10131a] flex items-center justify-between">
         <h2 class="text-sm font-bold text-white">Create New Brand Profile</h2>
         <button
@@ -2280,18 +2719,29 @@
         </label>
 
         <div class="space-y-2">
-          <span class="text-zinc-300 font-medium block">Start From Preset</span>
-          <div class="space-y-1.5">
-            {#each STARTER_PRESETS as preset (preset.id)}
+          <span class="text-zinc-300 font-medium block">Start From Composable Recipe</span>
+          <div class="space-y-1.5 max-h-72 overflow-y-auto pr-0.5">
+            {#each PROFILE_STARTER_RECIPES as recipe (recipe.id)}
               <button
                 type="button"
-                class="w-full p-2.5 rounded-xl border text-left transition cursor-pointer {newPresetKey === preset.id
+                class="w-full p-2.5 rounded-xl border text-left transition cursor-pointer flex items-start gap-2.5 {newRecipeId === recipe.id
                   ? 'bg-amber-400/12 border-amber-400/75 text-white'
                   : 'bg-[#0e1017] border-white/10 text-zinc-400 hover:border-white/20'}"
-                onclick={() => (newPresetKey = preset.id)}
+                onclick={() => (newRecipeId = recipe.id)}
               >
-                <div class="text-xs font-semibold text-zinc-100">{preset.label}</div>
-                <div class="text-[11px] text-zinc-400 mt-0.5">{preset.desc}</div>
+                <span
+                  class="w-2.5 h-2.5 rounded-full mt-1 shrink-0"
+                  style:background-color={recipe.accent}
+                ></span>
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-xs font-semibold text-zinc-100">{recipe.label}</span>
+                    <span class="text-[10px] px-1.5 py-0.5 rounded bg-white/6 text-zinc-400 mono-num">
+                      {recipe.framingMode}
+                    </span>
+                  </div>
+                  <div class="text-[11px] text-zinc-400 mt-0.5">{recipe.summary}</div>
+                </div>
               </button>
             {/each}
           </div>
@@ -2310,7 +2760,7 @@
           class="px-4 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-zinc-950 font-semibold text-xs cursor-pointer"
           onclick={createNewFromModal}
         >
-          Create Draft
+          Create Profile
         </button>
       </div>
     </div>

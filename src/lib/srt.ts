@@ -31,6 +31,27 @@ export function formatTimecodeMs(sec: number): string {
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}.${String(ms).padStart(3, "0")}`;
 }
 
+/**
+ * Formats a duration in seconds into compact human-readable form (e.g. "0s", "42s", "2m13s", "1h05m12s").
+ */
+export function formatHumanDuration(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds <= 0) return "0s";
+  if (seconds < 1) return `${seconds.toFixed(1)}s`;
+  const total = Math.round(seconds);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  if (h > 0) {
+    const mStr = String(m).padStart(2, "0");
+    const sStr = String(s).padStart(2, "0");
+    return s > 0 ? `${h}h${mStr}m${sStr}s` : m > 0 ? `${h}h${mStr}m` : `${h}h`;
+  }
+  if (m > 0) {
+    return s > 0 ? `${m}m${String(s).padStart(2, "0")}s` : `${m}m`;
+  }
+  return `${s}s`;
+}
+
 export function parseTimecodeMs(str: string): number | null {
   const clean = str.trim();
   // Pure seconds like "12.345" or "12"
@@ -184,11 +205,17 @@ export function bootstrapScenesFromCaptions(
   profile: BrandProfile | undefined,
   audioDuration?: number
 ): { scenes: SceneItem[]; duration: number } {
-  const targetSec = profile?.cinematic?.targetSceneSec ?? 3.5;
-  const isEvidence = profile?.layout === "evidence-board";
-  const isCinematic = profile?.layout === "cinematic-video";
-  const autoOutro = Boolean(profile?.cinematic?.autoAppendOutro);
-  const outroDur = profile?.cinematic?.outroDurationSec ?? 3.5;
+  const targetSec = profile?.motion?.targetSceneSec ?? profile?.cinematic?.targetSceneSec ?? 3.5;
+  const isPolaroid =
+    profile?.framing?.mode === "polaroid" ||
+    (!profile?.framing && profile?.layout === "evidence-board");
+  const outroEnabled = (profile?.outro?.mode ?? "logo-cta") !== "none";
+  const autoOutro = outroEnabled && Boolean(profile?.outro?.autoAppend ?? profile?.cinematic?.autoAppendOutro);
+  const outroDur = profile?.outro?.durationSec ?? profile?.cinematic?.outroDurationSec ?? 3.5;
+  const defaultMotion = profile?.motion?.defaultMotion ?? "zoom-in-slow";
+  const alternateMotion = profile?.motion?.alternateMotion ?? true;
+  const defaultTransition = profile?.motion?.defaultTransition ?? "none";
+  const defaultTransitionDur = profile?.motion?.defaultTransitionDuration ?? 0.35;
 
   const lastCapEnd = captions.length ? captions[captions.length - 1].end : 0;
   let totalDur = Math.max(lastCapEnd, audioDuration || 0, 5.0);
@@ -200,16 +227,18 @@ export function bootstrapScenesFromCaptions(
   if (captions.length === 0) {
     generated.push({
       id: "slot-01",
-      type: "media-slot",
+      type: isPolaroid ? "pinned-photo" : "media-slot",
       start: 0,
       end: roundMs(totalDur),
       locked: false,
-      surface: "carbon",
+      surface: profile?.background?.defaultSurface || "carbon",
       label: "Scene 1",
       cueText: "",
-      motion: "zoom-in-slow",
+      motion: defaultMotion,
       mediaFile: "",
       sfx: "auto",
+      transition: "none",
+      transitionDuration: defaultTransitionDur,
       props: {}
     });
   } else {
@@ -227,18 +256,26 @@ export function bootstrapScenesFromCaptions(
         const end = isLast ? roundMs(Math.max(cap.end, audioDuration || cap.end)) : cap.end;
         const cue = groupTexts.join(" ").trim();
         const label = cue.split(/\s+/).slice(0, 5).join(" ");
+        const motionForSlot =
+          alternateMotion && slotIdx % 2 === 0
+            ? defaultMotion === "zoom-out"
+              ? "zoom-in-slow"
+              : "zoom-out"
+            : defaultMotion;
         generated.push({
           id: `slot-${String(slotIdx).padStart(2, "0")}`,
-          type: isEvidence ? "pinned-photo" : "media-slot",
+          type: isPolaroid ? "pinned-photo" : "media-slot",
           start: roundMs(groupStart),
           end,
           locked: false,
           surface: slotIdx % 2 === 1 ? "carbon" : "paper",
           label: label || `Scene ${slotIdx}`,
           cueText: cue,
-          motion: slotIdx % 2 === 1 ? "zoom-in-slow" : "zoom-out",
+          motion: motionForSlot,
           mediaFile: "",
           sfx: "auto",
+          transition: slotIdx === 1 ? "none" : defaultTransition,
+          transitionDuration: defaultTransitionDur,
           props: {}
         });
         slotIdx++;
@@ -274,7 +311,7 @@ export function bootstrapScenesFromCaptions(
       end: outroEnd,
       locked: false,
       surface: "carbon",
-      label: isCinematic ? "Cinematic Outro" : "Brand Outro",
+      label: "Brand Outro",
       cueText: "",
       motion: "static",
       mediaFile: "",
