@@ -2,9 +2,11 @@
   import { open } from "@tauri-apps/plugin-dialog";
   import {
     Download,
+    Film,
     FolderOpen,
     Home,
     Monitor,
+    Palette,
     Plus,
     Redo2,
     Save,
@@ -139,19 +141,29 @@
         </button>
       </div>
 
-      <!-- Brand Profile Switcher -->
-      {#if profileOptions.length > 0}
-        <Select
-          value={editor.storyboard.profileId}
-          options={profileOptions}
-          onchange={(id) => editor.setProfile(id)}
-          size="xs"
-          fullWidth={false}
-          minMenuWidth={180}
-          class="max-w-[175px]"
-          title="Switch visual brand template"
-        />
-      {/if}
+      <!-- Brand Profile Switcher + Profile Studio Shortcut -->
+      <div class="flex items-center gap-1">
+        {#if profileOptions.length > 0}
+          <Select
+            value={editor.storyboard.profileId}
+            options={profileOptions}
+            onchange={(id) => editor.setProfile(id)}
+            size="xs"
+            fullWidth={false}
+            minMenuWidth={180}
+            class="max-w-[175px]"
+            title="Switch visual brand template"
+          />
+        {/if}
+        <button
+          type="button"
+          class="p-1.5 rounded bg-white/5 hover:bg-amber-400/20 text-zinc-300 hover:text-amber-300 border border-white/10 transition cursor-pointer"
+          onclick={() => editor.openProfileStudio(editor.storyboard?.profileId)}
+          title="Open Brand Profile Studio (Create & Edit Profiles)"
+        >
+          <Palette class="w-3.5 h-3.5" />
+        </button>
+      </div>
 
       <button
         class="px-2 py-1 rounded text-xs flex items-center gap-1 cursor-pointer border transition {editor.storyboard.settings.showSafeZones
@@ -165,6 +177,24 @@
         <Shield class="w-3.5 h-3.5" />
         <span class="hidden lg:inline">Safe Zones</span>
       </button>
+
+      {#if (editor.episode?.exportFiles.length ?? 0) > 0}
+        <button
+          type="button"
+          class="px-2 py-1 rounded text-xs flex items-center gap-1 cursor-pointer border transition {editor.activeLeftTab === 'exports'
+            ? 'bg-sky-500/20 text-sky-200 border-sky-400/40'
+            : 'bg-white/5 text-zinc-300 border-white/10 hover:bg-white/10'}"
+          onclick={() => {
+            editor.previewingThumbnail = false;
+            editor.activeLeftTab = "exports";
+          }}
+          title="Browse exported videos & thumbnails for this project"
+        >
+          <Film class="w-3.5 h-3.5 text-sky-300" />
+          <span class="mono-num">{editor.episode?.exportFiles.length}</span>
+          <span class="hidden xl:inline">Exports</span>
+        </button>
+      {/if}
     </div>
   {/if}
 

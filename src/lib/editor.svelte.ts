@@ -191,9 +191,67 @@ export const DEFAULT_BRAND_PROFILE: BrandProfile = {
   }
 };
 
+const FONT_WEIGHT_SUFFIXES: ReadonlyArray<[RegExp, number]> = [
+  [/[-_\s]?extrabold$/i, 800],
+  [/[-_\s]?ultrabold$/i, 800],
+  [/[-_\s]?semibold$/i, 600],
+  [/[-_\s]?demibold$/i, 600],
+  [/[-_\s]?extralight$/i, 200],
+  [/[-_\s]?ultralight$/i, 200],
+  [/[-_\s]?black$/i, 900],
+  [/[-_\s]?heavy$/i, 900],
+  [/[-_\s]?bold$/i, 700],
+  [/[-_\s]?medium$/i, 500],
+  [/[-_\s]?regular$/i, 400],
+  [/[-_\s]?light$/i, 300],
+  [/[-_\s]?thin$/i, 100]
+];
+
+const KNOWN_FONT_NAMES: Record<string, string> = {
+  ibmplexsansarabic: "IBM Plex Sans Arabic",
+  notokufiarabic: "Noto Kufi Arabic",
+  notosansarabic: "Noto Sans Arabic",
+  notonaskharabic: "Noto Naskh Arabic",
+  readexpro: "Readex Pro",
+  reemkufi: "Reem Kufi",
+  arefruqaa: "Aref Ruqaa",
+  elmessiri: "El Messiri",
+  jetbrainsmono: "JetBrains Mono",
+  milandisplay: "Milan Display Black",
+  arbfonstsmilandisplay: "Milan Display Black"
+};
+
+export function parseFontAssetInfo(fileName: string): { family: string; weight: number } {
+  const stem = fileName.replace(/\.[^.]+$/, "");
+  let weight = 400;
+  let base = stem;
+  for (const [re, w] of FONT_WEIGHT_SUFFIXES) {
+    if (re.test(base)) {
+      weight = w;
+      base = base.replace(re, "");
+      break;
+    }
+  }
+  base = base.replace(/^ArbFONTS[-_\s]+/i, "").trim();
+  const compact = base.replace(/[-_\s]+/g, "").toLowerCase();
+  if (KNOWN_FONT_NAMES[compact]) {
+    return { family: KNOWN_FONT_NAMES[compact], weight };
+  }
+  // Convert camel/PascalCase & separators into readable title
+  const spaced = base
+    .replace(/[-_]+/g, " ")
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
+    .replace(/\s+/g, " ")
+    .trim();
+  return { family: spaced || stem, weight };
+}
+
 class EditorStore {
-  // Top-level UX view: Premiere-style Home screen on launch, Editor when a project is open
-  activeView = $state<"home" | "editor">("home");
+  // Top-level UX view: Home screen, Editor, or dedicated Brand Profile Studio
+  activeView = $state<"home" | "editor" | "profiles">("home");
+  previousView = $state<"home" | "editor">("home");
+  profileStudioFocusId = $state<string | null>(null);
   newProjectModalOpen = $state(false);
   recentOpened = $state<Record<string, number>>(loadRecentOpened());
   dependencies = $state<DependencyStatus | null>(null);
@@ -247,13 +305,33 @@ class EditorStore {
   selectedSceneId = $state<string | null>(null);
   selectedCaptionId = $state<string | null>(null);
   lastAddedSceneType = $state<SceneType>(loadLastSceneType());
-  activeLeftTab = $state<"media" | "captions" | "thumbnail" | "brand">("media");
+  activeLeftTab = $state<"media" | "captions" | "thumbnail" | "brand" | "exports">("media");
   loading = $state(false);
   saving = $state(false);
   dirty = $state(false);
   brandDirty = $state(false);
   statusMessage = $state("Ready");
   errorMessage = $state<string | null>(null);
+
+  // Audio audition preview (BGM & SFX)
+  previewAudioPath = $state<string | null>(null);
+  previewAudioPlaying = $state(false);
+  private previewAudioEl: HTMLAudioElement | null = null;
+
+  // Export preview modal state (shared by HomeScreen ExportsBrowser and Editor Exports tab)
+  exportPreviewModal = $state<{
+    open: boolean;
+    episodeId: string;
+    episodeTitle: string;
+    files: AssetFile[];
+    index: number;
+  }>({
+    open: false,
+    episodeId: "",
+    episodeTitle: "",
+    files: [],
+    index: 0
+  });
 
   // Export state
   exportModalOpen = $state(false);
@@ -332,6 +410,25 @@ class EditorStore {
     return this.storyboard.captions.find((c) => t >= c.start && t < c.end) ?? null;
   });
 
+  availableFontFamilies = $derived.by<string[]>(() => {
+    const set = new Set<string>();
+    for (const asset of this.workspace?.fonts ?? []) {
+      const info = parseFontAssetInfo(asset.name);
+      if (info.family) set.add(info.family);
+    }
+    for (const p of this.workspace?.profiles ?? []) {
+      if (p.typography?.displayAr) set.add(p.typography.displayAr);
+      if (p.typography?.bodyUi) set.add(p.typography.bodyUi);
+      for (const f of p.typography?.fonts ?? []) {
+        if (f.family) set.add(f.family);
+      }
+    }
+    for (const fallback of ["Cairo", "Tajawal", "Almarai", "Amiri", "IBM Plex Sans Arabic", "JetBrains Mono"]) {
+      set.add(fallback);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  });
+
   fileUrl(absPath: string | null | undefined): string {
     if (!absPath || !this.workspace) return "";
     return mediaUrl(this.workspace.serverPort, absPath);
@@ -348,6 +445,90 @@ class EditorStore {
     if (!textureName || !this.workspace) return null;
     const found = this.workspace.textures.find((t) => t.name === textureName);
     return found?.path ?? null;
+  }
+
+  resolveLogoPath(logoName: string | undefined): string | null {
+    if (!logoName || !this.workspace) return null;
+    const base = pathBasename(logoName);
+    const found = (this.workspace.logos ?? []).find((l) => l.name === logoName || l.name === base);
+    return found?.path ?? null;
+  }
+
+  toggleAudioPreview(absPath: string | null | undefined, volumeOverride?: number) {
+    if (!absPath) return;
+    if (this.previewAudioPlaying && this.previewAudioPath === absPath) {
+      this.stopAudioPreview();
+      return;
+    }
+    this.stopAudioPreview();
+    const url = this.fileUrl(absPath);
+    if (!url) return;
+    const el = new Audio(url);
+    const masterVol = this.muted ? 0 : this.volume;
+    const v = typeof volumeOverride === "number" ? volumeOverride : 0.75;
+    el.volume = Math.max(0, Math.min(1, v * masterVol));
+    el.onended = () => {
+      if (this.previewAudioEl === el) {
+        this.previewAudioPlaying = false;
+        this.previewAudioPath = null;
+        this.previewAudioEl = null;
+      }
+    };
+    this.previewAudioEl = el;
+    this.previewAudioPath = absPath;
+    this.previewAudioPlaying = true;
+    el.play().catch(() => {
+      this.previewAudioPlaying = false;
+    });
+  }
+
+  stopAudioPreview() {
+    if (this.previewAudioEl) {
+      this.previewAudioEl.pause();
+      this.previewAudioEl.src = "";
+      this.previewAudioEl = null;
+    }
+    this.previewAudioPlaying = false;
+    this.previewAudioPath = null;
+  }
+
+  openExportPreview(episodeId: string, episodeTitle: string, files: AssetFile[], index = 0) {
+    if (!files.length) return;
+    this.isPlaying = false;
+    this.stopAudioPreview();
+    this.exportPreviewModal = {
+      open: true,
+      episodeId,
+      episodeTitle,
+      files,
+      index: Math.max(0, Math.min(files.length - 1, index))
+    };
+  }
+
+  closeExportPreview() {
+    this.exportPreviewModal = {
+      ...this.exportPreviewModal,
+      open: false
+    };
+  }
+
+  openProfileStudio(focusProfileId?: string | null) {
+    this.isPlaying = false;
+    this.stopAudioPreview();
+    if (this.activeView !== "profiles") {
+      this.previousView = this.activeView;
+    }
+    this.profileStudioFocusId = focusProfileId ?? this.storyboard?.profileId ?? this.workspace?.profiles[0]?.id ?? null;
+    this.activeView = "profiles";
+  }
+
+  closeProfileStudio() {
+    this.stopAudioPreview();
+    if (this.previousView === "editor" && this.episode && this.storyboard) {
+      this.activeView = "editor";
+    } else {
+      this.activeView = "home";
+    }
   }
 
   resolveBgmPath(bgmFile: string | undefined): string | null {
@@ -609,22 +790,40 @@ class EditorStore {
       }
     }
 
-    // Also register any standalone fonts in _brand/fonts by stem name
-    for (const asset of ws.fonts) {
-      const family = asset.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ");
-      const key = `auto::${asset.name}`;
-      if (this.loadedFontKeys.has(key)) continue;
-      this.loadedFontKeys.add(key);
+    // Also register any standalone fonts in _brand/fonts by parsed family + weight
+    const familyAssetCounts = new Map<string, number>();
+    const parsedAssets = ws.fonts.map((asset) => {
+      const parsed = parseFontAssetInfo(asset.name);
+      familyAssetCounts.set(parsed.family, (familyAssetCounts.get(parsed.family) ?? 0) + 1);
+      return { asset, ...parsed };
+    });
+
+    for (const { asset, family, weight } of parsedAssets) {
       const url = mediaUrl(port, asset.path);
-      const face = new FontFace(family, `url("${url}")`);
-      loadedPromises.push(
-        face
-          .load()
-          .then((loaded) => {
-            document.fonts.add(loaded);
-          })
-          .catch(() => {})
-      );
+      // If a family only has 1 file on disk (e.g., ReemKufi-Bold.ttf or Milan-Display-Black.otf),
+      // register it across common weights so Canvas2D never falls back when requesting 400/700/800.
+      const weightsToRegister =
+        (familyAssetCounts.get(family) ?? 1) === 1
+          ? Array.from(new Set([weight, 400, 600, 700, 800, 900]))
+          : [weight];
+
+      for (const w of weightsToRegister) {
+        const key = `auto::${family}::${w}::${asset.name}`;
+        if (this.loadedFontKeys.has(key)) continue;
+        this.loadedFontKeys.add(key);
+        const face = new FontFace(family, `url("${url}")`, {
+          weight: String(w),
+          style: "normal"
+        });
+        loadedPromises.push(
+          face
+            .load()
+            .then((loaded) => {
+              document.fonts.add(loaded);
+            })
+            .catch(() => {})
+        );
+      }
     }
 
     await Promise.all(loadedPromises);
@@ -1542,10 +1741,88 @@ class EditorStore {
     }
   }
 
+  async saveProfile(profile: BrandProfile): Promise<boolean> {
+    if (!this.workspace) return false;
+    try {
+      const clean: BrandProfile = JSON.parse(JSON.stringify($state.snapshot(profile)));
+      await api.saveBrandProfile(clean);
+      const idx = this.workspace.profiles.findIndex((p) => p.id === clean.id);
+      if (idx >= 0) {
+        const next = [...this.workspace.profiles];
+        next[idx] = clean;
+        this.workspace.profiles = next;
+      } else {
+        this.workspace.profiles = [...this.workspace.profiles, clean].sort((a, b) =>
+          a.name.localeCompare(b.name)
+        );
+      }
+      if (clean.id === this.activeProfile.id) {
+        this.brandDirty = false;
+      }
+      this.statusMessage = `Saved profile "${clean.name}"`;
+      return true;
+    } catch (e) {
+      this.errorMessage = `Failed saving profile: ${e}`;
+      return false;
+    }
+  }
+
+  async deleteProfile(profileId: string): Promise<boolean> {
+    if (!this.workspace) return false;
+    try {
+      await api.deleteBrandProfile(profileId);
+      const remaining = this.workspace.profiles.filter((p) => p.id !== profileId);
+      this.workspace.profiles = remaining;
+      if (this.storyboard && this.storyboard.profileId === profileId && remaining[0]) {
+        this.storyboard.profileId = remaining[0].id;
+        this.markDirty();
+      }
+      this.statusMessage = `Deleted profile "${profileId}"`;
+      return true;
+    } catch (e) {
+      this.errorMessage = `Failed deleting profile: ${e}`;
+      return false;
+    }
+  }
+
+  async refreshEpisodeExports() {
+    if (!this.episode) return;
+    try {
+      const exports = await api.listEpisodeExports(this.episode.episodeId);
+      this.episode = { ...this.episode, exportFiles: exports };
+      if (this.workspace) {
+        this.workspace = {
+          ...this.workspace,
+          episodes: this.workspace.episodes.map((ep) =>
+            ep.id === this.episode?.episodeId ? { ...ep, exportCount: exports.length } : ep
+          )
+        };
+      }
+    } catch (e) {
+      console.warn("Failed refreshing episode exports:", e);
+    }
+  }
+
+  async deleteEpisodeExport(episodeId: string, filePath: string): Promise<boolean> {
+    try {
+      await api.deleteExportFile(episodeId, filePath);
+      if (this.episode?.episodeId === episodeId) {
+        await this.refreshEpisodeExports();
+      } else if (this.workspace) {
+        await this.refreshWorkspace();
+      }
+      this.statusMessage = `Deleted export ${pathBasename(filePath)}`;
+      return true;
+    } catch (e) {
+      this.errorMessage = `Failed deleting export: ${e}`;
+      return false;
+    }
+  }
+
   // --- Imports & Audio Mastering ---
 
   async importWorkspaceAssets(
-    category: "music" | "sfx" | "textures" | "fonts",
+    category: "music" | "sfx" | "textures" | "fonts" | "logos",
     paths: string[]
   ): Promise<AssetFile[]> {
     if (!this.workspace || paths.length === 0) return [];
@@ -1564,7 +1841,8 @@ class EditorStore {
       music: "BGM track",
       sfx: "SFX file",
       textures: "texture",
-      fonts: "font"
+      fonts: "font",
+      logos: "logo"
     } as const;
     this.statusMessage = `Imported ${imported.length} ${labelMap[category]}${imported.length === 1 ? "" : "s"}`;
     return imported;

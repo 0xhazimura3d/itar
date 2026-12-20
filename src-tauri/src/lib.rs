@@ -16,14 +16,16 @@ use tauri::{Manager, State};
 use tokio::sync::RwLock;
 use updater::{check_for_updates, current_app_version, open_https_url, UpdateCheckResult};
 use workspace::{
-    create_episode, default_workspace_path, delete_episode, duplicate_episode,
-    import_file_into_episode, import_workspace_asset, load_episode, save_brand_profile,
-    save_dropped_bytes, save_storyboard, scan_workspace, AssetFile, LoadedEpisode,
+    create_episode, default_workspace_path, delete_brand_profile, delete_episode,
+    delete_export_file, duplicate_episode, import_file_into_episode, import_workspace_asset,
+    list_all_exports, list_episode_exports, load_episode, save_brand_profile, save_dropped_bytes,
+    save_storyboard, scan_workspace, AssetFile, LoadedEpisode, ProjectExportsGroup,
     WorkspaceOverview,
 };
 
 struct AppState {
     workspace_root: RwLock<PathBuf>,
+    resource_dir: RwLock<Option<PathBuf>>,
     server_port: u16,
     server_token: String,
     media_server_state: Arc<MediaServerState>,
@@ -56,16 +58,17 @@ async fn get_workspace_overview(
     state: State<'_, AppState>,
     workspace_path: Option<String>,
 ) -> Result<WorkspaceOverview, String> {
+    let res_dir = state.resource_dir.read().await.clone();
     if let Some(p) = workspace_path.filter(|s| !s.trim().is_empty()) {
         let pb = PathBuf::from(p);
-        let overview = scan_workspace(&pb, state.server_port, &state.server_token)?;
+        let overview = scan_workspace(&pb, state.server_port, &state.server_token, res_dir.as_deref())?;
         *state.workspace_root.write().await = pb.clone();
         state.media_server_state.set_root(pb).await;
         return Ok(overview);
     }
 
     let current = state.workspace_root.read().await.clone();
-    match scan_workspace(&current, state.server_port, &state.server_token) {
+    match scan_workspace(&current, state.server_port, &state.server_token, res_dir.as_deref()) {
         Ok(overview) => {
             state.media_server_state.set_root(current).await;
             Ok(overview)
@@ -74,7 +77,7 @@ async fn get_workspace_overview(
             let fallback = default_workspace_path();
             if fallback != current {
                 if let Ok(overview) =
-                    scan_workspace(&fallback, state.server_port, &state.server_token)
+                    scan_workspace(&fallback, state.server_port, &state.server_token, res_dir.as_deref())
                 {
                     *state.workspace_root.write().await = fallback.clone();
                     state.media_server_state.set_root(fallback).await;
@@ -112,6 +115,86 @@ async fn cmd_save_brand_profile(
 ) -> Result<(), String> {
     let root = state.workspace_root.read().await.clone();
     save_brand_profile(&root, &profile)
+}
+
+#[tauri::command]
+async fn cmd_delete_brand_profile(
+    state: State<'_, AppState>,
+    profile_id: String,
+) -> Result<(), String> {
+    let root = state.workspace_root.read().await.clone();
+    delete_brand_profile(&root, &profile_id)
+}
+
+#[tauri::command]
+async fn cmd_list_episode_exports(
+    state: State<'_, AppState>,
+    episode_id: String,
+) -> Result<Vec<AssetFile>, String> {
+    let root = state.workspace_root.read().await.clone();
+    list_episode_exports(&root, &episode_id)
+}
+
+#[tauri::command]
+async fn cmd_list_all_exports(
+    state: State<'_, AppState>,
+) -> Result<Vec<ProjectExportsGroup>, String> {
+    let root = state.workspace_root.read().await.clone();
+    list_all_exports(&root)
+}
+
+#[tauri::command]
+async fn cmd_delete_export_file(
+    state: State<'_, AppState>,
+    episode_id: String,
+    file_path: String,
+) -> Result<(), String> {
+    let root = state.workspace_root.read().await.clone();
+    delete_export_file(&root, &episode_id, &file_path)
+}
+
+#[tauri::command]
+async fn cmd_open_file_in_os(state: State<'_, AppState>, path: String) -> Result<(), String> {
+    let target = PathBuf::from(&path);
+    if !target.is_file() {
+        return Err("File does not exist".to_string());
+    }
+    let in_workspace = state.media_server_state.is_path_allowed(&target).await;
+    let in_exported = {
+        let canon_target = std::fs::canonicalize(&target).unwrap_or_else(|_| target.clone());
+        let dirs = state.exported_dirs.read().await;
+        dirs.iter().any(|d| {
+            let canon_d = std::fs::canonicalize(d).unwrap_or_else(|_| d.clone());
+            canon_target.starts_with(&canon_d)
+        })
+    };
+    if !in_workspace && !in_exported {
+        return Err("Refusing to open file outside workspace or export destinations".to_string());
+    }
+
+    #[cfg(target_os = "windows")]
+    let mut cmd = {
+        let mut c = std::process::Command::new("cmd");
+        c.args(["/C", "start", ""]);
+        c.arg(&target);
+        c
+    };
+    #[cfg(target_os = "macos")]
+    let mut cmd = {
+        let mut c = std::process::Command::new("open");
+        c.arg(&target);
+        c
+    };
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut cmd = {
+        let mut c = std::process::Command::new("xdg-open");
+        c.arg(&target);
+        c
+    };
+
+    cmd.spawn()
+        .map_err(|e| format!("Failed opening file: {e}"))?;
+    Ok(())
 }
 
 #[tauri::command]
@@ -400,6 +483,7 @@ pub fn run() {
 
     let app_state = AppState {
         workspace_root: RwLock::new(initial_root),
+        resource_dir: RwLock::new(None),
         server_port,
         server_token,
         media_server_state,
@@ -416,6 +500,14 @@ pub fn run() {
 
     builder
         .manage(app_state)
+        .setup(|app| {
+            if let Ok(res_dir) = app.path().resource_dir() {
+                let state = app.state::<AppState>();
+                let mut guard = state.resource_dir.blocking_write();
+                *guard = Some(res_dir);
+            }
+            Ok(())
+        })
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::Destroyed = event {
                 let state = window.state::<AppState>();
@@ -434,6 +526,11 @@ pub fn run() {
             cmd_load_episode,
             cmd_save_storyboard,
             cmd_save_brand_profile,
+            cmd_delete_brand_profile,
+            cmd_list_episode_exports,
+            cmd_list_all_exports,
+            cmd_delete_export_file,
+            cmd_open_file_in_os,
             cmd_create_episode,
             cmd_delete_episode,
             cmd_duplicate_episode,

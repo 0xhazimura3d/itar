@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
@@ -47,6 +48,18 @@ pub struct WorkspaceOverview {
     pub music: Vec<AssetFile>,
     pub sfx: Vec<AssetFile>,
     pub textures: Vec<AssetFile>,
+    pub logos: Vec<AssetFile>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectExportsGroup {
+    pub episode_id: String,
+    pub slug: String,
+    pub title: String,
+    pub format: String,
+    pub profile_id: String,
+    pub exports: Vec<AssetFile>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -323,6 +336,7 @@ pub fn ensure_workspace_dirs(root: &Path) -> Result<(), String> {
         "projects",
         "_brand/profiles",
         "_brand/fonts",
+        "_brand/logos",
         "_assets/music",
         "_assets/sfx",
         "_assets/textures",
@@ -332,6 +346,143 @@ pub fn ensure_workspace_dirs(root: &Path) -> Result<(), String> {
     }
     seed_default_profiles_if_empty(root);
     Ok(())
+}
+
+fn resolve_bundled_resources_dir(app_resource_dir: Option<&Path>) -> Option<PathBuf> {
+    if let Some(dir) = app_resource_dir {
+        let nested = dir.join("resources");
+        if nested.join("fonts").is_dir() || nested.join("music").is_dir() || nested.join("sfx").is_dir() {
+            return Some(nested);
+        }
+        if dir.join("fonts").is_dir() || dir.join("music").is_dir() || dir.join("sfx").is_dir() {
+            return Some(dir.to_path_buf());
+        }
+    }
+    let dev_candidate = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources");
+    if dev_candidate.is_dir() {
+        return Some(dev_candidate);
+    }
+    None
+}
+
+pub fn seed_bundled_assets(root: &Path, app_resource_dir: Option<&Path>) {
+    let Some(res_dir) = resolve_bundled_resources_dir(app_resource_dir) else {
+        return;
+    };
+    let manifest_path = root.join(".itar-seeded.json");
+    let mut seeded: HashSet<String> = fs::read_to_string(&manifest_path)
+        .ok()
+        .and_then(|txt| serde_json::from_str::<HashSet<String>>(&txt).ok())
+        .unwrap_or_default();
+
+    let mut changed = false;
+    let mappings: [(&str, &str, &str); 3] = [
+        ("fonts", "_brand/fonts", "font"),
+        ("music", "_assets/music", "audio"),
+        ("sfx", "_assets/sfx", "audio"),
+    ];
+
+    for (src_sub, dst_sub, expected_kind) in mappings {
+        let src_dir = res_dir.join(src_sub);
+        let Ok(entries) = fs::read_dir(&src_dir) else {
+            continue;
+        };
+        let dst_dir = root.join(dst_sub);
+        let _ = fs::create_dir_all(&dst_dir);
+
+        for entry in entries.flatten() {
+            let src_path = entry.path();
+            if !src_path.is_file() {
+                continue;
+            }
+            if classify_file(&src_path) != Some(expected_kind) {
+                continue;
+            }
+            let Some(fname) = src_path.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            if fname.starts_with('.') {
+                continue;
+            }
+            let key = format!("{src_sub}/{fname}");
+            if seeded.contains(&key) {
+                continue;
+            }
+            let dst_path = dst_dir.join(fname);
+            if !dst_path.exists() {
+                if fs::copy(&src_path, &dst_path).is_ok() {
+                    seeded.insert(key);
+                    changed = true;
+                }
+            } else {
+                // Already present in workspace — mark as seeded so we don't re-check or overwrite
+                seeded.insert(key);
+                changed = true;
+            }
+        }
+    }
+
+    if changed {
+        if let Ok(pretty) = serde_json::to_string_pretty(&seeded) {
+            let _ = fs::write(&manifest_path, pretty);
+        }
+    }
+}
+
+fn collect_exports_recursive(base: &Path, dir: &Path, out: &mut Vec<AssetFile>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Some(fname) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if fname.starts_with('.') {
+            continue;
+        }
+        if path.is_dir() {
+            collect_exports_recursive(base, &path, out);
+        } else if path.is_file() {
+            if let Some(kind) = classify_file(&path) {
+                if kind == "video" || kind == "image" {
+                    let meta = entry.metadata().ok();
+                    let size_bytes = meta.as_ref().map(|m| m.len()).unwrap_or(0);
+                    let modified_ms = meta
+                        .and_then(|m| m.modified().ok())
+                        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                        .map(|d| d.as_millis() as u64)
+                        .unwrap_or(0);
+                    let rel_name = path
+                        .strip_prefix(base)
+                        .ok()
+                        .map(|p| p.to_string_lossy().replace('\\', "/"))
+                        .unwrap_or_else(|| fname.to_string());
+                    out.push(AssetFile {
+                        name: rel_name,
+                        path: path.to_string_lossy().into_owned(),
+                        kind: kind.to_string(),
+                        size_bytes,
+                        modified_ms,
+                    });
+                }
+            }
+        }
+    }
+}
+
+pub fn list_exports_recursive(exports_dir: &Path) -> Vec<AssetFile> {
+    let mut items = Vec::new();
+    if exports_dir.is_dir() {
+        collect_exports_recursive(exports_dir, exports_dir, &mut items);
+    }
+    // Newest exports first, falling back to name ascending
+    items.sort_by(|a, b| {
+        b.modified_ms
+            .cmp(&a.modified_ms)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
+    items
 }
 
 fn classify_file(path: &Path) -> Option<&'static str> {
@@ -474,8 +625,10 @@ pub fn scan_workspace(
     root: &Path,
     server_port: u16,
     server_token: &str,
+    app_resource_dir: Option<&Path>,
 ) -> Result<WorkspaceOverview, String> {
     ensure_workspace_dirs(root)?;
+    seed_bundled_assets(root, app_resource_dir);
 
     // 1. Scan brand profiles
     let mut profiles: Vec<Value> = Vec::new();
@@ -526,7 +679,7 @@ pub fn scan_workspace(
             let audio_files = list_dir_assets(&ep_dir.join("02_audio"), &["audio"]);
             let srt_files = list_dir_assets(&ep_dir.join("01_script-srt"), &["srt"]);
             let visual_files = list_dir_assets(&ep_dir.join("03_ai-visuals"), &["image", "video"]);
-            let export_files = list_dir_assets(&ep_dir.join("07_exports"), &["video", "image"]);
+            let export_files = list_exports_recursive(&ep_dir.join("07_exports"));
             let visual_count = visual_files
                 .iter()
                 .filter(|f| !f.name.to_ascii_lowercase().ends_with(".svg"))
@@ -628,6 +781,7 @@ pub fn scan_workspace(
     let music = list_dir_assets(&root.join("_assets/music"), &["audio"]);
     let sfx = list_dir_assets(&root.join("_assets/sfx"), &["audio"]);
     let textures = list_dir_assets(&root.join("_assets/textures"), &["image"]);
+    let logos = list_dir_assets(&root.join("_brand/logos"), &["image"]);
 
     Ok(WorkspaceOverview {
         workspace_path: root.to_string_lossy().into_owned(),
@@ -639,6 +793,7 @@ pub fn scan_workspace(
         music,
         sfx,
         textures,
+        logos,
     })
 }
 
@@ -686,7 +841,7 @@ pub fn load_episode(root: &Path, episode_id: &str) -> Result<LoadedEpisode, Stri
     let audio_files = list_dir_assets(&ep_dir.join("02_audio"), &["audio"]);
     let srt_files = list_dir_assets(&ep_dir.join("01_script-srt"), &["srt"]);
     let visual_files = list_dir_assets(&ep_dir.join("03_ai-visuals"), &["image", "video"]);
-    let export_files = list_dir_assets(&ep_dir.join("07_exports"), &["video", "image"]);
+    let export_files = list_exports_recursive(&ep_dir.join("07_exports"));
 
     // Prefer mastered voiceover file if present, otherwise first audio file
     let active_audio_path = audio_files
@@ -753,6 +908,148 @@ pub fn save_brand_profile(root: &Path, profile: &Value) -> Result<(), String> {
     let pretty = serde_json::to_string_pretty(profile)
         .map_err(|e| format!("Failed serializing brand profile: {e}"))?;
     fs::write(&path, pretty).map_err(|e| format!("Failed saving brand profile: {e}"))?;
+    Ok(())
+}
+
+pub fn delete_brand_profile(root: &Path, profile_id: &str) -> Result<(), String> {
+    let safe_id: String = profile_id
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .collect();
+    if safe_id.is_empty() || safe_id != profile_id {
+        return Err("Invalid brand profile id".to_string());
+    }
+    let profiles_dir = root.join("_brand/profiles");
+    let count = fs::read_dir(&profiles_dir)
+        .ok()
+        .map(|entries| {
+            entries
+                .flatten()
+                .filter(|e| e.path().extension().and_then(|s| s.to_str()) == Some("json"))
+                .count()
+        })
+        .unwrap_or(0);
+    if count <= 1 {
+        return Err("Cannot delete the last remaining brand profile".to_string());
+    }
+    let target = profiles_dir.join(format!("{safe_id}.json"));
+    if !target.is_file() {
+        return Err(format!("Brand profile not found: {safe_id}"));
+    }
+    fs::remove_file(&target).map_err(|e| format!("Failed deleting brand profile: {e}"))?;
+    Ok(())
+}
+
+pub fn list_episode_exports(root: &Path, episode_id: &str) -> Result<Vec<AssetFile>, String> {
+    if episode_id.is_empty()
+        || episode_id.contains('/')
+        || episode_id.contains('\\')
+        || episode_id.contains("..")
+        || episode_id.starts_with('.')
+    {
+        return Err("Invalid episode identifier".to_string());
+    }
+    let ep_dir = root.join("projects").join(episode_id);
+    if !ep_dir.is_dir() {
+        return Err(format!("Episode not found: {episode_id}"));
+    }
+    Ok(list_exports_recursive(&ep_dir.join("07_exports")))
+}
+
+pub fn list_all_exports(root: &Path) -> Result<Vec<ProjectExportsGroup>, String> {
+    let projects_dir = root.join("projects");
+    let mut groups: Vec<ProjectExportsGroup> = Vec::new();
+    let Ok(entries) = fs::read_dir(&projects_dir) else {
+        return Ok(groups);
+    };
+    for entry in entries.flatten() {
+        let ep_dir = entry.path();
+        if !ep_dir.is_dir() {
+            continue;
+        }
+        let Some(ep_id) = ep_dir.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if ep_id.starts_with('_') || ep_id.starts_with('.') {
+            continue;
+        }
+        let exports = list_exports_recursive(&ep_dir.join("07_exports"));
+        if exports.is_empty() {
+            continue;
+        }
+        let sb: Option<Value> = fs::read_to_string(ep_dir.join("storyboard.json"))
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok());
+        let slug = sb
+            .as_ref()
+            .and_then(|s| s["slug"].as_str())
+            .unwrap_or(ep_id)
+            .to_string();
+        let title = sb
+            .as_ref()
+            .and_then(|s| {
+                let st = s["meta"]["seriesTitle"].as_str().unwrap_or("").trim();
+                let bt = s["meta"]["brandTitle"].as_str().unwrap_or("").trim();
+                if !st.is_empty() {
+                    Some(st.to_string())
+                } else if !bt.is_empty() {
+                    Some(bt.to_string())
+                } else {
+                    None
+                }
+            })
+            .unwrap_or_default();
+        let format = sb
+            .as_ref()
+            .and_then(|s| s["format"].as_str())
+            .unwrap_or("9x16")
+            .to_string();
+        let profile_id = sb
+            .as_ref()
+            .and_then(|s| s["profileId"].as_str())
+            .unwrap_or("cinematic-short")
+            .to_string();
+        groups.push(ProjectExportsGroup {
+            episode_id: ep_id.to_string(),
+            slug,
+            title,
+            format,
+            profile_id,
+            exports,
+        });
+    }
+    groups.sort_by(|a, b| {
+        let a_latest = a.exports.first().map(|e| e.modified_ms).unwrap_or(0);
+        let b_latest = b.exports.first().map(|e| e.modified_ms).unwrap_or(0);
+        b_latest
+            .cmp(&a_latest)
+            .then_with(|| b.episode_id.cmp(&a.episode_id))
+    });
+    Ok(groups)
+}
+
+pub fn delete_export_file(root: &Path, episode_id: &str, file_path: &str) -> Result<(), String> {
+    if episode_id.is_empty()
+        || episode_id.contains('/')
+        || episode_id.contains('\\')
+        || episode_id.contains("..")
+        || episode_id.starts_with('.')
+    {
+        return Err("Invalid episode identifier".to_string());
+    }
+    let exports_dir = root.join("projects").join(episode_id).join("07_exports");
+    if !exports_dir.is_dir() {
+        return Err("Exports folder does not exist".to_string());
+    }
+    let canon_exports = fs::canonicalize(&exports_dir)
+        .map_err(|e| format!("Failed resolving exports directory: {e}"))?;
+    let target = PathBuf::from(file_path);
+    let canon_target = fs::canonicalize(&target)
+        .map_err(|e| format!("Export file not found: {e}"))?;
+    if !canon_target.starts_with(&canon_exports) || !canon_target.is_file() {
+        return Err("Refusing to delete file outside project 07_exports folder".to_string());
+    }
+    fs::remove_file(&canon_target).map_err(|e| format!("Failed deleting export file: {e}"))?;
     Ok(())
 }
 
@@ -1110,7 +1407,7 @@ pub fn save_dropped_bytes(
 
 pub fn import_workspace_asset(
     root: &Path,
-    category: &str, // "music" | "sfx" | "textures" | "fonts"
+    category: &str, // "music" | "sfx" | "textures" | "fonts" | "logos"
     source_path: &str,
 ) -> Result<AssetFile, String> {
     let (rel_dir, expected_kind) = match category {
@@ -1118,6 +1415,7 @@ pub fn import_workspace_asset(
         "sfx" => ("_assets/sfx", "audio"),
         "textures" => ("_assets/textures", "image"),
         "fonts" => ("_brand/fonts", "font"),
+        "logos" => ("_brand/logos", "image"),
         _ => return Err(format!("Unsupported workspace asset category: {category}")),
     };
 
@@ -1196,4 +1494,102 @@ pub fn import_workspace_asset(
         size_bytes,
         modified_ms,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn make_temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("itar_ws_{name}_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("create temp dir");
+        dir
+    }
+
+    #[test]
+    fn test_seed_bundled_assets_once_and_respects_deletions() {
+        let root = make_temp_dir("seed");
+        let res = make_temp_dir("res");
+        fs::create_dir_all(res.join("fonts")).unwrap();
+        fs::create_dir_all(res.join("music")).unwrap();
+        fs::create_dir_all(res.join("sfx")).unwrap();
+        fs::write(res.join("fonts/TestAr-Bold.ttf"), b"font-bytes").unwrap();
+        fs::write(res.join("music/test_bgm.mp3"), b"bgm-bytes").unwrap();
+        fs::write(res.join("sfx/test_whoosh.m4a"), b"sfx-bytes").unwrap();
+
+        ensure_workspace_dirs(&root).unwrap();
+        // Pre-create an existing file with custom content to ensure non-destructive seeding
+        fs::write(root.join("_assets/music/test_bgm.mp3"), b"user-custom").unwrap();
+
+        seed_bundled_assets(&root, Some(&res));
+
+        assert_eq!(
+            fs::read(root.join("_brand/fonts/TestAr-Bold.ttf")).unwrap(),
+            b"font-bytes"
+        );
+        assert_eq!(
+            fs::read(root.join("_assets/music/test_bgm.mp3")).unwrap(),
+            b"user-custom"
+        );
+        assert_eq!(
+            fs::read(root.join("_assets/sfx/test_whoosh.m4a")).unwrap(),
+            b"sfx-bytes"
+        );
+
+        // If user deletes a seeded file, a subsequent seed must NOT re-spawn it
+        fs::remove_file(root.join("_assets/sfx/test_whoosh.m4a")).unwrap();
+        seed_bundled_assets(&root, Some(&res));
+        assert!(!root.join("_assets/sfx/test_whoosh.m4a").exists());
+
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&res);
+    }
+
+    #[test]
+    fn test_recursive_exports_and_safe_delete() {
+        let root = make_temp_dir("exports");
+        ensure_workspace_dirs(&root).unwrap();
+        let ep_id = create_episode(&root, "demo", "9x16", "cinematic-short", true, 30).unwrap();
+        let exp_dir = root.join("projects").join(&ep_id).join("07_exports");
+        fs::create_dir_all(exp_dir.join("9x16")).unwrap();
+        let f1 = exp_dir.join("root_render.mp4");
+        let f2 = exp_dir.join("9x16/nested_render.mp4");
+        let f3 = exp_dir.join("thumb.png");
+        fs::write(&f1, b"mp4-1").unwrap();
+        fs::write(&f2, b"mp4-2").unwrap();
+        fs::write(&f3, b"png-1").unwrap();
+
+        let listed = list_episode_exports(&root, &ep_id).unwrap();
+        assert_eq!(listed.len(), 3);
+        assert!(listed.iter().any(|a| a.name == "9x16/nested_render.mp4"));
+
+        let all = list_all_exports(&root).unwrap();
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0].exports.len(), 3);
+
+        // Deleting a file outside 07_exports must fail
+        let outside = root.join("projects").join(&ep_id).join("storyboard.json");
+        assert!(delete_export_file(&root, &ep_id, &outside.to_string_lossy()).is_err());
+
+        // Deleting a valid nested export must succeed
+        delete_export_file(&root, &ep_id, &f2.to_string_lossy()).unwrap();
+        assert!(!f2.exists());
+        assert_eq!(list_episode_exports(&root, &ep_id).unwrap().len(), 2);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn test_delete_brand_profile_guards_last_profile() {
+        let root = make_temp_dir("profiles");
+        ensure_workspace_dirs(&root).unwrap();
+        // Starter profiles seed 3 profiles
+        delete_brand_profile(&root, "cinematic-short").unwrap();
+        delete_brand_profile(&root, "evidence-board").unwrap();
+        // Attempting to delete the last remaining profile must fail
+        assert!(delete_brand_profile(&root, "editorial-cards").is_err());
+
+        let _ = fs::remove_dir_all(&root);
+    }
 }

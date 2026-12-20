@@ -13,6 +13,8 @@
     LayoutGrid,
     List,
     Monitor,
+    Palette,
+    Play,
     Plus,
     RefreshCw,
     Search,
@@ -24,9 +26,11 @@
   import { mediaUrl, pathBasename, videoFrameUrl } from "../api";
   import { editor } from "../editor.svelte";
   import type { BrandProfile, EpisodeSummary } from "../types";
+  import ExportsBrowser from "./ExportsBrowser.svelte";
   import Select, { type SelectOption } from "./ui/Select.svelte";
 
   type FormatFilter = "all" | "9x16" | "16x9";
+  type HomeSection = "projects" | "exports";
   type SortMode = "recent" | "modified" | "created" | "name";
   type ViewMode = "grid" | "list";
 
@@ -37,6 +41,8 @@
     { value: "name", label: "Name (A–Z)" }
   ];
 
+  let homeSection = $state<HomeSection>("projects");
+  let exportsProjectId = $state("");
   let formatFilter = $state<FormatFilter>("all");
   let sortMode = $state<SortMode>("recent");
   let viewMode = $state<ViewMode>("grid");
@@ -49,6 +55,12 @@
   let allEpisodes = $derived(editor.workspace?.episodes ?? []);
   let portraitCount = $derived(allEpisodes.filter((e) => e.format !== "16x9").length);
   let landscapeCount = $derived(allEpisodes.filter((e) => e.format === "16x9").length);
+  let totalExportCount = $derived(allEpisodes.reduce((sum, e) => sum + (e.exportCount || 0), 0));
+
+  function openProjectExports(epId = "") {
+    exportsProjectId = epId;
+    homeSection = "exports";
+  }
 
   let profileMap = $derived.by(() => {
     const map: Record<string, BrandProfile> = {};
@@ -271,13 +283,16 @@
         </div>
         <button
           type="button"
-          class="w-full px-2.5 py-2 rounded-lg text-xs flex items-center justify-between transition cursor-pointer {formatFilter === 'all'
+          class="w-full px-2.5 py-2 rounded-lg text-xs flex items-center justify-between transition cursor-pointer {homeSection === 'projects' && formatFilter === 'all'
             ? 'bg-white/10 text-white font-medium'
             : 'text-zinc-400 hover:text-zinc-200 hover:bg-white/5'}"
-          onclick={() => (formatFilter = "all")}
+          onclick={() => {
+            homeSection = "projects";
+            formatFilter = "all";
+          }}
         >
           <span class="flex items-center gap-2.5">
-            <Home class="w-3.5 h-3.5 {formatFilter === 'all' ? 'text-amber-300' : 'text-zinc-500'}" />
+            <Home class="w-3.5 h-3.5 {homeSection === 'projects' && formatFilter === 'all' ? 'text-amber-300' : 'text-zinc-500'}" />
             <span>Recent</span>
           </span>
           <span class="text-[11px] mono-num text-zinc-500">{allEpisodes.length}</span>
@@ -285,13 +300,16 @@
 
         <button
           type="button"
-          class="w-full px-2.5 py-2 rounded-lg text-xs flex items-center justify-between transition cursor-pointer {formatFilter === '9x16'
+          class="w-full px-2.5 py-2 rounded-lg text-xs flex items-center justify-between transition cursor-pointer {homeSection === 'projects' && formatFilter === '9x16'
             ? 'bg-white/10 text-white font-medium'
             : 'text-zinc-400 hover:text-zinc-200 hover:bg-white/5'}"
-          onclick={() => (formatFilter = "9x16")}
+          onclick={() => {
+            homeSection = "projects";
+            formatFilter = "9x16";
+          }}
         >
           <span class="flex items-center gap-2.5">
-            <Smartphone class="w-3.5 h-3.5 {formatFilter === '9x16' ? 'text-amber-300' : 'text-zinc-500'}" />
+            <Smartphone class="w-3.5 h-3.5 {homeSection === 'projects' && formatFilter === '9x16' ? 'text-amber-300' : 'text-zinc-500'}" />
             <span>9:16 Vertical</span>
           </span>
           <span class="text-[11px] mono-num text-zinc-500">{portraitCount}</span>
@@ -299,16 +317,49 @@
 
         <button
           type="button"
-          class="w-full px-2.5 py-2 rounded-lg text-xs flex items-center justify-between transition cursor-pointer {formatFilter === '16x9'
+          class="w-full px-2.5 py-2 rounded-lg text-xs flex items-center justify-between transition cursor-pointer {homeSection === 'projects' && formatFilter === '16x9'
             ? 'bg-white/10 text-white font-medium'
             : 'text-zinc-400 hover:text-zinc-200 hover:bg-white/5'}"
-          onclick={() => (formatFilter = "16x9")}
+          onclick={() => {
+            homeSection = "projects";
+            formatFilter = "16x9";
+          }}
         >
           <span class="flex items-center gap-2.5">
-            <Monitor class="w-3.5 h-3.5 {formatFilter === '16x9' ? 'text-amber-300' : 'text-zinc-500'}" />
+            <Monitor class="w-3.5 h-3.5 {homeSection === 'projects' && formatFilter === '16x9' ? 'text-amber-300' : 'text-zinc-500'}" />
             <span>16:9 Widescreen</span>
           </span>
           <span class="text-[11px] mono-num text-zinc-500">{landscapeCount}</span>
+        </button>
+
+        <div class="px-2.5 pt-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+          Studio
+        </div>
+
+        <button
+          type="button"
+          class="w-full px-2.5 py-2 rounded-lg text-xs flex items-center justify-between transition cursor-pointer text-zinc-300 hover:text-white hover:bg-white/6"
+          onclick={() => editor.openProfileStudio()}
+        >
+          <span class="flex items-center gap-2.5">
+            <Palette class="w-3.5 h-3.5 text-amber-400" />
+            <span>Brand Profiles</span>
+          </span>
+          <span class="text-[11px] mono-num text-zinc-500">{editor.workspace?.profiles.length ?? 0}</span>
+        </button>
+
+        <button
+          type="button"
+          class="w-full px-2.5 py-2 rounded-lg text-xs flex items-center justify-between transition cursor-pointer {homeSection === 'exports'
+            ? 'bg-white/10 text-white font-medium'
+            : 'text-zinc-300 hover:text-white hover:bg-white/6'}"
+          onclick={() => openProjectExports("")}
+        >
+          <span class="flex items-center gap-2.5">
+            <Film class="w-3.5 h-3.5 {homeSection === 'exports' ? 'text-amber-300' : 'text-sky-400'}" />
+            <span>Exported Videos</span>
+          </span>
+          <span class="text-[11px] mono-num text-zinc-500">{totalExportCount}</span>
         </button>
       </nav>
     </div>
@@ -392,8 +443,14 @@
     </div>
   </aside>
 
-  <!-- Main Recent Projects Canvas -->
+  <!-- Main Recent Projects / Exports Canvas -->
   <main class="flex-1 min-w-0 flex flex-col overflow-hidden">
+    {#if homeSection === "exports"}
+      <ExportsBrowser
+        initialProjectId={exportsProjectId}
+        onBackToProjects={() => (homeSection = "projects")}
+      />
+    {:else}
     <!-- Top Header / Search / Controls -->
     <header class="px-6 py-4 border-b border-white/8 bg-[#11131a]/80 flex flex-wrap items-center justify-between gap-3 shrink-0">
       <div class="flex items-baseline gap-2.5">
@@ -708,6 +765,20 @@
                     </span>
 
                     <div class="flex items-center gap-1.5 text-zinc-500 shrink-0">
+                      {#if ep.exportCount > 0}
+                        <button
+                          type="button"
+                          class="px-1.5 py-0.5 rounded bg-sky-500/15 hover:bg-sky-500/30 border border-sky-400/30 text-sky-300 text-[10px] mono-num flex items-center gap-1 cursor-pointer transition"
+                          title={`View ${ep.exportCount} exported file${ep.exportCount === 1 ? "" : "s"} for this project`}
+                          onclick={(e) => {
+                            e.stopPropagation();
+                            openProjectExports(ep.id);
+                          }}
+                        >
+                          <Play class="w-2.5 h-2.5 fill-current" />
+                          <span>{ep.exportCount}</span>
+                        </button>
+                      {/if}
                       <span
                         class={ep.hasAudio ? "text-emerald-400" : "text-zinc-700"}
                         title={ep.hasAudio ? "Voiceover audio loaded" : "No audio"}
@@ -830,6 +901,20 @@
 
                 <!-- Assets -->
                 <div class="flex items-center gap-2">
+                  {#if ep.exportCount > 0}
+                    <button
+                      type="button"
+                      class="px-1.5 py-0.5 rounded bg-sky-500/15 hover:bg-sky-500/30 border border-sky-400/30 text-sky-300 text-[10px] mono-num flex items-center gap-1 cursor-pointer transition"
+                      title={`View ${ep.exportCount} exported file${ep.exportCount === 1 ? "" : "s"}`}
+                      onclick={(e) => {
+                        e.stopPropagation();
+                        openProjectExports(ep.id);
+                      }}
+                    >
+                      <Play class="w-2.5 h-2.5 fill-current" />
+                      <span>{ep.exportCount}</span>
+                    </button>
+                  {/if}
                   <span class={ep.hasAudio ? "text-emerald-400" : "text-zinc-700"} title="Audio">
                     <FileAudio class="w-3.5 h-3.5" />
                   </span>
@@ -874,6 +959,7 @@
         </div>
       {/if}
     </div>
+    {/if}
   </main>
 </div>
 

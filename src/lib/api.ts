@@ -5,6 +5,7 @@ import type {
   DependencyStatus,
   LoadedEpisode,
   MediaProbe,
+  ProjectExportsGroup,
   Storyboard,
   UpdateCheckResult,
   VideoPreviewInfo,
@@ -72,6 +73,21 @@ export const api = {
   saveBrandProfile: (profile: BrandProfile) =>
     invoke<void>("cmd_save_brand_profile", { profile }),
 
+  deleteBrandProfile: (profileId: string) =>
+    invoke<void>("cmd_delete_brand_profile", { profileId }),
+
+  listEpisodeExports: (episodeId: string) =>
+    invoke<AssetFile[]>("cmd_list_episode_exports", { episodeId }),
+
+  listAllExports: () =>
+    invoke<ProjectExportsGroup[]>("cmd_list_all_exports"),
+
+  deleteExportFile: (episodeId: string, filePath: string) =>
+    invoke<void>("cmd_delete_export_file", { episodeId, filePath }),
+
+  openFileInOs: (path: string) =>
+    invoke<void>("cmd_open_file_in_os", { path }),
+
   createEpisode: (
     slug: string,
     format: "9x16" | "16x9",
@@ -104,7 +120,7 @@ export const api = {
     }),
 
   importWorkspaceAsset: (
-    category: "music" | "sfx" | "textures" | "fonts",
+    category: "music" | "sfx" | "textures" | "fonts" | "logos",
     sourcePath: string
   ) =>
     invoke<AssetFile>("cmd_import_workspace_asset", {

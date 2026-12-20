@@ -4,44 +4,75 @@ import type {
   ThumbnailAlign,
   ThumbnailBgMode,
   ThumbnailConfig,
+  ThumbnailGradientType,
+  ThumbnailHighlightStyle,
   ThumbnailLayout,
   ThumbnailPositionY,
   ThumbnailScrimStyle
 } from "../types";
-import { drawMontasironTopLogo } from "./brandOutroRenderer";
+import { drawProfileLogo, type RenderContextData } from "./canvasRenderer";
 import { isVideoFilename, type MediaCache } from "./mediaCache";
-import type { RenderContextData } from "./canvasRenderer";
 
 export interface ResolvedThumbnailConfig {
   enabled: boolean;
   layout: ThumbnailLayout;
   title: string;
   highlightText: string;
+  highlightStyle: ThumbnailHighlightStyle;
+  highlightTextColor: string;
   subtitle: string;
   badgeText: string;
   bgMode: ThumbnailBgMode;
   bgMediaFile: string;
   bgVideoTimeSec: number;
   bgColor: string;
+  bgGradientStart: string;
+  bgGradientEnd: string;
+  bgGradientAngle: number;
+  bgGradientType: ThumbnailGradientType;
   bgScale: number;
   bgCropX: number;
   bgCropY: number;
+  gradeBrightness: number;
+  gradeContrast: number;
+  gradeSaturation: number;
+  gradeTintColor: string;
+  gradeTintOpacity: number;
+  gradeGrain: number;
+  gradeVignette: number;
   scrimStyle: ThumbnailScrimStyle;
   dimOpacity: number;
   blurPx: number;
   positionY: ThumbnailPositionY;
+  offsetX: number;
   offsetY: number;
   align: ThumbnailAlign;
   fontFamily: string;
+  titleWeight: number;
+  subtitleFontFamily: string;
+  subtitleWeight: number;
   titleSize: number;
   subtitleSize: number;
+  badgeSize: number;
   lineHeight: number;
+  letterSpacing: number;
+  titleRotation: number;
   textColor: string;
+  subtitleColor: string;
   accentColor: string;
+  badgeBgColor: string;
+  badgeTextColor: string;
   strokeColor: string;
   strokeWidth: number;
   shadowStrength: number;
+  titleGlowColor: string;
+  titleGlowBlur: number;
+  titleBoxEnabled: boolean;
+  titleBoxColor: string;
+  titleBoxOpacity: number;
+  titleBoxRadius: number;
   showLogo: boolean;
+  logoScalePct: number;
   showFrameBorder: boolean;
   exportedFile: string;
 }
@@ -50,6 +81,7 @@ const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v
 const RTL_RE = /[\u0590-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
 
 let blurScratchCanvas: HTMLCanvasElement | null = null;
+let grainTileCanvas: HTMLCanvasElement | null = null;
 
 function getBlurScratch(w: number, h: number): HTMLCanvasElement {
   if (!blurScratchCanvas) {
@@ -62,6 +94,47 @@ function getBlurScratch(w: number, h: number): HTMLCanvasElement {
   return blurScratchCanvas;
 }
 
+function getGrainTile(): HTMLCanvasElement {
+  if (grainTileCanvas) return grainTileCanvas;
+  const c = document.createElement("canvas");
+  c.width = 160;
+  c.height = 160;
+  const gctx = c.getContext("2d");
+  if (gctx) {
+    const img = gctx.createImageData(160, 160);
+    let seed = 1337;
+    for (let i = 0; i < img.data.length; i += 4) {
+      seed = (seed * 16807) % 2147483647;
+      const v = (seed & 0xff);
+      img.data[i] = v;
+      img.data[i + 1] = v;
+      img.data[i + 2] = v;
+      img.data[i + 3] = 255;
+    }
+    gctx.putImageData(img, 0, 0);
+  }
+  grainTileCanvas = c;
+  return c;
+}
+
+function hexLuminance(hex: string): number {
+  const clean = hex.trim().replace(/^#/, "");
+  if (clean.length !== 6) return 0.5;
+  const r = parseInt(clean.slice(0, 2), 16) / 255;
+  const g = parseInt(clean.slice(2, 4), 16) / 255;
+  const b = parseInt(clean.slice(4, 6), 16) / 255;
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function hexToRgba(hex: string, alpha: number): string {
+  const clean = hex.trim().replace(/^#/, "");
+  if (clean.length !== 6) return `rgba(12, 13, 18, ${alpha.toFixed(3)})`;
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${clamp(alpha, 0, 1).toFixed(3)})`;
+}
+
 export function resolveThumbnailConfig(
   storyboard: Storyboard,
   profile: BrandProfile,
@@ -71,37 +144,82 @@ export function resolveThumbnailConfig(
   const raw: ThumbnailConfig = storyboard.meta?.thumbnail ?? {};
   const title = (raw.title ?? storyboard.meta?.seriesTitle ?? "").trim();
   const badgeText = (raw.badgeText ?? storyboard.meta?.partBadge ?? "").trim();
+  const accent = raw.accentColor ?? profile.color.accentPrimary ?? "#F5C518";
+  const defaultTitleFont = raw.fontFamily ?? (profile.typography?.displayAr || profile.typography?.bodyUi || "Cairo");
+  const subtitleSize = clamp(raw.subtitleSize ?? (isPortrait ? 38 : 28), 16, 96);
 
   return {
     enabled: raw.enabled ?? showCoverFrame0Fallback,
     layout: raw.layout ?? "cinematic",
     title,
     highlightText: (raw.highlightText ?? "").trim(),
+    highlightStyle: raw.highlightStyle ?? "text-color",
+    highlightTextColor:
+      raw.highlightTextColor ?? (hexLuminance(accent) > 0.55 ? "#0C0C0B" : "#FAF4E8"),
     subtitle: (raw.subtitle ?? "").trim(),
     badgeText,
     bgMode: raw.bgMode ?? "frame0",
     bgMediaFile: raw.bgMediaFile ?? "",
     bgVideoTimeSec: raw.bgVideoTimeSec ?? 0.5,
     bgColor: raw.bgColor ?? profile.color.carbon ?? "#0C0C0B",
+    bgGradientStart: raw.bgGradientStart ?? (profile.color.carbon || "#101423"),
+    bgGradientEnd: raw.bgGradientEnd ?? (profile.color.accentSecondary || "#3B0D18"),
+    bgGradientAngle: clamp(raw.bgGradientAngle ?? 135, 0, 360),
+    bgGradientType: raw.bgGradientType ?? "linear",
     bgScale: clamp(raw.bgScale ?? 1.0, 0.5, 3.0),
     bgCropX: clamp(raw.bgCropX ?? 0, -500, 500),
     bgCropY: clamp(raw.bgCropY ?? 0, -500, 500),
+    gradeBrightness: clamp(raw.gradeBrightness ?? 1.0, 0.5, 1.8),
+    gradeContrast: clamp(raw.gradeContrast ?? 1.0, 0.5, 1.8),
+    gradeSaturation: clamp(raw.gradeSaturation ?? 1.0, 0, 2.0),
+    gradeTintColor: raw.gradeTintColor ?? accent,
+    gradeTintOpacity: clamp(raw.gradeTintOpacity ?? 0, 0, 0.75),
+    gradeGrain: clamp(raw.gradeGrain ?? 0, 0, 0.4),
+    gradeVignette: clamp(raw.gradeVignette ?? 0, 0, 1.0),
     scrimStyle: raw.scrimStyle ?? "center-radial",
     dimOpacity: clamp(raw.dimOpacity ?? 0.42, 0, 0.92),
     blurPx: clamp(raw.blurPx ?? 0, 0, 24),
     positionY: raw.positionY ?? "center",
+    offsetX: clamp(raw.offsetX ?? 0, -450, 450),
     offsetY: clamp(raw.offsetY ?? 0, -450, 450),
     align: raw.align ?? "center",
-    fontFamily: raw.fontFamily ?? (profile.typography?.bodyUi || "IBM Plex Sans Arabic"),
-    titleSize: clamp(raw.titleSize ?? (isPortrait ? 88 : 66), 32, 160),
-    subtitleSize: clamp(raw.subtitleSize ?? (isPortrait ? 38 : 28), 18, 84),
-    lineHeight: clamp(raw.lineHeight ?? 1.24, 0.95, 1.65),
+    fontFamily: defaultTitleFont,
+    titleWeight: clamp(raw.titleWeight ?? 800, 400, 900),
+    subtitleFontFamily: raw.subtitleFontFamily ?? "",
+    subtitleWeight: clamp(raw.subtitleWeight ?? 600, 400, 900),
+    titleSize: clamp(raw.titleSize ?? (isPortrait ? 88 : 66), 24, 180),
+    subtitleSize,
+    badgeSize: clamp(raw.badgeSize ?? Math.round(clamp(subtitleSize * 0.78, 18, 42)), 14, 64),
+    lineHeight: clamp(raw.lineHeight ?? 1.24, 0.95, 1.8),
+    letterSpacing: clamp(raw.letterSpacing ?? 0, -4, 16),
+    titleRotation: clamp(raw.titleRotation ?? 0, -15, 15),
     textColor: raw.textColor ?? profile.captions?.pillText ?? "#FAF4E8",
-    accentColor: raw.accentColor ?? profile.color.accentPrimary ?? "#F5C518",
+    subtitleColor: raw.subtitleColor ?? "",
+    accentColor: accent,
+    badgeBgColor: raw.badgeBgColor ?? "",
+    badgeTextColor: raw.badgeTextColor ?? "",
     strokeColor: raw.strokeColor ?? profile.captions?.strokeColor ?? "#0C0C0B",
-    strokeWidth: clamp(raw.strokeWidth ?? 4, 0, 16),
+    strokeWidth: clamp(raw.strokeWidth ?? 4, 0, 18),
     shadowStrength: clamp(raw.shadowStrength ?? 0.85, 0, 1),
-    showLogo: raw.showLogo ?? Boolean(profile.cinematic?.showTopLogo),
+    titleGlowColor: raw.titleGlowColor ?? accent,
+    titleGlowBlur: clamp(raw.titleGlowBlur ?? 0, 0, 60),
+    titleBoxEnabled: Boolean(raw.titleBoxEnabled),
+    titleBoxColor: raw.titleBoxColor ?? "#0C0D12",
+    titleBoxOpacity: clamp(raw.titleBoxOpacity ?? 0.75, 0, 1),
+    titleBoxRadius: clamp(raw.titleBoxRadius ?? 20, 0, 48),
+    showLogo:
+      raw.showLogo ??
+      Boolean(
+        (profile.logo?.mode && profile.logo.mode !== "none") || profile.cinematic?.showTopLogo
+      ),
+    logoScalePct: clamp(
+      raw.logoScalePct ??
+        (isPortrait
+          ? profile.logo?.widthPct9x16 ?? profile.cinematic?.topLogoWidthPct9x16 ?? 23
+          : profile.logo?.widthPct16x9 ?? profile.cinematic?.topLogoWidthPct16x9 ?? 12),
+      6,
+      60
+    ),
     showFrameBorder: raw.showFrameBorder ?? false,
     exportedFile: raw.exportedFile ?? ""
   };
@@ -111,7 +229,6 @@ export function shouldRenderThumbnail(data: RenderContextData, timeSec: number):
   if (data.forceThumbnailPreview) return true;
   const cfg = resolveThumbnailConfig(data.storyboard, data.profile, Boolean(data.showCoverFrame0));
   if (!cfg.enabled || timeSec >= 0.04) return false;
-  // Render at frame 0 if enabled AND user customized content or non-default bg/frame
   return Boolean(
     cfg.title ||
       cfg.subtitle ||
@@ -140,7 +257,24 @@ function drawRoundedRectPath(
 }
 
 function buildFont(family: string, weight: number, size: number): string {
-  return `${weight} ${Math.round(size)}px "${family}", "IBM Plex Sans Arabic", "Amiri", "Inter", sans-serif`;
+  return `${weight} ${Math.round(size)}px "${family}", "Cairo", "IBM Plex Sans Arabic", "Amiri", "Inter", sans-serif`;
+}
+
+function buildFilterChain(cfg: ResolvedThumbnailConfig): string {
+  const parts: string[] = [];
+  if (Math.abs(cfg.gradeBrightness - 1) > 0.01) {
+    parts.push(`brightness(${cfg.gradeBrightness.toFixed(2)})`);
+  }
+  if (Math.abs(cfg.gradeContrast - 1) > 0.01) {
+    parts.push(`contrast(${cfg.gradeContrast.toFixed(2)})`);
+  }
+  if (Math.abs(cfg.gradeSaturation - 1) > 0.01) {
+    parts.push(`saturate(${cfg.gradeSaturation.toFixed(2)})`);
+  }
+  if (cfg.blurPx > 0.2) {
+    parts.push(`blur(${cfg.blurPx.toFixed(1)}px)`);
+  }
+  return parts.length ? parts.join(" ") : "none";
 }
 
 function wrapMultilineText(
@@ -258,7 +392,6 @@ function drawScrim(
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, width, height);
   } else {
-    // center-radial cinematic vignette
     const maxR = Math.hypot(width, height) * 0.62;
     const g = ctx.createRadialGradient(width / 2, height / 2, maxR * 0.12, width / 2, height / 2, maxR);
     g.addColorStop(0, `rgba(0, 0, 0, ${(dimOpacity * 0.55).toFixed(3)})`);
@@ -268,6 +401,47 @@ function drawScrim(
     ctx.fillRect(0, 0, width, height);
   }
   ctx.restore();
+}
+
+function drawPostGrading(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  cfg: ResolvedThumbnailConfig
+) {
+  // Color tint wash
+  if (cfg.gradeTintOpacity > 0.005) {
+    ctx.save();
+    ctx.globalAlpha = cfg.gradeTintOpacity;
+    ctx.fillStyle = cfg.gradeTintColor;
+    ctx.fillRect(0, 0, width, height);
+    ctx.restore();
+  }
+
+  // Extra edge vignette
+  if (cfg.gradeVignette > 0.01) {
+    ctx.save();
+    const maxR = Math.hypot(width, height) * 0.58;
+    const g = ctx.createRadialGradient(width / 2, height / 2, maxR * 0.32, width / 2, height / 2, maxR);
+    g.addColorStop(0, "rgba(0, 0, 0, 0)");
+    g.addColorStop(1, `rgba(0, 0, 0, ${(cfg.gradeVignette * 0.88).toFixed(3)})`);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, width, height);
+    ctx.restore();
+  }
+
+  // Subtle film grain texture
+  if (cfg.gradeGrain > 0.005) {
+    ctx.save();
+    ctx.globalAlpha = cfg.gradeGrain * 0.45;
+    ctx.globalCompositeOperation = "overlay";
+    const pattern = ctx.createPattern(getGrainTile(), "repeat");
+    if (pattern) {
+      ctx.fillStyle = pattern;
+      ctx.fillRect(0, 0, width, height);
+    }
+    ctx.restore();
+  }
 }
 
 function drawFrameBorder(
@@ -285,7 +459,6 @@ function drawFrameBorder(
   ctx.lineWidth = 2;
   ctx.strokeRect(pad, pad, width - pad * 2, height - pad * 2);
 
-  // Crisp corner brackets
   ctx.globalAlpha = 0.92;
   ctx.lineWidth = 5;
   ctx.lineCap = "square";
@@ -310,9 +483,12 @@ function drawHighlightedLine(
   line: string,
   anchorX: number,
   y: number,
+  fontSize: number,
   align: ThumbnailAlign,
   textColor: string,
   accentColor: string,
+  highlightTextColor: string,
+  highlightStyle: ThumbnailHighlightStyle,
   strokeColor: string,
   strokeWidth: number,
   highlightTokens: Set<string>
@@ -348,21 +524,62 @@ function drawHighlightedLine(
   ctx.textBaseline = "middle";
   ctx.direction = isRtl ? "rtl" : "ltr";
 
+  const drawWord = (w: string, wWidth: number, wordCenterX: number, edgeX: number, isHi: boolean) => {
+    if (isHi && highlightStyle === "marker-pill") {
+      ctx.save();
+      ctx.shadowColor = "transparent";
+      const padX = Math.round(fontSize * 0.2);
+      const pillH = Math.round(fontSize * 1.16);
+      ctx.fillStyle = accentColor;
+      drawRoundedRectPath(
+        ctx,
+        wordCenterX - wWidth / 2 - padX,
+        y - pillH / 2,
+        wWidth + padX * 2,
+        pillH,
+        Math.max(10, Math.round(fontSize * 0.14))
+      );
+      ctx.fill();
+      ctx.restore();
+    } else if (isHi && highlightStyle === "underline") {
+      ctx.save();
+      ctx.shadowColor = "transparent";
+      const barH = Math.max(6, Math.round(fontSize * 0.11));
+      ctx.fillStyle = accentColor;
+      drawRoundedRectPath(
+        ctx,
+        wordCenterX - wWidth / 2,
+        y + fontSize * 0.42,
+        wWidth,
+        barH,
+        barH / 2
+      );
+      ctx.fill();
+      ctx.restore();
+    }
+
+    if (strokeWidth > 0 && !(isHi && highlightStyle === "marker-pill")) {
+      ctx.lineWidth = strokeWidth * 2;
+      ctx.lineJoin = "round";
+      ctx.strokeStyle = strokeColor;
+      ctx.strokeText(w, edgeX, y);
+    }
+
+    ctx.fillStyle = isHi
+      ? highlightStyle === "marker-pill"
+        ? highlightTextColor
+        : accentColor
+      : textColor;
+    ctx.fillText(w, edgeX, y);
+  };
+
   if (isRtl) {
-    // Place words from right edge to left edge
     let cursorX = startLeft + totalW;
     ctx.textAlign = "right";
     for (let i = 0; i < words.length; i++) {
       const w = words[i];
       const isHi = highlightTokens.has(normalizeToken(w));
-      if (strokeWidth > 0) {
-        ctx.lineWidth = strokeWidth * 2;
-        ctx.lineJoin = "round";
-        ctx.strokeStyle = strokeColor;
-        ctx.strokeText(w, cursorX, y);
-      }
-      ctx.fillStyle = isHi ? accentColor : textColor;
-      ctx.fillText(w, cursorX, y);
+      drawWord(w, widths[i], cursorX - widths[i] / 2, cursorX, isHi);
       cursorX -= widths[i] + spaceW;
     }
   } else {
@@ -371,14 +588,7 @@ function drawHighlightedLine(
     for (let i = 0; i < words.length; i++) {
       const w = words[i];
       const isHi = highlightTokens.has(normalizeToken(w));
-      if (strokeWidth > 0) {
-        ctx.lineWidth = strokeWidth * 2;
-        ctx.lineJoin = "round";
-        ctx.strokeStyle = strokeColor;
-        ctx.strokeText(w, cursorX, y);
-      }
-      ctx.fillStyle = isHi ? accentColor : textColor;
-      ctx.fillText(w, cursorX, y);
+      drawWord(w, widths[i], cursorX + widths[i] / 2, cursorX, isHi);
       cursorX += widths[i] + spaceW;
     }
   }
@@ -392,13 +602,13 @@ export function drawThumbnailOverlay(
   const { width, height, profile, storyboard } = data;
   const isPortrait = storyboard.format === "9x16";
   const cfg = resolveThumbnailConfig(storyboard, profile, Boolean(data.showCoverFrame0));
+  const filterChain = buildFilterChain(cfg);
 
-  // 1. Background layer (solid, custom media, or existing frame 0 with optional blur)
+  // 1. Background layer (solid, gradient, custom media, or existing frame 0 with optional grading/blur)
   if (cfg.bgMode === "solid") {
     ctx.save();
     ctx.fillStyle = cfg.bgColor;
     ctx.fillRect(0, 0, width, height);
-    // Subtle atmospheric radial accent glow
     const glow = ctx.createRadialGradient(
       width / 2,
       height * 0.42,
@@ -412,15 +622,31 @@ export function drawThumbnailOverlay(
     ctx.fillStyle = glow;
     ctx.fillRect(0, 0, width, height);
     ctx.restore();
+  } else if (cfg.bgMode === "gradient") {
+    ctx.save();
+    let grad: CanvasGradient;
+    if (cfg.bgGradientType === "radial") {
+      const r = Math.hypot(width, height) * 0.65;
+      grad = ctx.createRadialGradient(width * 0.5, height * 0.42, r * 0.05, width * 0.5, height * 0.5, r);
+    } else {
+      const rad = ((cfg.bgGradientAngle - 90) * Math.PI) / 180;
+      const halfDiag = Math.hypot(width, height) * 0.5;
+      const dx = Math.cos(rad) * halfDiag;
+      const dy = Math.sin(rad) * halfDiag;
+      grad = ctx.createLinearGradient(width / 2 - dx, height / 2 - dy, width / 2 + dx, height / 2 + dy);
+    }
+    grad.addColorStop(0, cfg.bgGradientStart);
+    grad.addColorStop(1, cfg.bgGradientEnd);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, width, height);
+    ctx.restore();
   } else if (cfg.bgMode === "media") {
     ctx.save();
     ctx.fillStyle = cfg.bgColor;
     ctx.fillRect(0, 0, width, height);
     const img = resolveThumbnailMediaImage(cfg, data, cache);
     if (img && img.naturalWidth > 0) {
-      if (cfg.blurPx > 0.2) {
-        ctx.filter = `blur(${cfg.blurPx.toFixed(1)}px)`;
-      }
+      ctx.filter = filterChain;
       drawCoverImageFitted(
         ctx,
         img,
@@ -435,8 +661,7 @@ export function drawThumbnailOverlay(
       ctx.filter = "none";
     }
     ctx.restore();
-  } else if (cfg.blurPx > 0.2) {
-    // Blur the existing Frame 0 background cleanly via offscreen copy
+  } else if (filterChain !== "none") {
     const scratch = getBlurScratch(ctx.canvas.width, ctx.canvas.height);
     const sctx = scratch.getContext("2d");
     if (sctx) {
@@ -444,74 +669,78 @@ export function drawThumbnailOverlay(
       sctx.drawImage(ctx.canvas, 0, 0);
       ctx.save();
       ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.filter = `blur(${cfg.blurPx.toFixed(1)}px)`;
-      // Slight overscan prevents dark transparent blur edge halo
+      ctx.filter = filterChain;
       const pad = Math.ceil(cfg.blurPx * 2);
-      ctx.drawImage(
-        scratch,
-        -pad,
-        -pad,
-        scratch.width + pad * 2,
-        scratch.height + pad * 2
-      );
+      ctx.drawImage(scratch, -pad, -pad, scratch.width + pad * 2, scratch.height + pad * 2);
       ctx.restore();
     }
   }
 
-  // 2. Scrim / Lighting overlay
+  // 2. Scrim + Post Grading (Tint, Vignette, Grain)
   drawScrim(ctx, width, height, cfg.scrimStyle, cfg.dimOpacity);
+  drawPostGrading(ctx, width, height, cfg);
 
   // 3. Optional Frame Border
   if (cfg.showFrameBorder) {
     drawFrameBorder(ctx, width, height, cfg.accentColor, isPortrait);
   }
 
-  // 4. Optional Persistent Montasiron Top Logo
+  // 4. Optional Brand Logo (respects custom uploaded logo OR built-in Montasiron)
   if (cfg.showLogo) {
-    const pct = isPortrait
-      ? profile.cinematic?.topLogoWidthPct9x16 ?? 23
-      : profile.cinematic?.topLogoWidthPct16x9 ?? 12;
-    drawMontasironTopLogo(ctx, width, height, pct);
+    drawProfileLogo(ctx, data, cache, cfg.logoScalePct);
   }
 
   // 5. Text & Layout Lockup
   const hasAnyText = Boolean(cfg.title || cfg.subtitle || cfg.badgeText);
   if (!hasAnyText) return;
 
-  const sidePad = isPortrait ? 92 : 140;
+  const sidePad = isPortrait ? 88 : 132;
+  const isSplit = cfg.layout === "split-card";
   const maxTextW =
-    cfg.layout === "editorial-box" || cfg.layout === "evidence-dossier"
-      ? width - sidePad * 2 - 72
-      : width - sidePad * 2;
+    isSplit && !isPortrait
+      ? width * 0.46 - 80
+      : cfg.layout === "editorial-box" || cfg.layout === "evidence-dossier"
+        ? width - sidePad * 2 - 72
+        : width - sidePad * 2;
 
-  const titleFont = buildFont(cfg.fontFamily, 800, cfg.titleSize);
-  const subFont = buildFont(cfg.fontFamily, 600, cfg.subtitleSize);
-  const badgeFontSize = Math.round(clamp(cfg.subtitleSize * 0.78, 18, 42));
-  const badgeFont = buildFont(cfg.fontFamily, 700, badgeFontSize);
+  const titleFont = buildFont(cfg.fontFamily, cfg.titleWeight, cfg.titleSize);
+  const subFontFam = cfg.subtitleFontFamily || cfg.fontFamily;
+  const subFont = buildFont(subFontFam, cfg.subtitleWeight, cfg.subtitleSize);
+  const badgeFont = buildFont(cfg.fontFamily, 800, cfg.badgeSize);
 
   ctx.save();
+  if (cfg.letterSpacing !== 0 && "letterSpacing" in ctx) {
+    (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = `${cfg.letterSpacing}px`;
+  }
+
   ctx.font = titleFont;
   const titleLines = cfg.title ? wrapMultilineText(ctx, cfg.title, maxTextW) : [];
   const titleLineH = cfg.titleSize * cfg.lineHeight;
   const titleBlockH = titleLines.length * titleLineH;
+  const maxTitleLineW = titleLines.reduce((m, l) => Math.max(m, ctx.measureText(l).width), 0);
 
   ctx.font = subFont;
   const subLines = cfg.subtitle ? wrapMultilineText(ctx, cfg.subtitle, maxTextW) : [];
   const subLineH = cfg.subtitleSize * 1.32;
   const subBlockH = subLines.length * subLineH;
+  const maxSubLineW = subLines.reduce((m, l) => Math.max(m, ctx.measureText(l).width), 0);
 
   ctx.font = badgeFont;
   const badgePadX = isPortrait ? 30 : 24;
-  const badgeH = cfg.badgeText ? Math.round(badgeFontSize * 1.75) : 0;
+  const badgeH = cfg.badgeText ? Math.round(cfg.badgeSize * 1.75) : 0;
   const badgeW = cfg.badgeText ? Math.min(maxTextW, ctx.measureText(cfg.badgeText).width + badgePadX * 2) : 0;
 
   const gapBadge = cfg.badgeText && (titleLines.length || subLines.length) ? Math.round(cfg.titleSize * 0.34) : 0;
-  const gapSub = titleLines.length && subLines.length ? Math.round(cfg.subtitleSize * 0.75) : 0;
+  const gapSub = titleLines.length && subLines.length ? Math.round(cfg.subtitleSize * 0.72) : 0;
   const totalBlockH = badgeH + gapBadge + titleBlockH + gapSub + subBlockH;
 
   // Vertical anchor Y (center of block)
   let blockCenterY = height * 0.5;
-  if (cfg.positionY === "top") {
+  if (cfg.layout === "minimal-top") {
+    blockCenterY = (cfg.showLogo ? height * 0.28 : height * 0.16) + totalBlockH * 0.45;
+  } else if (cfg.layout === "breaking-banner") {
+    blockCenterY = height - (isPortrait ? 340 : 185) - totalBlockH * 0.25;
+  } else if (cfg.positionY === "top") {
     blockCenterY = (cfg.showLogo ? height * 0.29 : height * 0.22) + totalBlockH * 0.25;
   } else if (cfg.positionY === "bottom") {
     blockCenterY = height - (isPortrait ? 310 : 145) - totalBlockH / 2;
@@ -519,19 +748,44 @@ export function drawThumbnailOverlay(
   blockCenterY += cfg.offsetY;
 
   const topY = blockCenterY - totalBlockH / 2;
-  let anchorX = width / 2;
-  if (cfg.align === "right") anchorX = width - sidePad;
-  else if (cfg.align === "left") anchorX = sidePad;
+  let anchorX = width / 2 + cfg.offsetX;
+  if (isSplit && !isPortrait) {
+    const isRtl = RTL_RE.test(cfg.title || cfg.subtitle || "");
+    const panelW = width * 0.48;
+    const panelX = isRtl ? width - panelW : 0;
+    // Draw solid/tinted split panel backdrop
+    ctx.save();
+    ctx.fillStyle = hexToRgba(cfg.bgColor || "#0C0D12", 0.92);
+    ctx.fillRect(panelX, 0, panelW, height);
+    ctx.fillStyle = cfg.accentColor;
+    ctx.fillRect(isRtl ? panelX : panelX + panelW - 8, 0, 8, height);
+    ctx.restore();
+    anchorX = panelX + panelW / 2 + cfg.offsetX;
+    if (cfg.align === "right") anchorX = panelX + panelW - 56 + cfg.offsetX;
+    else if (cfg.align === "left") anchorX = panelX + 56 + cfg.offsetX;
+  } else {
+    if (cfg.align === "right") anchorX = width - sidePad + cfg.offsetX;
+    else if (cfg.align === "left") anchorX = sidePad + cfg.offsetX;
+  }
 
   const highlightTokens = parseHighlightTokens(cfg.highlightText);
 
-  // Layout-specific card / container behind text
+  // Apply optional text block rotation cleanly around block center
+  const rotPivotX = width / 2 + cfg.offsetX;
+  const rotPivotY = blockCenterY;
+  if (Math.abs(cfg.titleRotation) > 0.05) {
+    ctx.translate(rotPivotX, rotPivotY);
+    ctx.rotate((cfg.titleRotation * Math.PI) / 180);
+    ctx.translate(-rotPivotX, -rotPivotY);
+  }
+
+  // Layout-specific containers
   if (cfg.layout === "editorial-box") {
     const padX = isPortrait ? 48 : 56;
     const padY = isPortrait ? 46 : 38;
     const cardW = width - sidePad * 2 + 24;
     const cardH = totalBlockH + padY * 2;
-    const cardX = (width - cardW) / 2;
+    const cardX = (width - cardW) / 2 + cfg.offsetX;
     const cardY = topY - padY;
 
     ctx.save();
@@ -547,7 +801,6 @@ export function drawThumbnailOverlay(
     ctx.globalAlpha = 0.72;
     ctx.stroke();
 
-    // Accent bar on top edge
     ctx.globalAlpha = 1;
     ctx.fillStyle = cfg.accentColor;
     drawRoundedRectPath(ctx, cardX + cardW * 0.28, cardY - 4, cardW * 0.44, 8, 4);
@@ -557,7 +810,6 @@ export function drawThumbnailOverlay(
     if (cfg.align === "right") anchorX = cardX + cardW - padX;
     else if (cfg.align === "left") anchorX = cardX + padX;
   } else if (cfg.layout === "magazine-bottom") {
-    // Accent vertical rail or horizontal bar
     ctx.save();
     ctx.fillStyle = cfg.accentColor;
     if (cfg.align === "right") {
@@ -568,7 +820,7 @@ export function drawThumbnailOverlay(
       ctx.fill();
     } else {
       const barW = Math.min(260, width * 0.28);
-      drawRoundedRectPath(ctx, width / 2 - barW / 2, topY - 22, barW, 8, 4);
+      drawRoundedRectPath(ctx, anchorX - barW / 2, topY - 22, barW, 8, 4);
       ctx.fill();
     }
     ctx.restore();
@@ -577,11 +829,11 @@ export function drawThumbnailOverlay(
     const padY = isPortrait ? 40 : 34;
     const stripW = width - sidePad * 2 + 24;
     const stripH = totalBlockH + padY * 2;
-    const stripX = (width - stripW) / 2;
+    const stripX = (width - stripW) / 2 + cfg.offsetX;
     const stripY = topY - padY;
 
     ctx.save();
-    ctx.translate(width / 2, stripY + stripH / 2);
+    ctx.translate(stripX + stripW / 2, stripY + stripH / 2);
     ctx.rotate((-0.8 * Math.PI) / 180);
     ctx.shadowColor = "rgba(0, 0, 0, 0.52)";
     ctx.shadowBlur = 34;
@@ -606,6 +858,54 @@ export function drawThumbnailOverlay(
 
     if (cfg.align === "right") anchorX = stripX + stripW - padX;
     else if (cfg.align === "left") anchorX = stripX + padX;
+  } else if (cfg.layout === "breaking-banner") {
+    const padY = isPortrait ? 38 : 30;
+    const bandY = topY - padY;
+    const bandH = totalBlockH + padY * 2;
+    ctx.save();
+    ctx.fillStyle = "rgba(10, 11, 15, 0.88)";
+    ctx.fillRect(0, bandY, width, bandH);
+    ctx.fillStyle = cfg.accentColor;
+    ctx.fillRect(0, bandY, width, 8);
+    ctx.fillRect(0, bandY + bandH - 4, width, 4);
+    ctx.restore();
+  } else if (cfg.layout === "minimal-top") {
+    const padY = isPortrait ? 36 : 26;
+    const bandH = topY + totalBlockH + padY;
+    ctx.save();
+    const g = ctx.createLinearGradient(0, 0, 0, bandH + 60);
+    g.addColorStop(0, "rgba(8, 9, 13, 0.92)");
+    g.addColorStop(0.75, "rgba(8, 9, 13, 0.72)");
+    g.addColorStop(1, "rgba(8, 9, 13, 0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, width, bandH + 60);
+    ctx.restore();
+  } else if (cfg.layout === "split-card" && isPortrait) {
+    // Bottom split card in 9:16 portrait
+    const padY = 48;
+    const cardY = topY - padY;
+    ctx.save();
+    ctx.fillStyle = hexToRgba(cfg.bgColor || "#0C0D12", 0.9);
+    drawRoundedRectPath(ctx, 36, cardY, width - 72, totalBlockH + padY * 2, 28);
+    ctx.fill();
+    ctx.fillStyle = cfg.accentColor;
+    drawRoundedRectPath(ctx, 36, cardY, width - 72, 10, 5);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Optional Custom Title Backdrop Box
+  if (cfg.titleBoxEnabled) {
+    const contentW = Math.min(maxTextW + 72, Math.max(maxTitleLineW, maxSubLineW, badgeW) + 84);
+    const padY = 32;
+    let boxX = anchorX - contentW / 2;
+    if (cfg.align === "right") boxX = anchorX - contentW + 34;
+    else if (cfg.align === "left") boxX = anchorX - 34;
+    ctx.save();
+    ctx.fillStyle = hexToRgba(cfg.titleBoxColor, cfg.titleBoxOpacity);
+    drawRoundedRectPath(ctx, boxX, topY - padY, contentW, totalBlockH + padY * 2, cfg.titleBoxRadius);
+    ctx.fill();
+    ctx.restore();
   }
 
   let cursorY = topY;
@@ -618,15 +918,23 @@ export function drawThumbnailOverlay(
     else if (cfg.align === "left") badgeX = anchorX;
 
     const isDossier = cfg.layout === "evidence-dossier";
-    const pillBg = isDossier ? profile.color.accentSecondary || "#B83227" : cfg.accentColor;
-    const pillInk = isDossier ? "#FAF4E8" : "#0C0C0B";
+    const defaultPillBg =
+      cfg.layout === "breaking-banner"
+        ? profile.color.accentSecondary || "#C4222B"
+        : isDossier
+          ? profile.color.accentSecondary || "#B83227"
+          : cfg.accentColor;
+    const pillBg = cfg.badgeBgColor || defaultPillBg;
+    const pillInk =
+      cfg.badgeTextColor || (hexLuminance(pillBg) > 0.55 ? "#0C0C0B" : "#FAF4E8");
 
     if (cfg.shadowStrength > 0.01) {
       ctx.shadowColor = `rgba(0, 0, 0, ${(0.45 * cfg.shadowStrength).toFixed(2)})`;
       ctx.shadowBlur = 16;
       ctx.shadowOffsetY = 4;
     }
-    drawRoundedRectPath(ctx, badgeX, cursorY, badgeW, badgeH, isDossier ? 8 : 999);
+    const radius = isDossier || cfg.layout === "breaking-banner" || cfg.layout === "youtube-impact" ? 10 : 999;
+    drawRoundedRectPath(ctx, badgeX, cursorY, badgeW, badgeH, radius);
     ctx.fillStyle = pillBg;
     ctx.fill();
     ctx.shadowColor = "transparent";
@@ -645,18 +953,30 @@ export function drawThumbnailOverlay(
   // Draw Title Lines
   if (titleLines.length > 0) {
     const isDossier = cfg.layout === "evidence-dossier";
+    const isImpact = cfg.layout === "youtube-impact";
     const effectiveTitleColor = isDossier ? profile.color.inkOnLight || "#141413" : cfg.textColor;
     const effectiveHighlightColor = isDossier
       ? profile.color.accentSecondary || "#B83227"
       : cfg.accentColor;
-    const effectiveStroke = isDossier ? 0 : cfg.strokeWidth;
+    const effectiveStroke = isDossier
+      ? 0
+      : isImpact
+        ? Math.max(cfg.strokeWidth, 6)
+        : cfg.strokeWidth;
+    const effectiveHlStyle: ThumbnailHighlightStyle =
+      isImpact && cfg.highlightStyle === "text-color" ? "marker-pill" : cfg.highlightStyle;
 
     ctx.save();
     ctx.font = titleFont;
-    if (!isDossier && cfg.shadowStrength > 0.01) {
-      ctx.shadowColor = `rgba(0, 0, 0, ${(0.9 * cfg.shadowStrength).toFixed(2)})`;
-      ctx.shadowBlur = 24 * cfg.shadowStrength;
-      ctx.shadowOffsetY = 6 * cfg.shadowStrength;
+
+    if (!isDossier && cfg.titleGlowBlur > 0.5) {
+      ctx.shadowColor = cfg.titleGlowColor;
+      ctx.shadowBlur = cfg.titleGlowBlur;
+      ctx.shadowOffsetY = 0;
+    } else if (!isDossier && cfg.shadowStrength > 0.01) {
+      ctx.shadowColor = `rgba(0, 0, 0, ${(0.92 * cfg.shadowStrength).toFixed(2)})`;
+      ctx.shadowBlur = (isImpact ? 32 : 24) * cfg.shadowStrength;
+      ctx.shadowOffsetY = (isImpact ? 10 : 6) * cfg.shadowStrength;
     }
 
     for (let i = 0; i < titleLines.length; i++) {
@@ -666,9 +986,12 @@ export function drawThumbnailOverlay(
         titleLines[i],
         anchorX,
         lineY,
+        cfg.titleSize,
         cfg.align,
         effectiveTitleColor,
         effectiveHighlightColor,
+        cfg.highlightTextColor,
+        effectiveHlStyle,
         cfg.strokeColor,
         effectiveStroke,
         highlightTokens
@@ -681,12 +1004,12 @@ export function drawThumbnailOverlay(
   // Draw Subtitle Lines
   if (subLines.length > 0) {
     const isDossier = cfg.layout === "evidence-dossier";
-    const subColor = isDossier
-      ? profile.color.inkOnLightSecondary || "#49443E"
-      : cfg.textColor;
+    const subColor =
+      cfg.subtitleColor ||
+      (isDossier ? profile.color.inkOnLightSecondary || "#49443E" : cfg.textColor);
     ctx.save();
     ctx.font = subFont;
-    ctx.globalAlpha = isDossier ? 0.92 : 0.88;
+    ctx.globalAlpha = cfg.subtitleColor ? 0.96 : isDossier ? 0.92 : 0.88;
     if (!isDossier && cfg.shadowStrength > 0.01) {
       ctx.shadowColor = `rgba(0, 0, 0, ${(0.82 * cfg.shadowStrength).toFixed(2)})`;
       ctx.shadowBlur = 16 * cfg.shadowStrength;
@@ -700,9 +1023,12 @@ export function drawThumbnailOverlay(
         subLines[i],
         anchorX,
         lineY,
+        cfg.subtitleSize,
         cfg.align,
         subColor,
         cfg.accentColor,
+        cfg.highlightTextColor,
+        "text-color",
         cfg.strokeColor,
         isDossier ? 0 : Math.min(2.5, cfg.strokeWidth * 0.6),
         new Set()

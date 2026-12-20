@@ -3,11 +3,13 @@
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { AlertCircle, AlertTriangle, ArrowUpCircle, RefreshCw, X } from "lucide-svelte";
   import ExportModal from "./lib/components/ExportModal.svelte";
+  import ExportPreviewModal from "./lib/components/ExportPreviewModal.svelte";
   import HomeScreen from "./lib/components/HomeScreen.svelte";
   import Inspector from "./lib/components/Inspector.svelte";
   import LeftSidebar from "./lib/components/LeftSidebar.svelte";
   import NewProjectModal from "./lib/components/NewProjectModal.svelte";
   import PreviewStage from "./lib/components/PreviewStage.svelte";
+  import ProfileStudio from "./lib/components/ProfileStudio.svelte";
   import Timeline from "./lib/components/Timeline.svelte";
   import TopBar from "./lib/components/TopBar.svelte";
   import UpdateModal from "./lib/components/UpdateModal.svelte";
@@ -275,6 +277,8 @@
 
   {#if editor.activeView === "home"}
     <HomeScreen />
+  {:else if editor.activeView === "profiles"}
+    <ProfileStudio />
   {:else}
     <TopBar />
 
@@ -324,4 +328,5 @@
 
   <NewProjectModal />
   <UpdateModal />
+  <ExportPreviewModal />
 </div>

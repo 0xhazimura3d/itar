@@ -172,6 +172,9 @@
       if (prof.background?.cleanTexture) {
         await exportCache.ensureImageLoaded(editor.fileUrl(editor.resolveTexturePath(prof.background.cleanTexture)));
       }
+      if (prof.logo?.mode === "custom-image" && prof.logo.file) {
+        await exportCache.ensureImageLoaded(editor.fileUrl(editor.resolveLogoPath(prof.logo.file)));
+      }
 
       const mediaDurations: Record<string, number> = {};
       for (const [k, p] of Object.entries(editor.mediaProbes)) {
@@ -188,6 +191,7 @@
         resolveVisualUrl: (mf) => editor.fileUrl(editor.resolveVisualPath(mf)),
         resolveVisualPath: (mf) => editor.resolveVisualPath(mf),
         resolveTextureUrl: (tx) => editor.fileUrl(editor.resolveTexturePath(tx)),
+        resolveLogoUrl: (lg) => editor.fileUrl(editor.resolveLogoPath(lg)),
         mediaDurations,
         isPlaying: false,
         playbackRate: 1,
@@ -284,6 +288,7 @@
         running: false,
         outputPath: result.outputPath
       };
+      await editor.refreshEpisodeExports();
       editor.statusMessage = `Exported ${finalName} (${lastSizeMb} MB)`;
     } catch (e) {
       if (jobId) {

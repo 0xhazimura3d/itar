@@ -29,6 +29,7 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "resources": ["resources/**/*"],
     "createUpdaterArtifacts": true,
     "category": "Video",
     "shortDescription": "Lightweight template-driven desktop video editor",

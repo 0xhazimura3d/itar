@@ -7,6 +7,7 @@
     ArrowDownWideNarrow,
     ArrowUpNarrowWide,
     Download,
+    ExternalLink,
     Eye,
     FileAudio,
     FileText,
@@ -17,28 +18,36 @@
     LayoutGrid,
     List,
     Palette,
+    Play,
     Plus,
     RefreshCw,
     RotateCcw,
     Save,
     Search,
     Sparkles,
+    Square,
+    Trash2,
     Upload,
     Wand2,
     X
   } from "lucide-svelte";
-  import { pathBasename, videoFrameUrl } from "../api";
-  import { editor } from "../editor.svelte";
+  import { api, joinPath, mediaUrl, pathBasename, videoFrameUrl } from "../api";
+  import { editor, parseFontAssetInfo } from "../editor.svelte";
   import { isVideoFilename } from "../renderer/mediaCache";
   import { resolveThumbnailConfig } from "../renderer/thumbnailRenderer";
   import { formatTimecodeMs } from "../srt";
   import type {
+    AssetFile,
     ThumbnailAlign,
     ThumbnailBgMode,
+    ThumbnailGradientType,
+    ThumbnailHighlightStyle,
     ThumbnailLayout,
     ThumbnailPositionY,
     ThumbnailScrimStyle
   } from "../types";
+  import FontPicker from "./ui/FontPicker.svelte";
+  import NumberInput from "./ui/NumberInput.svelte";
   import Select, { type SelectOption } from "./ui/Select.svelte";
 
   const LAYOUT_OPTIONS: SelectOption[] = [
@@ -49,13 +58,19 @@
 
   const CAPTION_STYLE_OPTIONS: SelectOption[] = [
     { value: "cinematic-center", label: "Cinematic Center" },
+    { value: "karaoke-box", label: "Karaoke Box (Modern)" },
     { value: "torn-paper", label: "Torn Paper Karaoke" },
     { value: "bold-stroke", label: "Bold Stroke" },
-    { value: "editorial-pill", label: "Editorial Pill" }
+    { value: "editorial-pill", label: "Editorial Pill" },
+    { value: "minimal-shadow", label: "Minimal Shadow" }
   ];
 
   const THUMB_LAYOUT_OPTIONS: SelectOption[] = [
     { value: "cinematic", label: "Cinematic Full-Bleed" },
+    { value: "youtube-impact", label: "YouTube Impact Bold" },
+    { value: "breaking-banner", label: "Breaking News Banner" },
+    { value: "split-card", label: "Editorial Split Card" },
+    { value: "minimal-top", label: "Minimalist Top Header" },
     { value: "editorial-box", label: "Editorial Framed Card" },
     { value: "magazine-bottom", label: "Magazine Accent Rail" },
     { value: "evidence-dossier", label: "Evidence Paper Strip" }
@@ -67,6 +82,49 @@
     { value: "top-bottom", label: "Top & Bottom Fade" },
     { value: "uniform", label: "Uniform Dim" }
   ];
+
+  const THUMB_WEIGHT_OPTIONS: SelectOption[] = [
+    { value: "400", label: "Regular (400)" },
+    { value: "600", label: "SemiBold (600)" },
+    { value: "700", label: "Bold (700)" },
+    { value: "800", label: "ExtraBold (800)" },
+    { value: "900", label: "Black (900)" }
+  ];
+
+  let exportsKindFilter = $state<"all" | "video" | "image">("all");
+  let visibleExports = $derived.by(() => {
+    const list = editor.episode?.exportFiles ?? [];
+    if (exportsKindFilter === "all") return list;
+    return list.filter((f) => f.kind === exportsKindFilter);
+  });
+
+  function exportThumbUrl(file: AssetFile): string {
+    if (!editor.workspace) return "";
+    if (file.kind === "video") {
+      return videoFrameUrl(editor.workspace.serverPort, file.path, 0.5, 320);
+    }
+    return mediaUrl(editor.workspace.serverPort, file.path);
+  }
+
+  function formatExportDate(ms?: number): string {
+    if (!ms) return "";
+    try {
+      return new Date(ms).toLocaleDateString(undefined, {
+        month: "short",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit"
+      });
+    } catch {
+      return "";
+    }
+  }
+
+  async function deleteEpisodeExport(file: AssetFile) {
+    if (!editor.episode) return;
+    if (!window.confirm(`Permanently delete "${file.name}"?`)) return;
+    await editor.deleteEpisodeExport(editor.episode.episodeId, file.path);
+  }
 
   let thumbMediaOptions = $derived<SelectOption[]>([
     { value: "", label: "— Select project media —" },
@@ -90,13 +148,16 @@
     editor.updateThumbnail({ highlightText: next });
   }
 
-  function switchLeftTab(tab: "media" | "captions" | "thumbnail" | "brand") {
+  function switchLeftTab(tab: "media" | "captions" | "thumbnail" | "brand" | "exports") {
     editor.activeLeftTab = tab;
     if (tab === "thumbnail") {
       editor.isPlaying = false;
       editor.previewingThumbnail = true;
     } else if (editor.previewingThumbnail) {
       editor.previewingThumbnail = false;
+    }
+    if (tab === "exports") {
+      void editor.refreshEpisodeExports();
     }
   }
 
@@ -372,7 +433,7 @@
           };
         });
       } else if (category === "fonts") {
-        const fam = last.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ");
+        const fam = parseFontAssetInfo(last.name).family;
         if (editor.activeLeftTab === "thumbnail") {
           editor.updateThumbnail({ fontFamily: fam });
         } else {
@@ -386,23 +447,22 @@
     }
   }
 
-  const fontFamilies = $derived.by(() => {
-    const set = new Set<string>(["Milan Display Black", "Amiri", "IBM Plex Sans Arabic", "JetBrains Mono"]);
-    for (const p of editor.workspace?.profiles ?? []) {
-      for (const f of p.typography?.fonts ?? []) set.add(f.family);
-    }
-    for (const asset of editor.workspace?.fonts ?? []) {
-      set.add(asset.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " "));
-    }
-    return Array.from(set);
-  });
+  let fontFamilies = $derived(editor.availableFontFamilies);
+  let activeBgmPreviewPath = $derived(editor.resolveBgmPath(editor.storyboard?.settings.bgmFile));
+  let bgmPreviewPlaying = $derived(
+    Boolean(
+      activeBgmPreviewPath &&
+        editor.previewAudioPlaying &&
+        editor.previewAudioPath === activeBgmPreviewPath
+    )
+  );
 </script>
 
-<aside class="w-[310px] shrink-0 bg-[#13151c] border-r border-white/10 flex flex-col h-full overflow-hidden select-none">
+<aside class="w-[320px] shrink-0 bg-[#13151c] border-r border-white/10 flex flex-col h-full overflow-hidden select-none">
   <!-- Tabs -->
-  <div class="grid grid-cols-4 bg-[#0f1117] border-b border-white/10 text-[11px] font-medium shrink-0">
+  <div class="grid grid-cols-5 bg-[#0f1117] border-b border-white/10 text-[10px] font-medium shrink-0">
     <button
-      class="py-2.5 flex items-center justify-center gap-1 border-b-2 transition cursor-pointer {editor.activeLeftTab === 'media'
+      class="py-2.5 flex flex-col items-center justify-center gap-0.5 border-b-2 transition cursor-pointer {editor.activeLeftTab === 'media'
         ? 'border-amber-400 text-amber-300 bg-[#151822]'
         : 'border-transparent text-zinc-400 hover:text-zinc-200'}"
       onclick={() => switchLeftTab("media")}
@@ -412,7 +472,7 @@
       <span>Media</span>
     </button>
     <button
-      class="py-2.5 flex items-center justify-center gap-1 border-b-2 transition cursor-pointer {editor.activeLeftTab === 'captions'
+      class="py-2.5 flex flex-col items-center justify-center gap-0.5 border-b-2 transition cursor-pointer {editor.activeLeftTab === 'captions'
         ? 'border-amber-400 text-amber-300 bg-[#151822]'
         : 'border-transparent text-zinc-400 hover:text-zinc-200'}"
       onclick={() => switchLeftTab("captions")}
@@ -422,7 +482,7 @@
       <span>SRT</span>
     </button>
     <button
-      class="py-2.5 flex items-center justify-center gap-1 border-b-2 transition cursor-pointer {editor.activeLeftTab === 'thumbnail'
+      class="py-2.5 flex flex-col items-center justify-center gap-0.5 border-b-2 transition cursor-pointer {editor.activeLeftTab === 'thumbnail'
         ? 'border-amber-400 text-amber-300 bg-[#151822]'
         : 'border-transparent text-zinc-400 hover:text-zinc-200'}"
       onclick={() => switchLeftTab("thumbnail")}
@@ -432,7 +492,7 @@
       <span>Cover</span>
     </button>
     <button
-      class="py-2.5 flex items-center justify-center gap-1 border-b-2 transition cursor-pointer {editor.activeLeftTab === 'brand'
+      class="py-2.5 flex flex-col items-center justify-center gap-0.5 border-b-2 transition cursor-pointer {editor.activeLeftTab === 'brand'
         ? 'border-amber-400 text-amber-300 bg-[#151822]'
         : 'border-transparent text-zinc-400 hover:text-zinc-200'}"
       onclick={() => switchLeftTab("brand")}
@@ -440,6 +500,21 @@
     >
       <Palette class="w-3.5 h-3.5 shrink-0" />
       <span>Brand</span>
+    </button>
+    <button
+      class="py-2.5 flex flex-col items-center justify-center gap-0.5 border-b-2 transition cursor-pointer relative {editor.activeLeftTab === 'exports'
+        ? 'border-amber-400 text-amber-300 bg-[#151822]'
+        : 'border-transparent text-zinc-400 hover:text-zinc-200'}"
+      onclick={() => switchLeftTab("exports")}
+      title="Browse & play exported videos for this project"
+    >
+      <Film class="w-3.5 h-3.5 shrink-0" />
+      <span>Exports</span>
+      {#if (editor.episode?.exportFiles.length ?? 0) > 0}
+        <span class="absolute top-1 right-1.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-sky-500/85 text-[9px] text-white font-bold mono-num flex items-center justify-center">
+          {editor.episode?.exportFiles.length}
+        </span>
+      {/if}
     </button>
   </div>
 
@@ -992,22 +1067,49 @@
           </div>
         </div>
 
-        <label class="space-y-1 block">
-          <div class="flex justify-between text-[11px] text-zinc-400">
-            <span>Fine Vertical Offset</span>
-            <span class="mono-num">{Math.round(thumb.offsetY)}px</span>
-          </div>
-          <input
-            type="range"
-            min="-400"
-            max="400"
-            step="5"
-            value={thumb.offsetY}
-            oninput={(e) =>
-              editor.updateThumbnail({ offsetY: Number((e.currentTarget as HTMLInputElement).value) }, false)}
-            class="w-full accent-amber-400"
+        <div class="grid grid-cols-2 gap-2">
+          <NumberInput
+            label="Offset X"
+            unit="px"
+            min={-450}
+            max={450}
+            step={5}
+            value={Math.round(thumb.offsetX)}
+            onchange={(v) => editor.updateThumbnail({ offsetX: v }, false)}
           />
-        </label>
+          <NumberInput
+            label="Offset Y"
+            unit="px"
+            min={-450}
+            max={450}
+            step={5}
+            value={Math.round(thumb.offsetY)}
+            onchange={(v) => editor.updateThumbnail({ offsetY: v }, false)}
+          />
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <NumberInput
+            label="Title Tilt"
+            unit="°"
+            min={-15}
+            max={15}
+            step={1}
+            value={Math.round(thumb.titleRotation)}
+            onchange={(v) => editor.updateThumbnail({ titleRotation: v }, false)}
+          />
+          {#if thumb.showLogo}
+            <NumberInput
+              label="Logo Size"
+              unit="%"
+              min={6}
+              max={60}
+              step={1}
+              value={Math.round(thumb.logoScalePct)}
+              onchange={(v) => editor.updateThumbnail({ logoScalePct: v }, false)}
+            />
+          {/if}
+        </div>
 
         <div class="space-y-1.5 pt-0.5">
           <label class="flex items-center justify-between cursor-pointer">
@@ -1033,14 +1135,15 @@
         </div>
       </section>
 
-      <!-- Background & Lighting -->
+      <!-- Background, Gradient & Color Grading -->
       <section class="space-y-2.5 pt-2 border-t border-white/8">
-        <div class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Background & Scrim</div>
+        <div class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Background &amp; Grading</div>
 
-        <div class="grid grid-cols-3 bg-[#151821] border border-white/12 rounded-md p-0.5 text-[11px]">
+        <div class="grid grid-cols-4 bg-[#151821] border border-white/12 rounded-md p-0.5 text-[10px]">
           {#each ([
             { id: "frame0", label: "Frame 0" },
             { id: "media", label: "Media" },
+            { id: "gradient", label: "Gradient" },
             { id: "solid", label: "Solid" }
           ] as const) as opt}
             <button
@@ -1074,7 +1177,7 @@
                   type="range"
                   min="0"
                   max={bgVideoDur}
-                  step="0.05"
+                  step="any"
                   value={Math.min(thumb.bgVideoTimeSec, bgVideoDur)}
                   oninput={(e) =>
                     editor.updateThumbnail(
@@ -1138,6 +1241,60 @@
               </label>
             </div>
           </div>
+        {:else if thumb.bgMode === "gradient"}
+          <div class="space-y-2 p-2 rounded-md bg-black/25 border border-white/8">
+            <div class="grid grid-cols-2 gap-2">
+              <label class="space-y-1">
+                <span class="text-[10px] text-zinc-400">Start Color</span>
+                <input
+                  type="color"
+                  value={thumb.bgGradientStart.startsWith("#") ? thumb.bgGradientStart : "#101423"}
+                  oninput={(e) =>
+                    editor.updateThumbnail({ bgGradientStart: (e.currentTarget as HTMLInputElement).value }, false)}
+                  class="w-full h-7 rounded bg-zinc-900 border border-white/15 cursor-pointer"
+                />
+              </label>
+              <label class="space-y-1">
+                <span class="text-[10px] text-zinc-400">End Color</span>
+                <input
+                  type="color"
+                  value={thumb.bgGradientEnd.startsWith("#") ? thumb.bgGradientEnd : "#3B0D18"}
+                  oninput={(e) =>
+                    editor.updateThumbnail({ bgGradientEnd: (e.currentTarget as HTMLInputElement).value }, false)}
+                  class="w-full h-7 rounded bg-zinc-900 border border-white/15 cursor-pointer"
+                />
+              </label>
+            </div>
+            <div class="grid grid-cols-2 gap-2 items-end">
+              <div class="space-y-1">
+                <span class="text-[10px] text-zinc-400 block">Style</span>
+                <div class="grid grid-cols-2 bg-[#151821] border border-white/12 rounded-md p-0.5 text-[10px]">
+                  {#each (["linear", "radial"] as const) as gt}
+                    <button
+                      type="button"
+                      class="py-1 rounded capitalize cursor-pointer {thumb.bgGradientType === gt
+                        ? 'bg-amber-400/20 text-amber-300 font-medium'
+                        : 'text-zinc-400 hover:text-zinc-200'}"
+                      onclick={() => editor.updateThumbnail({ bgGradientType: gt as ThumbnailGradientType })}
+                    >
+                      {gt}
+                    </button>
+                  {/each}
+                </div>
+              </div>
+              {#if thumb.bgGradientType === "linear"}
+                <NumberInput
+                  label="Angle"
+                  unit="°"
+                  min={0}
+                  max={360}
+                  step={5}
+                  value={Math.round(thumb.bgGradientAngle)}
+                  onchange={(v) => editor.updateThumbnail({ bgGradientAngle: v }, false)}
+                />
+              {/if}
+            </div>
+          </div>
         {:else if thumb.bgMode === "solid"}
           <label class="flex items-center justify-between gap-2">
             <span class="text-[11px] text-zinc-400">Backdrop Color</span>
@@ -1152,7 +1309,7 @@
         {/if}
 
         <div class="space-y-1">
-          <span class="text-[11px] text-zinc-400 block">Scrim / Vignette</span>
+          <span class="text-[11px] text-zinc-400 block">Scrim / Lighting</span>
           <Select
             size="xs"
             value={thumb.scrimStyle}
@@ -1161,160 +1318,363 @@
           />
         </div>
 
-        <div class="grid grid-cols-2 gap-2">
+        <div class="grid grid-cols-2 gap-2 items-end">
           <label class="space-y-1">
             <div class="flex justify-between text-[10px] text-zinc-400">
-              <span>Dim</span>
+              <span>Scrim Dim</span>
               <span class="mono-num">{Math.round(thumb.dimOpacity * 100)}%</span>
             </div>
             <input
               type="range"
               min="0"
               max="0.92"
-              step="0.02"
+              step="0.01"
               value={thumb.dimOpacity}
               oninput={(e) =>
                 editor.updateThumbnail({ dimOpacity: Number((e.currentTarget as HTMLInputElement).value) }, false)}
-              class="w-full accent-amber-400"
+              class="w-full"
             />
           </label>
 
-          <label class="space-y-1">
-            <div class="flex justify-between text-[10px] text-zinc-400">
-              <span>Blur</span>
-              <span class="mono-num">{thumb.blurPx.toFixed(0)}px</span>
-            </div>
+          <NumberInput
+            label="Blur"
+            unit="px"
+            min={0}
+            max={24}
+            step={1}
+            value={Math.round(thumb.blurPx)}
+            onchange={(v) => editor.updateThumbnail({ blurPx: v }, false)}
+          />
+        </div>
+
+        <!-- Image Color Grading & FX -->
+        <div class="p-2 rounded-md bg-black/25 border border-white/8 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Color Grading &amp; FX</span>
+            <button
+              type="button"
+              class="text-[10px] text-zinc-400 hover:text-amber-300 cursor-pointer"
+              onclick={() =>
+                editor.updateThumbnail({
+                  gradeBrightness: 1,
+                  gradeContrast: 1,
+                  gradeSaturation: 1,
+                  gradeTintOpacity: 0,
+                  gradeGrain: 0,
+                  gradeVignette: 0
+                })}
+            >
+              Reset
+            </button>
+          </div>
+          <div class="grid grid-cols-3 gap-2">
+            <label class="space-y-1">
+              <div class="flex justify-between text-[10px] text-zinc-400">
+                <span>Bright</span>
+                <span class="mono-num">{Math.round(thumb.gradeBrightness * 100)}%</span>
+              </div>
+              <input
+                type="range"
+                min="0.5"
+                max="1.8"
+                step="0.02"
+                value={thumb.gradeBrightness}
+                oninput={(e) =>
+                  editor.updateThumbnail({ gradeBrightness: Number((e.currentTarget as HTMLInputElement).value) }, false)}
+                class="w-full"
+              />
+            </label>
+            <label class="space-y-1">
+              <div class="flex justify-between text-[10px] text-zinc-400">
+                <span>Contrast</span>
+                <span class="mono-num">{Math.round(thumb.gradeContrast * 100)}%</span>
+              </div>
+              <input
+                type="range"
+                min="0.5"
+                max="1.8"
+                step="0.02"
+                value={thumb.gradeContrast}
+                oninput={(e) =>
+                  editor.updateThumbnail({ gradeContrast: Number((e.currentTarget as HTMLInputElement).value) }, false)}
+                class="w-full"
+              />
+            </label>
+            <label class="space-y-1">
+              <div class="flex justify-between text-[10px] text-zinc-400">
+                <span>Saturate</span>
+                <span class="mono-num">{Math.round(thumb.gradeSaturation * 100)}%</span>
+              </div>
+              <input
+                type="range"
+                min="0"
+                max="2"
+                step="0.02"
+                value={thumb.gradeSaturation}
+                oninput={(e) =>
+                  editor.updateThumbnail({ gradeSaturation: Number((e.currentTarget as HTMLInputElement).value) }, false)}
+                class="w-full"
+              />
+            </label>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <label class="space-y-1">
+              <div class="flex justify-between text-[10px] text-zinc-400">
+                <span>Vignette</span>
+                <span class="mono-num">{Math.round(thumb.gradeVignette * 100)}%</span>
+              </div>
+              <input
+                type="range"
+                min="0"
+                max="1"
+                step="0.02"
+                value={thumb.gradeVignette}
+                oninput={(e) =>
+                  editor.updateThumbnail({ gradeVignette: Number((e.currentTarget as HTMLInputElement).value) }, false)}
+                class="w-full"
+              />
+            </label>
+            <label class="space-y-1">
+              <div class="flex justify-between text-[10px] text-zinc-400">
+                <span>Film Grain</span>
+                <span class="mono-num">{Math.round(thumb.gradeGrain * 100)}%</span>
+              </div>
+              <input
+                type="range"
+                min="0"
+                max="0.4"
+                step="0.01"
+                value={thumb.gradeGrain}
+                oninput={(e) =>
+                  editor.updateThumbnail({ gradeGrain: Number((e.currentTarget as HTMLInputElement).value) }, false)}
+                class="w-full"
+              />
+            </label>
+          </div>
+
+          <div class="flex items-center gap-2">
             <input
-              type="range"
-              min="0"
-              max="24"
-              step="1"
-              value={thumb.blurPx}
+              type="color"
+              value={thumb.gradeTintColor.startsWith("#") ? thumb.gradeTintColor : "#F5C518"}
               oninput={(e) =>
-                editor.updateThumbnail({ blurPx: Number((e.currentTarget as HTMLInputElement).value) }, false)}
-              class="w-full accent-amber-400"
+                editor.updateThumbnail({ gradeTintColor: (e.currentTarget as HTMLInputElement).value }, false)}
+              class="w-8 h-6 rounded bg-zinc-900 border border-white/15 cursor-pointer shrink-0"
+              title="Color tint hue"
             />
-          </label>
+            <label class="flex-1 space-y-0.5">
+              <div class="flex justify-between text-[10px] text-zinc-400">
+                <span>Color Tint</span>
+                <span class="mono-num">{Math.round(thumb.gradeTintOpacity * 100)}%</span>
+              </div>
+              <input
+                type="range"
+                min="0"
+                max="0.75"
+                step="0.01"
+                value={thumb.gradeTintOpacity}
+                oninput={(e) =>
+                  editor.updateThumbnail({ gradeTintOpacity: Number((e.currentTarget as HTMLInputElement).value) }, false)}
+                class="w-full"
+              />
+            </label>
+          </div>
         </div>
       </section>
 
-      <!-- Typography & Colors -->
+      <!-- Typography, Highlighting & Colors -->
       <section class="space-y-2.5 pt-2 border-t border-white/8">
-        <div class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Typography & Colors</div>
+        <div class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Typography &amp; Rich Styling</div>
 
         <div class="space-y-1">
-          <span class="text-[11px] text-zinc-400 block">Font Family</span>
-          <div class="flex items-center gap-1.5">
+          <span class="text-[11px] text-zinc-400 block">Title Font</span>
+          <FontPicker
+            size="xs"
+            value={thumb.fontFamily}
+            families={fontFamilies}
+            onImport={() => pickWorkspaceAssets("fonts")}
+            onchange={(v) => editor.updateThumbnail({ fontFamily: v })}
+          />
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <div class="space-y-1">
+            <span class="text-[11px] text-zinc-400 block">Title Weight</span>
             <Select
               size="xs"
-              value={thumb.fontFamily}
-              options={fontFamilies.map((fam) => ({ value: fam, label: fam }))}
-              class="flex-1 min-w-0"
-              onchange={(v) => editor.updateThumbnail({ fontFamily: v })}
+              value={String(thumb.titleWeight)}
+              options={THUMB_WEIGHT_OPTIONS}
+              onchange={(v) => editor.updateThumbnail({ titleWeight: Number(v) })}
             />
-            <button
-              type="button"
-              class="p-1.5 rounded-md bg-white/6 hover:bg-amber-400/20 border border-white/10 text-zinc-300 hover:text-amber-300 transition cursor-pointer shrink-0"
-              onclick={() => pickWorkspaceAssets("fonts")}
-              title="Import custom font (.ttf, .otf, .woff, .woff2)"
-            >
-              <Plus class="w-3.5 h-3.5" />
-            </button>
+          </div>
+          <div class="space-y-1">
+            <span class="text-[11px] text-zinc-400 block">Subtitle Font</span>
+            <FontPicker
+              size="xs"
+              allowEmpty={true}
+              emptyLabel="Match Title"
+              value={thumb.subtitleFontFamily}
+              families={fontFamilies}
+              onchange={(v) => editor.updateThumbnail({ subtitleFontFamily: v })}
+            />
+          </div>
+        </div>
+
+        <div class="space-y-1">
+          <span class="text-[11px] text-zinc-400 block">Word Highlight Style</span>
+          <div class="grid grid-cols-3 bg-[#151821] border border-white/12 rounded-md p-0.5 text-[10px]">
+            {#each ([
+              { id: "text-color", label: "Text Color" },
+              { id: "marker-pill", label: "Marker Pill" },
+              { id: "underline", label: "Underline" }
+            ] as const) as hs}
+              <button
+                type="button"
+                class="py-1 rounded cursor-pointer transition {thumb.highlightStyle === hs.id
+                  ? 'bg-amber-400/20 text-amber-300 font-medium'
+                  : 'text-zinc-400 hover:text-zinc-200'}"
+                onclick={() => editor.updateThumbnail({ highlightStyle: hs.id as ThumbnailHighlightStyle })}
+              >
+                {hs.label}
+              </button>
+            {/each}
           </div>
         </div>
 
         <div class="grid grid-cols-2 gap-2">
-          <label class="space-y-1">
-            <div class="flex justify-between text-[10px] text-zinc-400">
-              <span>Title Size</span>
-              <span class="mono-num">{Math.round(thumb.titleSize)}px</span>
-            </div>
-            <input
-              type="range"
-              min="32"
-              max="160"
-              step="2"
-              value={thumb.titleSize}
-              oninput={(e) =>
-                editor.updateThumbnail({ titleSize: Number((e.currentTarget as HTMLInputElement).value) }, false)}
-              class="w-full accent-amber-400"
-            />
-          </label>
-
-          <label class="space-y-1">
-            <div class="flex justify-between text-[10px] text-zinc-400">
-              <span>Subtitle Size</span>
-              <span class="mono-num">{Math.round(thumb.subtitleSize)}px</span>
-            </div>
-            <input
-              type="range"
-              min="18"
-              max="84"
-              step="2"
-              value={thumb.subtitleSize}
-              oninput={(e) =>
-                editor.updateThumbnail({ subtitleSize: Number((e.currentTarget as HTMLInputElement).value) }, false)}
-              class="w-full accent-amber-400"
-            />
-          </label>
+          <NumberInput
+            label="Title Size"
+            unit="px"
+            min={24}
+            max={180}
+            step={2}
+            value={Math.round(thumb.titleSize)}
+            onchange={(v) => editor.updateThumbnail({ titleSize: v }, false)}
+          />
+          <NumberInput
+            label="Subtitle Size"
+            unit="px"
+            min={16}
+            max={96}
+            step={2}
+            value={Math.round(thumb.subtitleSize)}
+            onchange={(v) => editor.updateThumbnail({ subtitleSize: v }, false)}
+          />
+          <NumberInput
+            label="Badge Size"
+            unit="px"
+            min={14}
+            max={64}
+            step={2}
+            value={Math.round(thumb.badgeSize)}
+            onchange={(v) => editor.updateThumbnail({ badgeSize: v }, false)}
+          />
+          <NumberInput
+            label="Outline"
+            unit="px"
+            min={0}
+            max={18}
+            step={1}
+            value={Math.round(thumb.strokeWidth)}
+            onchange={(v) => editor.updateThumbnail({ strokeWidth: v }, false)}
+          />
+          <NumberInput
+            label="Line Height"
+            min={0.95}
+            max={1.8}
+            step={0.05}
+            precision={2}
+            value={thumb.lineHeight}
+            onchange={(v) => editor.updateThumbnail({ lineHeight: v }, false)}
+          />
+          <NumberInput
+            label="Letter Space"
+            unit="px"
+            min={-4}
+            max={16}
+            step={0.5}
+            precision={1}
+            value={thumb.letterSpacing}
+            onchange={(v) => editor.updateThumbnail({ letterSpacing: v }, false)}
+          />
         </div>
 
-        <div class="grid grid-cols-2 gap-2">
+        <!-- Shadow, Glow & Title Box -->
+        <div class="grid grid-cols-2 gap-2 items-end">
           <label class="space-y-1">
             <div class="flex justify-between text-[10px] text-zinc-400">
-              <span>Line Height</span>
-              <span class="mono-num">{thumb.lineHeight.toFixed(2)}</span>
-            </div>
-            <input
-              type="range"
-              min="0.95"
-              max="1.65"
-              step="0.03"
-              value={thumb.lineHeight}
-              oninput={(e) =>
-                editor.updateThumbnail({ lineHeight: Number((e.currentTarget as HTMLInputElement).value) }, false)}
-              class="w-full accent-amber-400"
-            />
-          </label>
-
-          <label class="space-y-1">
-            <div class="flex justify-between text-[10px] text-zinc-400">
-              <span>Outline</span>
-              <span class="mono-num">{Math.round(thumb.strokeWidth)}px</span>
+              <span>Drop Shadow</span>
+              <span class="mono-num">{Math.round(thumb.shadowStrength * 100)}%</span>
             </div>
             <input
               type="range"
               min="0"
-              max="16"
-              step="1"
-              value={thumb.strokeWidth}
+              max="1"
+              step="0.02"
+              value={thumb.shadowStrength}
               oninput={(e) =>
-                editor.updateThumbnail({ strokeWidth: Number((e.currentTarget as HTMLInputElement).value) }, false)}
-              class="w-full accent-amber-400"
+                editor.updateThumbnail({ shadowStrength: Number((e.currentTarget as HTMLInputElement).value) }, false)}
+              class="w-full"
             />
           </label>
+          <NumberInput
+            label="Title Glow"
+            unit="px"
+            min={0}
+            max={60}
+            step={2}
+            value={Math.round(thumb.titleGlowBlur)}
+            onchange={(v) => editor.updateThumbnail({ titleGlowBlur: v }, false)}
+          />
         </div>
 
-        <label class="space-y-1 block">
-          <div class="flex justify-between text-[10px] text-zinc-400">
-            <span>Drop Shadow</span>
-            <span class="mono-num">{Math.round(thumb.shadowStrength * 100)}%</span>
-          </div>
+        <label class="flex items-center justify-between cursor-pointer pt-0.5">
+          <span class="text-zinc-300">Title Backdrop Box</span>
           <input
-            type="range"
-            min="0"
-            max="1"
-            step="0.05"
-            value={thumb.shadowStrength}
-            oninput={(e) =>
-              editor.updateThumbnail({ shadowStrength: Number((e.currentTarget as HTMLInputElement).value) }, false)}
-            class="w-full accent-amber-400"
+            type="checkbox"
+            class="accent-amber-400"
+            checked={thumb.titleBoxEnabled}
+            onchange={(e) =>
+              editor.updateThumbnail({ titleBoxEnabled: (e.currentTarget as HTMLInputElement).checked })}
           />
         </label>
 
+        {#if thumb.titleBoxEnabled}
+          <div class="grid grid-cols-3 gap-2 p-2 rounded-md bg-black/25 border border-white/8 items-end">
+            <label class="space-y-1">
+              <span class="text-[10px] text-zinc-400">Box Color</span>
+              <input
+                type="color"
+                value={thumb.titleBoxColor.startsWith("#") ? thumb.titleBoxColor : "#0C0D12"}
+                oninput={(e) =>
+                  editor.updateThumbnail({ titleBoxColor: (e.currentTarget as HTMLInputElement).value }, false)}
+                class="w-full h-7 rounded bg-zinc-900 border border-white/15 cursor-pointer"
+              />
+            </label>
+            <NumberInput
+              label="Opacity"
+              unit="%"
+              min={5}
+              max={100}
+              step={5}
+              value={Math.round(thumb.titleBoxOpacity * 100)}
+              onchange={(v) => editor.updateThumbnail({ titleBoxOpacity: v / 100 }, false)}
+            />
+            <NumberInput
+              label="Radius"
+              unit="px"
+              min={0}
+              max={48}
+              step={2}
+              value={Math.round(thumb.titleBoxRadius)}
+              onchange={(v) => editor.updateThumbnail({ titleBoxRadius: v }, false)}
+            />
+          </div>
+        {/if}
+
         <div class="grid grid-cols-3 gap-2">
           <label class="space-y-1">
-            <span class="text-[10px] text-zinc-400">Text</span>
+            <span class="text-[10px] text-zinc-400">Title</span>
             <input
               type="color"
               value={thumb.textColor.startsWith("#") ? thumb.textColor : "#FAF4E8"}
@@ -1324,7 +1684,7 @@
             />
           </label>
           <label class="space-y-1">
-            <span class="text-[10px] text-zinc-400">Accent</span>
+            <span class="text-[10px] text-zinc-400">Accent / Pill</span>
             <input
               type="color"
               value={thumb.accentColor.startsWith("#") ? thumb.accentColor : "#F5C518"}
@@ -1343,6 +1703,36 @@
               class="w-full h-7 rounded bg-zinc-900 border border-white/15 cursor-pointer"
             />
           </label>
+          <label class="space-y-1">
+            <span class="text-[10px] text-zinc-400">Subtitle</span>
+            <input
+              type="color"
+              value={(thumb.subtitleColor || thumb.textColor).startsWith("#") ? thumb.subtitleColor || thumb.textColor : "#FAF4E8"}
+              oninput={(e) =>
+                editor.updateThumbnail({ subtitleColor: (e.currentTarget as HTMLInputElement).value }, false)}
+              class="w-full h-7 rounded bg-zinc-900 border border-white/15 cursor-pointer"
+            />
+          </label>
+          <label class="space-y-1">
+            <span class="text-[10px] text-zinc-400">Badge Bg</span>
+            <input
+              type="color"
+              value={(thumb.badgeBgColor || thumb.accentColor).startsWith("#") ? thumb.badgeBgColor || thumb.accentColor : "#F5C518"}
+              oninput={(e) =>
+                editor.updateThumbnail({ badgeBgColor: (e.currentTarget as HTMLInputElement).value }, false)}
+              class="w-full h-7 rounded bg-zinc-900 border border-white/15 cursor-pointer"
+            />
+          </label>
+          <label class="space-y-1">
+            <span class="text-[10px] text-zinc-400">Pill Text</span>
+            <input
+              type="color"
+              value={thumb.highlightTextColor.startsWith("#") ? thumb.highlightTextColor : "#0C0C0B"}
+              oninput={(e) =>
+                editor.updateThumbnail({ highlightTextColor: (e.currentTarget as HTMLInputElement).value }, false)}
+              class="w-full h-7 rounded bg-zinc-900 border border-white/15 cursor-pointer"
+            />
+          </label>
         </div>
       </section>
     </div>
@@ -1351,19 +1741,29 @@
   {:else if editor.activeLeftTab === "brand"}
     {@const prof = editor.activeProfile}
     <div class="flex-1 overflow-y-auto p-3 space-y-4 text-xs">
-      <div class="flex items-center justify-between">
-        <div>
-          <div class="font-semibold text-white">{prof.name}</div>
-          <div class="text-[10px] text-zinc-500 mono-num">{prof.id}.json</div>
+      <div class="space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <div class="font-semibold text-white truncate">{prof.name}</div>
+            <div class="text-[10px] text-zinc-500 mono-num truncate">{prof.id}.json</div>
+          </div>
+          <button
+            class="px-2.5 py-1 rounded text-[11px] flex items-center gap-1 cursor-pointer border shrink-0 {editor.brandDirty
+              ? 'bg-amber-400 text-zinc-950 font-semibold border-amber-300'
+              : 'bg-white/6 text-zinc-300 border-white/10 hover:bg-white/12'}"
+            onclick={() => editor.saveActiveProfile()}
+          >
+            <Save class="w-3 h-3" />
+            <span>{editor.brandDirty ? "Save*" : "Saved"}</span>
+          </button>
         </div>
         <button
-          class="px-2.5 py-1 rounded text-[11px] flex items-center gap-1 cursor-pointer border {editor.brandDirty
-            ? 'bg-amber-400 text-zinc-950 font-semibold border-amber-300'
-            : 'bg-white/6 text-zinc-300 border-white/10 hover:bg-white/12'}"
-          onclick={() => editor.saveActiveProfile()}
+          type="button"
+          class="w-full py-1.5 px-2.5 rounded-lg bg-amber-400/14 hover:bg-amber-400/24 border border-amber-400/35 text-amber-200 text-[11px] font-medium flex items-center justify-center gap-1.5 cursor-pointer transition"
+          onclick={() => editor.openProfileStudio(prof.id)}
         >
-          <Save class="w-3 h-3" />
-          <span>{editor.brandDirty ? "Save Profile*" : "Saved"}</span>
+          <Palette class="w-3.5 h-3.5" />
+          <span>Open Full Profile Studio</span>
         </button>
       </div>
 
@@ -1401,62 +1801,46 @@
 
         <div class="space-y-1 block">
           <span class="text-[11px] text-zinc-400 block">Caption Font Family</span>
-          <div class="flex items-center gap-1.5">
-            <Select
-              size="xs"
-              value={prof.typography.bodyUi}
-              options={fontFamilies.map((fam) => ({ value: fam, label: fam }))}
-              class="flex-1 min-w-0"
-              onchange={(v) => {
-                editor.mutateActiveProfile((p) => {
-                  p.typography.bodyUi = v;
-                });
-              }}
-            />
-            <button
-              type="button"
-              class="p-1.5 rounded-md bg-white/6 hover:bg-amber-400/20 border border-white/10 text-zinc-300 hover:text-amber-300 transition cursor-pointer shrink-0"
-              onclick={() => pickWorkspaceAssets("fonts")}
-              title="Import custom font into _brand/fonts/"
-            >
-              <Plus class="w-3.5 h-3.5" />
-            </button>
-          </div>
+          <FontPicker
+            size="xs"
+            value={prof.typography.bodyUi}
+            families={fontFamilies}
+            onImport={() => pickWorkspaceAssets("fonts")}
+            onchange={(v) => {
+              editor.mutateActiveProfile((p) => {
+                p.typography.bodyUi = v;
+              });
+            }}
+          />
         </div>
 
         <div class="grid grid-cols-2 gap-2">
-          <label class="space-y-1">
-            <span class="text-[11px] text-zinc-400">9:16 Font ({prof.captions.fontSize9x16}px)</span>
-            <input
-              type="range"
-              min="28"
-              max="140"
-              value={prof.captions.fontSize9x16}
-              oninput={(e) => {
-                const v = Number((e.currentTarget as HTMLInputElement).value);
-                editor.mutateActiveProfile((p) => {
-                  p.captions.fontSize9x16 = v;
-                });
-              }}
-              class="w-full accent-amber-400"
-            />
-          </label>
-          <label class="space-y-1">
-            <span class="text-[11px] text-zinc-400">16:9 Font ({prof.captions.fontSize16x9}px)</span>
-            <input
-              type="range"
-              min="24"
-              max="100"
-              value={prof.captions.fontSize16x9}
-              oninput={(e) => {
-                const v = Number((e.currentTarget as HTMLInputElement).value);
-                editor.mutateActiveProfile((p) => {
-                  p.captions.fontSize16x9 = v;
-                });
-              }}
-              class="w-full accent-amber-400"
-            />
-          </label>
+          <NumberInput
+            label="9:16 Font"
+            unit="px"
+            min={20}
+            max={160}
+            step={2}
+            value={prof.captions.fontSize9x16}
+            onchange={(v) => {
+              editor.mutateActiveProfile((p) => {
+                p.captions.fontSize9x16 = v;
+              });
+            }}
+          />
+          <NumberInput
+            label="16:9 Font"
+            unit="px"
+            min={18}
+            max={120}
+            step={2}
+            value={prof.captions.fontSize16x9}
+            onchange={(v) => {
+              editor.mutateActiveProfile((p) => {
+                p.captions.fontSize16x9 = v;
+              });
+            }}
+          />
         </div>
 
         <div class="grid grid-cols-3 gap-2">
@@ -1596,7 +1980,7 @@
             type="range"
             min="0"
             max="0.85"
-            step="0.02"
+            step="0.01"
             value={prof.cinematic?.scrimDimOpacity ?? 0.38}
             oninput={(e) => {
               const v = Number((e.currentTarget as HTMLInputElement).value);
@@ -1604,30 +1988,24 @@
                 p.cinematic = { ...(p.cinematic || {}), scrimDimOpacity: v };
               });
             }}
-            class="w-full accent-amber-400"
+            class="w-full"
           />
         </label>
 
-        <label class="space-y-1 block">
-          <div class="flex justify-between text-[11px] text-zinc-400">
-            <span>Outro Blur</span>
-            <span class="mono-num">{prof.cinematic?.outroBlurPx ?? 4}px</span>
-          </div>
-          <input
-            type="range"
-            min="0"
-            max="16"
-            step="0.5"
-            value={prof.cinematic?.outroBlurPx ?? 4}
-            oninput={(e) => {
-              const v = Number((e.currentTarget as HTMLInputElement).value);
-              editor.mutateActiveProfile((p) => {
-                p.cinematic = { ...(p.cinematic || {}), outroBlurPx: v };
-              });
-            }}
-            class="w-full accent-amber-400"
-          />
-        </label>
+        <NumberInput
+          label="Outro Blur"
+          unit="px"
+          min={0}
+          max={24}
+          step={0.5}
+          precision={1}
+          value={prof.cinematic?.outroBlurPx ?? 4}
+          onchange={(v) => {
+            editor.mutateActiveProfile((p) => {
+              p.cinematic = { ...(p.cinematic || {}), outroBlurPx: v };
+            });
+          }}
+        />
       </section>
 
       <!-- Episode Branding & Audio Bed -->
@@ -1699,6 +2077,25 @@
               class="flex-1 min-w-0"
               onchange={(v) => editor.updateSettings({ bgmFile: v })}
             />
+            <button
+              type="button"
+              disabled={!activeBgmPreviewPath}
+              class="p-1.5 rounded-md border transition cursor-pointer disabled:opacity-35 shrink-0 {bgmPreviewPlaying
+                ? 'bg-amber-400 text-zinc-950 border-amber-300'
+                : 'bg-white/6 hover:bg-amber-400/20 border-white/10 text-zinc-300 hover:text-amber-300'}"
+              onclick={() =>
+                editor.toggleAudioPreview(
+                  activeBgmPreviewPath,
+                  Math.max(0.3, editor.storyboard?.settings.bgmVolume ?? 0.35)
+                )}
+              title={bgmPreviewPlaying ? "Stop BGM preview" : "Preview selected BGM track"}
+            >
+              {#if bgmPreviewPlaying}
+                <Square class="w-3.5 h-3.5 fill-current" />
+              {:else}
+                <Play class="w-3.5 h-3.5 fill-current" />
+              {/if}
+            </button>
             <button
               type="button"
               class="p-1.5 rounded-md bg-white/6 hover:bg-amber-400/20 border border-white/10 text-zinc-300 hover:text-amber-300 transition cursor-pointer shrink-0"
@@ -1800,6 +2197,141 @@
           </button>
         </div>
       </section>
+    </div>
+
+  <!-- Tab 5: Project Exported Videos & Thumbnails -->
+  {:else if editor.activeLeftTab === "exports"}
+    <div class="flex-1 min-h-0 flex flex-col overflow-hidden text-xs">
+      <div class="p-2.5 border-b border-white/8 bg-[#12141c] space-y-2 shrink-0">
+        <div class="flex items-center justify-between gap-1.5">
+          <div class="flex items-center bg-[#171a23] border border-white/10 rounded-md p-0.5 text-[10px] flex-1">
+            {#each ([
+              { id: "all", label: "All" },
+              { id: "video", label: "Videos" },
+              { id: "image", label: "Images" }
+            ] as const) as f}
+              <button
+                type="button"
+                class="flex-1 py-1 rounded transition cursor-pointer {exportsKindFilter === f.id
+                  ? 'bg-white/12 text-amber-300 font-medium'
+                  : 'text-zinc-400 hover:text-zinc-200'}"
+                onclick={() => (exportsKindFilter = f.id)}
+              >
+                {f.label}
+              </button>
+            {/each}
+          </div>
+
+          <button
+            type="button"
+            class="p-1.5 rounded-md bg-white/6 hover:bg-white/12 border border-white/10 text-zinc-300 hover:text-amber-300 cursor-pointer shrink-0"
+            onclick={() => {
+              if (editor.episode) {
+                void api
+                  .openFolder(joinPath(editor.episode.episodeDir, "07_exports"))
+                  .catch((e) => (editor.errorMessage = String(e)));
+              }
+            }}
+            title="Open 07_exports folder in file manager"
+          >
+            <FolderOpen class="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            class="p-1.5 rounded-md bg-white/6 hover:bg-white/12 border border-white/10 text-zinc-300 hover:text-white cursor-pointer shrink-0"
+            onclick={() => editor.refreshEpisodeExports()}
+            title="Refresh exports list"
+          >
+            <RefreshCw class="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+
+      <div class="flex-1 overflow-y-auto p-2.5 space-y-2">
+        {#if visibleExports.length === 0}
+          <div class="h-44 border border-dashed border-white/14 rounded-xl flex flex-col items-center justify-center text-center p-4 text-zinc-500 gap-2">
+            <Film class="w-6 h-6 text-zinc-600" />
+            <p class="text-xs text-zinc-400">No exported files yet</p>
+            <button
+              type="button"
+              class="px-3 py-1 rounded-md bg-amber-400/18 hover:bg-amber-400/28 border border-amber-400/35 text-amber-200 text-[11px] font-medium cursor-pointer"
+              onclick={() => (editor.exportModalOpen = true)}
+            >
+              Export MP4
+            </button>
+          </div>
+        {:else}
+          {#each visibleExports as file, idx (file.path)}
+            {@const isVid = file.kind === "video"}
+            <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
+            <div
+              class="group rounded-xl bg-[#161923] border border-white/10 hover:border-amber-400/60 overflow-hidden cursor-pointer transition"
+              onclick={() =>
+                editor.episode &&
+                editor.openExportPreview(
+                  editor.episode.episodeId,
+                  editor.storyboard?.meta?.seriesTitle || editor.storyboard?.slug || editor.episode.episodeId,
+                  visibleExports,
+                  idx
+                )}
+            >
+              <div class="aspect-video bg-[#08090d] relative overflow-hidden border-b border-white/8">
+                <img
+                  src={exportThumbUrl(file)}
+                  alt={file.name}
+                  loading="lazy"
+                  class="w-full h-full object-contain group-hover:scale-[1.03] transition-transform"
+                />
+                <div class="absolute inset-0 bg-black/25 group-hover:bg-black/45 transition flex items-center justify-center">
+                  <div class="w-9 h-9 rounded-full bg-amber-400/90 text-zinc-950 flex items-center justify-center shadow opacity-80 group-hover:opacity-100 transition">
+                    {#if isVid}
+                      <Play class="w-4 h-4 fill-current ml-0.5" />
+                    {:else}
+                      <ImageIcon class="w-4 h-4" />
+                    {/if}
+                  </div>
+                </div>
+                <span class="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/75 text-[9px] font-semibold mono-num {isVid ? 'text-sky-300' : 'text-emerald-300'}">
+                  {isVid ? "MP4" : "PNG"}
+                </span>
+                <div class="absolute top-1.5 right-1.5 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition">
+                  <button
+                    type="button"
+                    class="p-1 rounded bg-black/75 hover:bg-amber-400 hover:text-zinc-950 text-zinc-200 cursor-pointer"
+                    title="Open in system player"
+                    onclick={(e) => {
+                      e.stopPropagation();
+                      void api.openFileInOs(file.path).catch((err) => (editor.errorMessage = String(err)));
+                    }}
+                  >
+                    <ExternalLink class="w-3 h-3" />
+                  </button>
+                  <button
+                    type="button"
+                    class="p-1 rounded bg-black/75 hover:bg-rose-500 text-zinc-200 hover:text-white cursor-pointer"
+                    title="Delete export"
+                    onclick={(e) => {
+                      e.stopPropagation();
+                      void deleteEpisodeExport(file);
+                    }}
+                  >
+                    <Trash2 class="w-3 h-3" />
+                  </button>
+                </div>
+              </div>
+              <div class="px-2.5 py-2 space-y-0.5">
+                <div class="text-[11px] font-medium text-zinc-200 truncate mono-num" title={file.name}>
+                  {file.name}
+                </div>
+                <div class="flex items-center justify-between text-[10px] text-zinc-500 mono-num">
+                  <span>{formatBytes(file.sizeBytes)}</span>
+                  <span>{formatExportDate(file.modifiedMs)}</span>
+                </div>
+              </div>
+            </div>
+          {/each}
+        {/if}
+      </div>
     </div>
   {/if}
 </aside>

@@ -18,6 +18,7 @@
   import { isVideoFilename } from "../renderer/mediaCache";
   import { buildTimedWords, roundMs } from "../srt";
   import type { CaptionBeat, MotionPreset, SceneType, TransitionType } from "../types";
+  import NumberInput from "./ui/NumberInput.svelte";
   import Select, { type SelectOption } from "./ui/Select.svelte";
 
   let bakingSlice = $state(false);
@@ -332,26 +333,16 @@
 
         {#if scene.transition && scene.transition !== "none"}
           {@const trDur = scene.transitionDuration ?? 0.35}
-          <label class="space-y-0.5 block">
-            <div class="flex justify-between text-[11px] text-zinc-400">
-              <span>Transition Duration</span>
-              <span class="mono-num text-amber-300">{trDur.toFixed(2)}s</span>
-            </div>
-            <input
-              type="range"
-              min="0.08"
-              max="1.5"
-              step="0.02"
-              value={trDur}
-              oninput={(e) =>
-                editor.updateScene(
-                  scene.id,
-                  { transitionDuration: Number((e.currentTarget as HTMLInputElement).value) },
-                  false
-                )}
-              class="w-full accent-amber-400"
-            />
-          </label>
+          <NumberInput
+            label="Transition Duration"
+            unit="s"
+            min={0.05}
+            max={2.0}
+            step={0.05}
+            precision={2}
+            value={trDur}
+            onchange={(v) => editor.updateScene(scene.id, { transitionDuration: v }, false)}
+          />
         {/if}
 
         <button
@@ -505,40 +496,24 @@
             </label>
 
             <div class="grid grid-cols-2 gap-2">
-              <label class="space-y-0.5">
-                <span class="text-[10px] text-zinc-400">Pan X ({Number(scene.props?.cropX) || 0}px)</span>
-                <input
-                  type="range"
-                  min="-500"
-                  max="500"
-                  step="2"
-                  value={Number(scene.props?.cropX) || 0}
-                  oninput={(e) =>
-                    editor.updateSceneProps(
-                      scene.id,
-                      { cropX: Number((e.currentTarget as HTMLInputElement).value) },
-                      false
-                    )}
-                  class="w-full accent-amber-400"
-                />
-              </label>
-              <label class="space-y-0.5">
-                <span class="text-[10px] text-zinc-400">Pan Y ({Number(scene.props?.cropY) || 0}px)</span>
-                <input
-                  type="range"
-                  min="-500"
-                  max="500"
-                  step="2"
-                  value={Number(scene.props?.cropY) || 0}
-                  oninput={(e) =>
-                    editor.updateSceneProps(
-                      scene.id,
-                      { cropY: Number((e.currentTarget as HTMLInputElement).value) },
-                      false
-                    )}
-                  class="w-full accent-amber-400"
-                />
-              </label>
+              <NumberInput
+                label="Pan X"
+                unit="px"
+                min={-500}
+                max={500}
+                step={5}
+                value={Number(scene.props?.cropX) || 0}
+                onchange={(v) => editor.updateSceneProps(scene.id, { cropX: v }, false)}
+              />
+              <NumberInput
+                label="Pan Y"
+                unit="px"
+                min={-500}
+                max={500}
+                step={5}
+                value={Number(scene.props?.cropY) || 0}
+                onchange={(v) => editor.updateSceneProps(scene.id, { cropY: v }, false)}
+              />
             </div>
 
             <label class="space-y-0.5 block">
@@ -951,54 +926,38 @@
         </div>
 
         <div class="grid grid-cols-2 gap-2">
-          <label class="space-y-0.5">
-            <span class="text-[10px] text-zinc-400">Offset X ({cap.offsetX || 0}px)</span>
-            <input
-              type="range"
-              min="-400"
-              max="400"
-              value={cap.offsetX || 0}
-              oninput={(e) =>
-                editor.updateCaption(cap.id, { offsetX: Number((e.currentTarget as HTMLInputElement).value) }, false)}
-              class="w-full accent-emerald-400"
-            />
-          </label>
-          <label class="space-y-0.5">
-            <span class="text-[10px] text-zinc-400">Offset Y ({cap.offsetY || 0}px)</span>
-            <input
-              type="range"
-              min="-600"
-              max="600"
-              value={cap.offsetY || 0}
-              oninput={(e) =>
-                editor.updateCaption(cap.id, { offsetY: Number((e.currentTarget as HTMLInputElement).value) }, false)}
-              class="w-full accent-emerald-400"
-            />
-          </label>
+          <NumberInput
+            label="Offset X"
+            unit="px"
+            min={-400}
+            max={400}
+            step={5}
+            value={cap.offsetX || 0}
+            onchange={(v) => editor.updateCaption(cap.id, { offsetX: v }, false)}
+          />
+          <NumberInput
+            label="Offset Y"
+            unit="px"
+            min={-600}
+            max={600}
+            step={5}
+            value={cap.offsetY || 0}
+            onchange={(v) => editor.updateCaption(cap.id, { offsetY: v }, false)}
+          />
         </div>
 
-        <label class="space-y-0.5 block">
-          <div class="flex justify-between text-[10px] text-zinc-400">
-            <span>Font Size Override</span>
-            <span class="mono-num">{cap.fontSizeOverride ? `${cap.fontSizeOverride}px` : "Default"}</span>
-          </div>
-          <input
-            type="range"
-            min="28"
-            max="150"
-            value={cap.fontSizeOverride ||
-              (editor.storyboard?.format === "9x16"
-                ? editor.activeProfile.captions.fontSize9x16
-                : editor.activeProfile.captions.fontSize16x9)}
-            oninput={(e) =>
-              editor.updateCaption(
-                cap.id,
-                { fontSizeOverride: Number((e.currentTarget as HTMLInputElement).value) },
-                false
-              )}
-            class="w-full accent-emerald-400"
-          />
-        </label>
+        <NumberInput
+          label={`Font Size Override (${cap.fontSizeOverride ? "Custom" : "Profile Default"})`}
+          unit="px"
+          min={20}
+          max={160}
+          step={2}
+          value={cap.fontSizeOverride ||
+            (editor.storyboard?.format === "9x16"
+              ? editor.activeProfile.captions.fontSize9x16
+              : editor.activeProfile.captions.fontSize16x9)}
+          onchange={(v) => editor.updateCaption(cap.id, { fontSizeOverride: v }, false)}
+        />
 
         <button
           class="w-full py-1.5 rounded bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 flex items-center justify-center gap-1 cursor-pointer mt-2"

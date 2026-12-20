@@ -37,6 +37,36 @@ export interface BrandCinematicConfig {
   outroTransparentBg?: boolean;
 }
 
+export type BrandLogoMode = "none" | "builtin-montasiron" | "custom-image";
+export type BrandLogoPosition =
+  | "top-center"
+  | "top-left"
+  | "top-right"
+  | "bottom-left"
+  | "bottom-right";
+
+export interface BrandLogoConfig {
+  mode?: BrandLogoMode;
+  file?: string; // filename inside _brand/logos/
+  position?: BrandLogoPosition;
+  widthPct9x16?: number;
+  widthPct16x9?: number;
+  marginX?: number;
+  marginY?: number;
+  opacity?: number;
+}
+
+export type CaptionStyle =
+  | "editorial-pill"
+  | "bold-stroke"
+  | "torn-paper"
+  | "cinematic-center"
+  | "karaoke-box"
+  | "minimal-shadow";
+
+export type CaptionHighlightMode = "color" | "pill" | "underline";
+export type CaptionAnimationMode = "fade-slide" | "pop" | "none";
+
 export interface BrandProfile {
   id: string;
   name: string;
@@ -82,12 +112,25 @@ export interface BrandProfile {
     halftoneGrid?: boolean;
     vignette?: boolean;
   };
+  logo?: BrandLogoConfig;
   board?: BrandBoardConfig;
   cinematic?: BrandCinematicConfig;
   captions: {
-    style: "editorial-pill" | "bold-stroke" | "torn-paper" | "cinematic-center";
+    style: CaptionStyle;
     fontSize9x16: number;
     fontSize16x9: number;
+    fontWeight?: number;
+    lineHeight?: number;
+    letterSpacing?: number;
+    strokeWidth?: number;
+    shadowBlur?: number;
+    shadowOpacity?: number;
+    pillRadius?: number;
+    pillPaddingX?: number;
+    pillPaddingY?: number;
+    highlightMode?: CaptionHighlightMode;
+    animation?: CaptionAnimationMode;
+    uppercase?: boolean;
     pillBg: string;
     pillText: string;
     upcomingText?: string;
@@ -231,42 +274,82 @@ export interface CaptionBeat {
   fontSizeOverride?: number;
 }
 
-export type ThumbnailBgMode = "frame0" | "media" | "solid";
+export type ThumbnailBgMode = "frame0" | "media" | "solid" | "gradient";
+export type ThumbnailGradientType = "linear" | "radial";
 export type ThumbnailScrimStyle = "uniform" | "bottom-fade" | "center-radial" | "top-bottom";
-export type ThumbnailLayout = "cinematic" | "editorial-box" | "magazine-bottom" | "evidence-dossier";
+export type ThumbnailLayout =
+  | "cinematic"
+  | "editorial-box"
+  | "magazine-bottom"
+  | "evidence-dossier"
+  | "youtube-impact"
+  | "breaking-banner"
+  | "split-card"
+  | "minimal-top";
 export type ThumbnailPositionY = "top" | "center" | "bottom";
 export type ThumbnailAlign = "center" | "right" | "left";
+export type ThumbnailHighlightStyle = "text-color" | "marker-pill" | "underline";
 
 export interface ThumbnailConfig {
   enabled?: boolean;
   layout?: ThumbnailLayout;
   title?: string;
   highlightText?: string;
+  highlightStyle?: ThumbnailHighlightStyle;
+  highlightTextColor?: string;
   subtitle?: string;
   badgeText?: string;
   bgMode?: ThumbnailBgMode;
   bgMediaFile?: string;
   bgVideoTimeSec?: number;
   bgColor?: string;
+  bgGradientStart?: string;
+  bgGradientEnd?: string;
+  bgGradientAngle?: number;
+  bgGradientType?: ThumbnailGradientType;
   bgScale?: number;
   bgCropX?: number;
   bgCropY?: number;
+  gradeBrightness?: number; // 0.5..1.8 (1.0 default)
+  gradeContrast?: number; // 0.5..1.8 (1.0 default)
+  gradeSaturation?: number; // 0..2.0 (1.0 default)
+  gradeTintColor?: string;
+  gradeTintOpacity?: number; // 0..0.75
+  gradeGrain?: number; // 0..0.4
+  gradeVignette?: number; // 0..1.0
   scrimStyle?: ThumbnailScrimStyle;
   dimOpacity?: number;
   blurPx?: number;
   positionY?: ThumbnailPositionY;
+  offsetX?: number;
   offsetY?: number;
   align?: ThumbnailAlign;
   fontFamily?: string;
+  titleWeight?: number;
+  subtitleFontFamily?: string;
+  subtitleWeight?: number;
   titleSize?: number;
   subtitleSize?: number;
+  badgeSize?: number;
   lineHeight?: number;
+  letterSpacing?: number;
+  titleRotation?: number; // -15..15 deg
   textColor?: string;
+  subtitleColor?: string;
   accentColor?: string;
+  badgeBgColor?: string;
+  badgeTextColor?: string;
   strokeColor?: string;
   strokeWidth?: number;
   shadowStrength?: number;
+  titleGlowColor?: string;
+  titleGlowBlur?: number;
+  titleBoxEnabled?: boolean;
+  titleBoxColor?: string;
+  titleBoxOpacity?: number;
+  titleBoxRadius?: number;
   showLogo?: boolean;
+  logoScalePct?: number;
   showFrameBorder?: boolean;
   exportedFile?: string;
 }
@@ -365,6 +448,16 @@ export interface WorkspaceOverview {
   music: AssetFile[];
   sfx: AssetFile[];
   textures: AssetFile[];
+  logos: AssetFile[];
+}
+
+export interface ProjectExportsGroup {
+  episodeId: string;
+  slug: string;
+  title: string;
+  format: string;
+  profileId: string;
+  exports: AssetFile[];
 }
 
 export interface LoadedEpisode {

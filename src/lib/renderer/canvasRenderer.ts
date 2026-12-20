@@ -17,6 +17,7 @@ export interface RenderContextData {
   duration: number;
   resolveVisualUrl: (mediaFile: string | undefined) => string;
   resolveTextureUrl: (textureName: string | undefined) => string;
+  resolveLogoUrl?: (logoFile: string | undefined) => string;
   /** Turns an absolute path into a local HTTP file URL (used for cached JPEG video frames) */
   resolveFileUrl?: (absPath: string) => string;
   isPlaying: boolean;
@@ -118,6 +119,89 @@ function getDisplayFont(profile: BrandProfile, weight = 700, sizePx = 72): strin
 function getMonoFont(profile: BrandProfile, weight = 700, sizePx = 28): string {
   const f = profile.typography?.monoTech || "JetBrains Mono";
   return `${weight} ${Math.round(sizePx)}px "${f}", monospace`;
+}
+
+function parseHexLuminance(hex: string): number {
+  const clean = hex.trim().replace(/^#/, "");
+  if (clean.length !== 6) return 0.5;
+  const r = parseInt(clean.slice(0, 2), 16) / 255;
+  const g = parseInt(clean.slice(2, 4), 16) / 255;
+  const b = parseInt(clean.slice(4, 6), 16) / 255;
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+export function drawProfileLogo(
+  ctx: CanvasRenderingContext2D,
+  data: RenderContextData,
+  cache: MediaCache,
+  scaleOverridePct?: number
+) {
+  const { width, height, profile, storyboard } = data;
+  const isPortrait = storyboard.format === "9x16";
+  const logoCfg = profile.logo;
+
+  const effectiveMode =
+    logoCfg?.mode ?? (profile.cinematic?.showTopLogo ? "builtin-montasiron" : "none");
+  if (effectiveMode === "none") return;
+
+  const opacity = clamp(logoCfg?.opacity ?? 1, 0, 1);
+  if (opacity <= 0.01) return;
+
+  if (effectiveMode === "builtin-montasiron") {
+    const pct =
+      scaleOverridePct ??
+      (isPortrait
+        ? logoCfg?.widthPct9x16 ?? profile.cinematic?.topLogoWidthPct9x16 ?? 23
+        : logoCfg?.widthPct16x9 ?? profile.cinematic?.topLogoWidthPct16x9 ?? 12);
+    ctx.save();
+    ctx.globalAlpha = opacity;
+    drawMontasironTopLogo(ctx, width, height, pct);
+    ctx.restore();
+    return;
+  }
+
+  if (effectiveMode === "custom-image" && logoCfg?.file && data.resolveLogoUrl) {
+    const url = data.resolveLogoUrl(logoCfg.file);
+    if (!url) return;
+    const cached = cache.getImage(url);
+    if (!cached || !cached.loaded || cached.error || !cached.el.naturalWidth) return;
+
+    const pct = clamp(
+      scaleOverridePct ??
+        (isPortrait ? logoCfg.widthPct9x16 ?? 24 : logoCfg.widthPct16x9 ?? 14),
+      4,
+      65
+    );
+    const drawW = (width * pct) / 100;
+    const drawH = drawW * (cached.el.naturalHeight / cached.el.naturalWidth);
+    const marginX = logoCfg.marginX ?? (isPortrait ? 56 : 72);
+    const marginY = logoCfg.marginY ?? (isPortrait ? 72 : 48);
+    const pos = logoCfg.position ?? "top-center";
+
+    let x = (width - drawW) / 2;
+    let y = marginY;
+    if (pos === "top-left") {
+      x = marginX;
+      y = marginY;
+    } else if (pos === "top-right") {
+      x = width - marginX - drawW;
+      y = marginY;
+    } else if (pos === "bottom-left") {
+      x = marginX;
+      y = height - marginY - drawH;
+    } else if (pos === "bottom-right") {
+      x = width - marginX - drawW;
+      y = height - marginY - drawH;
+    }
+
+    ctx.save();
+    ctx.globalAlpha = opacity;
+    ctx.shadowColor = "rgba(0, 0, 0, 0.45)";
+    ctx.shadowBlur = 14;
+    ctx.shadowOffsetY = 3;
+    ctx.drawImage(cached.el, x, y, drawW, drawH);
+    ctx.restore();
+  }
 }
 
 export function computeVideoLocalTime(
@@ -1789,7 +1873,7 @@ function drawCaptionsLayer(
     return;
   }
 
-  // Compute anchor center for cinematic-center / bold-stroke / editorial-pill
+  // Compute anchor center for cinematic-center / bold-stroke / editorial-pill / karaoke-box / minimal-shadow
   const zone = isPortrait
     ? cap.zone9x16 || (style === "cinematic-center"
         ? { top: 620, left: 80, width: 920, height: 680 }
@@ -1798,75 +1882,278 @@ function drawCaptionsLayer(
         ? { top: 340, left: 180, width: width - 360, height: 400 }
         : { top: height - 240, left: 192, width: width - 384, height: 140 });
 
-  const cx = zone.left + zone.width / 2 + offsetX;
-  const cy = zone.top + zone.height / 2 + offsetY + (1 - enterP) * 12;
+  const animMode = cap.animation ?? "fade-slide";
+  const animOffsetY = animMode === "fade-slide" ? (1 - enterP) * 14 : 0;
+  const animScale = animMode === "pop" ? lerp(0.88, 1, enterP) : 1;
 
-  ctx.font = getBodyFont(profile, 700, fontSize);
+  const cx = zone.left + zone.width / 2 + offsetX;
+  const cy = zone.top + zone.height / 2 + offsetY + animOffsetY;
+
+  const capWeight = clamp(cap.fontWeight ?? 700, 300, 900);
+  const rawText = cap.uppercase ? nearBeat.text.toUpperCase() : nearBeat.text;
+
+  ctx.save();
+  if (Math.abs(animScale - 1) > 0.001) {
+    ctx.translate(cx, cy);
+    ctx.scale(animScale, animScale);
+    ctx.translate(-cx, -cy);
+  }
+  ctx.font = getBodyFont(profile, capWeight, fontSize);
+  if (typeof cap.letterSpacing === "number" && "letterSpacing" in ctx) {
+    (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = `${cap.letterSpacing}px`;
+  }
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
 
   const maxW = Math.max(240, zone.width - 40);
-  const lines = wrapTextLines(ctx, nearBeat.text, maxW);
-  const lineH = fontSize * (style === "cinematic-center" ? 1.44 : 1.32);
+  const lines = wrapTextLines(ctx, rawText, maxW);
+  const defaultLineH = style === "cinematic-center" ? 1.44 : 1.32;
+  const lineH = fontSize * clamp(cap.lineHeight ?? defaultLineH, 0.95, 2.0);
   const totalTextH = lines.length * lineH;
+
+  const pillRadius = clamp(cap.pillRadius ?? 12, 0, 48);
+  const pillPadX = clamp(cap.pillPaddingX ?? 34, 8, 96);
+  const pillPadY = clamp(cap.pillPaddingY ?? 18, 6, 64);
+  const shadowBlur = clamp(
+    cap.shadowBlur ?? (style === "cinematic-center" ? 22 : style === "minimal-shadow" ? 16 : 10),
+    0,
+    60
+  );
+  const shadowOpacity = clamp(cap.shadowOpacity ?? 0.82, 0, 1);
+  const highlightMode = cap.highlightMode ?? (style === "karaoke-box" ? "pill" : "color");
+
+  if (style === "karaoke-box") {
+    // Active-word karaoke inside a sleek translucent dark box
+    const resolveWords = (beat: CaptionBeat) => {
+      const tokens = rawText.trim().split(/\s+/).filter(Boolean);
+      const existing = beat.words;
+      if (
+        existing &&
+        existing.length === tokens.length &&
+        existing.length > 0 &&
+        Number.isFinite(existing[0].start) &&
+        Number.isFinite(existing[existing.length - 1].end) &&
+        existing[existing.length - 1].end > existing[0].start
+      ) {
+        return existing.map((w, i) => ({ ...w, word: tokens[i] }));
+      }
+      return buildTimedWords(rawText, beat.start, beat.end);
+    };
+    const words = resolveWords(nearBeat);
+    let activeWordIdx = 0;
+    for (let i = 0; i < words.length; i++) {
+      if (timeSec >= words[i].start) activeWordIdx = i;
+      else break;
+    }
+
+    const wordGap = Math.round(fontSize * 0.34);
+    const wordPadX = Math.round(fontSize * 0.22);
+    const wordPillH = Math.round(fontSize * 1.24);
+    type KWord = { word: string; start: number; end: number; globalIdx: number; textW: number };
+    const wordLines: KWord[][] = [];
+    let curLine: KWord[] = [];
+    let curW = 0;
+    words.forEach((w, idx) => {
+      const textW = ctx.measureText(w.word).width;
+      const item: KWord = { ...w, globalIdx: idx, textW };
+      const needed = (curLine.length > 0 ? wordGap : 0) + textW;
+      if (curLine.length > 0 && curW + needed > maxW) {
+        wordLines.push(curLine);
+        curLine = [item];
+        curW = textW;
+      } else {
+        curLine.push(item);
+        curW += needed;
+      }
+    });
+    if (curLine.length) wordLines.push(curLine);
+
+    const widest = Math.max(
+      140,
+      ...wordLines.map(
+        (wl) => wl.reduce((s, w) => s + w.textW, 0) + wordGap * Math.max(0, wl.length - 1)
+      )
+    );
+    const boxW = Math.min(zone.width, widest + pillPadX * 2);
+    const boxH = wordLines.length * lineH + pillPadY * 2;
+
+    ctx.save();
+    ctx.fillStyle = cap.pillBg && cap.pillBg !== "transparent" ? cap.pillBg : "rgba(12, 13, 18, 0.84)";
+    ctx.shadowColor = `rgba(0, 0, 0, ${(shadowOpacity * 0.65).toFixed(2)})`;
+    ctx.shadowBlur = Math.max(18, shadowBlur);
+    drawRoundedRect(ctx, cx - boxW / 2, cy - boxH / 2, boxW, boxH, pillRadius);
+    ctx.fill();
+    ctx.restore();
+
+    const startY = cy - ((wordLines.length - 1) * lineH) / 2;
+    const hlBg = cap.highlightBg || profile.color.accentPrimary || "#F5C518";
+    const hlInk =
+      cap.highlightText && cap.highlightText.toLowerCase() !== hlBg.toLowerCase()
+        ? cap.highlightText
+        : parseHexLuminance(hlBg) > 0.55
+          ? "#0C0C0B"
+          : "#FAF4E8";
+    const spokenInk = cap.pillText || "#FAF4E8";
+    const upcomingInk = cap.upcomingText || "rgba(250, 244, 232, 0.52)";
+
+    wordLines.forEach((wl, li) => {
+      const totalW = wl.reduce((s, w) => s + w.textW, 0) + wordGap * Math.max(0, wl.length - 1);
+      let cursorX = rtl ? cx + totalW / 2 : cx - totalW / 2;
+      const ly = startY + li * lineH;
+
+      wl.forEach((w) => {
+        const wCenterX = rtl ? cursorX - w.textW / 2 : cursorX + w.textW / 2;
+        const isCurrent = w.globalIdx === activeWordIdx;
+        const isSpoken = w.globalIdx < activeWordIdx;
+
+        if (isCurrent && highlightMode === "pill") {
+          ctx.save();
+          ctx.fillStyle = hlBg;
+          drawRoundedRect(
+            ctx,
+            wCenterX - w.textW / 2 - wordPadX,
+            ly - wordPillH / 2,
+            w.textW + wordPadX * 2,
+            wordPillH,
+            Math.min(12, pillRadius)
+          );
+          ctx.fill();
+          ctx.restore();
+        } else if (isCurrent && highlightMode === "underline") {
+          ctx.save();
+          ctx.fillStyle = hlBg;
+          const barH = Math.max(4, Math.round(fontSize * 0.1));
+          drawRoundedRect(ctx, wCenterX - w.textW / 2, ly + fontSize * 0.44, w.textW, barH, barH / 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        ctx.fillStyle = isCurrent
+          ? highlightMode === "pill"
+            ? hlInk
+            : cap.highlightText || hlBg
+          : isSpoken
+            ? spokenInk
+            : upcomingInk;
+        ctx.textAlign = "center";
+        ctx.fillText(w.word, wCenterX, ly);
+        cursorX += rtl ? -(w.textW + wordGap) : w.textW + wordGap;
+      });
+    });
+
+    if (data.showSelectionGuides && !data.isExport && data.selectedCaptionId === nearBeat.id) {
+      ctx.shadowColor = "transparent";
+      ctx.strokeStyle = "#f5c518";
+      ctx.lineWidth = 3;
+      ctx.setLineDash([10, 6]);
+      ctx.strokeRect(zone.left + offsetX, zone.top + offsetY, zone.width, zone.height);
+      ctx.setLineDash([]);
+    }
+    ctx.restore();
+    ctx.restore();
+    return;
+  }
 
   if (style === "editorial-pill") {
     const widest = Math.max(...lines.map((l) => ctx.measureText(l).width), 120);
-    const boxW = Math.min(zone.width, widest + 68);
-    const boxH = totalTextH + 34;
+    const boxW = Math.min(zone.width, widest + pillPadX * 2);
+    const boxH = totalTextH + pillPadY * 2;
     ctx.fillStyle = cap.pillBg || "rgba(20, 20, 19, 0.88)";
-    ctx.shadowColor = "rgba(0, 0, 0, 0.45)";
-    ctx.shadowBlur = 28;
-    drawRoundedRect(ctx, cx - boxW / 2, cy - boxH / 2, boxW, boxH, 10);
+    ctx.shadowColor = `rgba(0, 0, 0, ${(shadowOpacity * 0.6).toFixed(2)})`;
+    ctx.shadowBlur = Math.max(16, shadowBlur);
+    drawRoundedRect(ctx, cx - boxW / 2, cy - boxH / 2, boxW, boxH, pillRadius);
     ctx.fill();
     ctx.shadowColor = "transparent";
-    // Gold start bar (right side for Arabic RTL, left side for English LTR)
+    // Accent start bar (right side for Arabic RTL, left side for English LTR)
     ctx.fillStyle = cap.highlightBg || "#F5C518";
     const barX = rtl ? cx + boxW / 2 - 7 : cx - boxW / 2;
     ctx.fillRect(barX, cy - boxH / 2 + 4, 7, boxH - 8);
   }
 
   const startY = cy - ((lines.length - 1) * lineH) / 2;
-  const hlWord = (nearBeat.highlight || "").trim();
+  const hlWord = (cap.uppercase ? (nearBeat.highlight || "").toUpperCase() : nearBeat.highlight || "").trim();
+  const explicitStrokeW =
+    typeof cap.strokeWidth === "number"
+      ? cap.strokeWidth
+      : style === "bold-stroke"
+        ? Math.max(4, Math.round(fontSize * 0.09))
+        : 0;
 
   lines.forEach((ln, idx) => {
     const ly = startY + idx * lineH;
-    if (style === "bold-stroke") {
-      ctx.lineJoin = "round";
-      ctx.lineWidth = Math.max(8, fontSize * 0.18);
-      ctx.strokeStyle = cap.strokeColor || "#141413";
-      ctx.shadowColor = "rgba(0, 0, 0, 0.8)";
-      ctx.shadowBlur = 14;
-      ctx.strokeText(ln, cx, ly);
-      ctx.fillStyle = cap.pillText || "#F4EFE6";
-      ctx.fillText(ln, cx, ly);
-    } else {
-      ctx.shadowColor = "rgba(0, 0, 0, 0.85)";
-      ctx.shadowBlur = style === "cinematic-center" ? 22 : 8;
-      ctx.shadowOffsetY = 3;
-      if (hlWord && ln.includes(hlWord)) {
-        // Draw word-by-word respecting RTL (right->left) vs LTR (left->right)
-        const parts = ln.split(/\s+/);
-        const spaceW = ctx.measureText(" ").width;
-        const partWidths = parts.map((p) => ctx.measureText(p).width);
-        const totalW = partWidths.reduce((a, b) => a + b, 0) + spaceW * (parts.length - 1);
-        let curX = rtl ? cx + totalW / 2 : cx - totalW / 2;
-        parts.forEach((word, pi) => {
-          const pw = partWidths[pi];
-          const isHl = word.includes(hlWord);
-          ctx.fillStyle = isHl
-            ? cap.highlightText || cap.highlightBg || "#F5C518"
-            : cap.pillText || "#FAF4E8";
-          ctx.textAlign = rtl ? "right" : "left";
-          ctx.fillText(word, curX, ly);
-          curX += rtl ? -(pw + spaceW) : pw + spaceW;
-        });
-        ctx.textAlign = "center";
-      } else {
+    const drawWordLine = (hasHighlight: boolean) => {
+      if (!hasHighlight) {
+        if (explicitStrokeW > 0) {
+          ctx.lineJoin = "round";
+          ctx.lineWidth = explicitStrokeW * 2;
+          ctx.strokeStyle = cap.strokeColor || "#141413";
+          ctx.strokeText(ln, cx, ly);
+        }
         ctx.fillStyle = cap.pillText || "#FAF4E8";
         ctx.fillText(ln, cx, ly);
+        return;
       }
-    }
+
+      const parts = ln.split(/\s+/);
+      const spaceW = ctx.measureText(" ").width;
+      const partWidths = parts.map((p) => ctx.measureText(p).width);
+      const totalW = partWidths.reduce((a, b) => a + b, 0) + spaceW * Math.max(0, parts.length - 1);
+      let curX = rtl ? cx + totalW / 2 : cx - totalW / 2;
+      const hlBg = cap.highlightBg || "#F5C518";
+      const hlTextForPill =
+        cap.highlightText && cap.highlightText.toLowerCase() !== hlBg.toLowerCase()
+          ? cap.highlightText
+          : parseHexLuminance(hlBg) > 0.55
+            ? "#0C0C0B"
+            : "#FAF4E8";
+
+      parts.forEach((word, pi) => {
+        const pw = partWidths[pi];
+        const isHl = word.includes(hlWord);
+        const wordCenterX = rtl ? curX - pw / 2 : curX + pw / 2;
+
+        if (isHl && highlightMode === "pill") {
+          ctx.save();
+          ctx.shadowColor = "transparent";
+          ctx.fillStyle = hlBg;
+          const padX = Math.round(fontSize * 0.18);
+          const ph = Math.round(fontSize * 1.18);
+          drawRoundedRect(ctx, wordCenterX - pw / 2 - padX, ly - ph / 2, pw + padX * 2, ph, 10);
+          ctx.fill();
+          ctx.restore();
+        } else if (isHl && highlightMode === "underline") {
+          ctx.save();
+          ctx.shadowColor = "transparent";
+          ctx.fillStyle = hlBg;
+          const barH = Math.max(4, Math.round(fontSize * 0.1));
+          drawRoundedRect(ctx, wordCenterX - pw / 2, ly + fontSize * 0.44, pw, barH, barH / 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        ctx.textAlign = rtl ? "right" : "left";
+        if (explicitStrokeW > 0 && !(isHl && highlightMode === "pill")) {
+          ctx.lineJoin = "round";
+          ctx.lineWidth = explicitStrokeW * 2;
+          ctx.strokeStyle = cap.strokeColor || "#141413";
+          ctx.strokeText(word, curX, ly);
+        }
+        ctx.fillStyle = isHl
+          ? highlightMode === "pill"
+            ? hlTextForPill
+            : cap.highlightText || hlBg
+          : cap.pillText || "#FAF4E8";
+        ctx.fillText(word, curX, ly);
+        curX += rtl ? -(pw + spaceW) : pw + spaceW;
+      });
+      ctx.textAlign = "center";
+    };
+
+    ctx.shadowColor =
+      shadowOpacity > 0.01 ? `rgba(0, 0, 0, ${shadowOpacity.toFixed(2)})` : "transparent";
+    ctx.shadowBlur = shadowBlur;
+    ctx.shadowOffsetY = style === "minimal-shadow" ? 4 : 3;
+    drawWordLine(Boolean(hlWord && ln.includes(hlWord)));
   });
 
   // Selection highlight guide on caption box when selected in preview
@@ -1884,6 +2171,7 @@ function drawCaptionsLayer(
     ctx.setLineDash([]);
   }
 
+  ctx.restore();
   ctx.restore();
 }
 
@@ -2146,12 +2434,12 @@ export function renderFrame(
     }
   }
 
-  // Persistent Cinematic Top-Center Logo (except during brand-outro)
-  if (isCinematic && profile.cinematic?.showTopLogo && activeScene?.type !== "brand-outro") {
-    const pct = isPortrait
-      ? profile.cinematic.topLogoWidthPct9x16 ?? 23
-      : profile.cinematic.topLogoWidthPct16x9 ?? 12;
-    drawMontasironTopLogo(ctx, width, height, pct);
+  // Persistent Brand Logo (custom uploaded image or built-in Montasiron, except during brand-outro)
+  const hasExplicitLogo = profile.logo?.mode && profile.logo.mode !== "none";
+  const hasLegacyCinematicLogo =
+    !profile.logo?.mode && isCinematic && Boolean(profile.cinematic?.showTopLogo);
+  if ((hasExplicitLogo || hasLegacyCinematicLogo) && activeScene?.type !== "brand-outro") {
+    drawProfileLogo(ctx, data, cache);
   }
 
   // Evidence Board persistent progress bar (plays right-to-left when episode text is Arabic!)

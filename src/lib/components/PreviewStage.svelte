@@ -32,6 +32,8 @@
   let bgmAudioEl: HTMLAudioElement | undefined = $state();
 
   let dragMode = $state<"media" | "caption">("media");
+  let thumbDragTarget = $state<"text" | "bg">("text");
+  let activeThumbDragMode = "text";
   let isDraggingCanvas = $state(false);
   let dragStartClientX = 0;
   let dragStartClientY = 0;
@@ -73,6 +75,7 @@
       resolveVisualUrl: (mf) => editor.fileUrl(editor.resolveVisualPath(mf)),
       resolveVisualPath: (mf) => editor.resolveVisualPath(mf),
       resolveTextureUrl: (tx) => editor.fileUrl(editor.resolveTexturePath(tx)),
+      resolveLogoUrl: (lg) => editor.fileUrl(editor.resolveLogoPath(lg)),
       resolveFileUrl: (absPath) => editor.fileUrl(absPath),
       mediaDurations: getMediaDurationMap(),
       videoPreviews: editor.videoPreviews,
@@ -150,10 +153,11 @@
     drawNow(untrack(() => editor.currentTime));
   });
 
-  // Exit thumbnail preview mode automatically when starting playback
+  // Exit thumbnail preview mode & stop audio audition automatically when starting playback
   $effect(() => {
-    if (editor.isPlaying && editor.previewingThumbnail) {
-      editor.previewingThumbnail = false;
+    if (editor.isPlaying) {
+      if (editor.previewingThumbnail) editor.previewingThumbnail = false;
+      if (editor.previewAudioPlaying) editor.stopAudioPreview();
     }
   });
 
@@ -498,6 +502,24 @@
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     editor.beginContinuousEdit();
 
+    if (editor.previewingThumbnail) {
+      const cfg = resolveThumbnailConfig(
+        editor.storyboard,
+        editor.activeProfile,
+        editor.showCoverFrame0
+      );
+      activeThumbDragMode = e.shiftKey ? "bg" : thumbDragTarget;
+      if (activeThumbDragMode === "bg" && cfg.bgMode === "media") {
+        dragOrigX = cfg.bgCropX;
+        dragOrigY = cfg.bgCropY;
+      } else {
+        activeThumbDragMode = "text";
+        dragOrigX = cfg.offsetX;
+        dragOrigY = cfg.offsetY;
+      }
+      return;
+    }
+
     if (dragMode === "caption") {
       const cap = editor.selectedCaption || editor.activeCaptionAtPlayhead;
       if (cap) {
@@ -524,6 +546,27 @@
     const dx = Math.round((e.clientX - dragStartClientX) * scale);
     const dy = Math.round((e.clientY - dragStartClientY) * scale);
 
+    if (editor.previewingThumbnail) {
+      if (activeThumbDragMode === "bg") {
+        editor.updateThumbnail(
+          {
+            bgCropX: Math.max(-500, Math.min(500, dragOrigX + dx)),
+            bgCropY: Math.max(-500, Math.min(500, dragOrigY + dy))
+          },
+          false
+        );
+      } else {
+        editor.updateThumbnail(
+          {
+            offsetX: Math.max(-450, Math.min(450, dragOrigX + dx)),
+            offsetY: Math.max(-450, Math.min(450, dragOrigY + dy))
+          },
+          false
+        );
+      }
+      return;
+    }
+
     if (dragMode === "caption") {
       const cap = editor.selectedCaption || editor.activeCaptionAtPlayhead;
       if (cap) {
@@ -542,6 +585,24 @@
   }
 
   function handleCanvasWheel(e: WheelEvent) {
+    if (editor.previewingThumbnail && editor.storyboard) {
+      const cfg = resolveThumbnailConfig(
+        editor.storyboard,
+        editor.activeProfile,
+        editor.showCoverFrame0
+      );
+      e.preventDefault();
+      if (thumbDragTarget === "bg" && cfg.bgMode === "media") {
+        const delta = e.deltaY < 0 ? 0.04 : -0.04;
+        const next = Math.round(Math.max(0.5, Math.min(3.0, cfg.bgScale + delta)) * 100) / 100;
+        editor.updateThumbnail({ bgScale: next }, false);
+      } else {
+        const delta = e.deltaY < 0 ? 2 : -2;
+        const next = Math.max(24, Math.min(180, Math.round(cfg.titleSize + delta)));
+        editor.updateThumbnail({ titleSize: next }, false);
+      }
+      return;
+    }
     if (dragMode !== "media") return;
     const scene = editor.selectedScene || editor.activeSceneAtPlayhead;
     if (!scene) return;
@@ -646,6 +707,7 @@
       const outPath = await api.saveSnapshotPng(editor.episode.episodeId, fileName, bytes);
       editor.updateThumbnail({ exportedFile: fileName }, false);
       await editor.saveNow();
+      await editor.refreshEpisodeExports();
       editor.statusMessage = `Exported thumbnail -> ${outPath}`;
     } catch (e) {
       editor.errorMessage = `Thumbnail export failed: ${e}`;
@@ -689,6 +751,7 @@
         `still_${ts}.png`,
         bytes
       );
+      await editor.refreshEpisodeExports();
       editor.statusMessage = `Saved frame snapshot -> ${outPath}`;
     } catch (e) {
       editor.errorMessage = `Snapshot failed: ${e}`;
@@ -776,12 +839,40 @@
     aria-label="Video preview canvas"
   >
     {#if editor.previewingThumbnail}
-      <div class="absolute top-3 left-3 z-20 flex items-center gap-2 px-2.5 py-1 rounded-full bg-amber-400/15 border border-amber-400/45 text-amber-200 text-[11px] backdrop-blur-sm">
+      <div class="absolute top-3 left-3 z-20 flex flex-wrap items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#10121a]/90 border border-amber-400/45 text-amber-200 text-[11px] backdrop-blur-sm shadow-lg">
         <span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
-        <span>Thumbnail Preview</span>
+        <span class="font-medium">Thumbnail</span>
+        <span class="text-white/15">|</span>
+        <span class="text-[10px] text-zinc-400">Drag:</span>
         <button
           type="button"
-          class="ml-1 px-1.5 py-0.5 rounded bg-black/40 hover:bg-black/65 text-[10px] text-amber-100 cursor-pointer"
+          class="px-1.5 py-0.5 rounded text-[10px] cursor-pointer transition {thumbDragTarget === 'text'
+            ? 'bg-amber-400 text-zinc-950 font-semibold'
+            : 'bg-white/6 text-zinc-300 hover:bg-white/12'}"
+          onclick={() => (thumbDragTarget = "text")}
+        >
+          Title
+        </button>
+        <button
+          type="button"
+          class="px-1.5 py-0.5 rounded text-[10px] cursor-pointer transition {thumbDragTarget === 'bg'
+            ? 'bg-amber-400 text-zinc-950 font-semibold'
+            : 'bg-white/6 text-zinc-300 hover:bg-white/12'}"
+          onclick={() => (thumbDragTarget = "bg")}
+        >
+          Bg Media
+        </button>
+        <button
+          type="button"
+          class="px-1.5 py-0.5 rounded bg-white/6 hover:bg-white/14 text-[10px] text-zinc-300 cursor-pointer"
+          onclick={() => editor.updateThumbnail({ offsetX: 0, offsetY: 0 })}
+          title="Center title position"
+        >
+          Reset Pos
+        </button>
+        <button
+          type="button"
+          class="px-1.5 py-0.5 rounded bg-black/45 hover:bg-black/75 text-[10px] text-amber-100 cursor-pointer"
           onclick={() => (editor.previewingThumbnail = false)}
         >
           Exit
