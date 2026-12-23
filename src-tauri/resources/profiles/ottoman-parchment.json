@@ -1,0 +1,158 @@
+{
+  "schemaVersion": 2,
+  "id": "ottoman-parchment",
+  "name": "Ottoman Parchment",
+  "nameAr": "المخطوطة",
+  "tagline": "Historical parchment & archival gold storytelling",
+  "taglineAr": "ذاكرة التاريخ والمخطوطات",
+  "handle": "@almakhtuta",
+  "description": "Warm aged photographic parchment stage with gold-framed archival cards, Amiri & El Messiri calligraphy, torn-paper captions, Hijaz oud ambiance, and paper-flip SFX.",
+  "layout": "editorial",
+  "locale": {
+    "primary": "ar",
+    "direction": "rtl",
+    "numerals": "western"
+  },
+  "color": {
+    "carbon": "#201710",
+    "carbonElevated": "#322419",
+    "carbonSubtle": "#4A3626",
+    "paper": "#F4E9D4",
+    "paperWarm": "#E5D3B3",
+    "paperCard": "#F7EEDB",
+    "inkOnDark": "#F8F0DF",
+    "inkOnDarkSecondary": "#E0CEB0",
+    "inkOnDarkMuted": "#B09A7B",
+    "inkOnLight": "#1D130B",
+    "inkOnLightSecondary": "#4D3725",
+    "inkOnLightMuted": "#856B52",
+    "accentPrimary": "#D4A43C",
+    "accentSecondary": "#9E2A2B",
+    "borderOnDark": "rgba(212, 164, 60, 0.55)",
+    "borderOnLight": "rgba(29, 19, 11, 0.22)"
+  },
+  "typography": {
+    "displayAr": "Amiri",
+    "bodyUi": "El Messiri",
+    "monoTech": "JetBrains Mono",
+    "fallbackDisplayAr": "Aref Ruqaa",
+    "fallbackBodyUi": "Amiri",
+    "fonts": []
+  },
+  "background": {
+    "defaultSurface": "carbon",
+    "texture": "tex_parchment_paper.jpg",
+    "cleanTexture": "tex_parchment_paper.jpg",
+    "textureOpacity": 0.44,
+    "fullBackground": false,
+    "ribbedBoard": false,
+    "halftoneGrid": false,
+    "vignette": true
+  },
+  "framing": {
+    "mode": "framed-card",
+    "scrimStyle": "bottom-fade",
+    "scrimOpacity": 0.26,
+    "borderRadius": 8,
+    "borderWidth": 2,
+    "borderColor": "#C9A45C",
+    "paddingPct": 7,
+    "shadowStrength": 0.78,
+    "tiltDeg": 0,
+    "stackDepth": 1
+  },
+  "hud": {
+    "logo": {
+      "mode": "none",
+      "file": "",
+      "position": "top-center",
+      "widthPct9x16": 22,
+      "widthPct16x9": 12,
+      "marginX": 56,
+      "marginY": 72,
+      "opacity": 0.95
+    },
+    "progressBar": {
+      "enabled": true,
+      "position": "bottom",
+      "heightPx": 5,
+      "color": "#D4A43C",
+      "trackColor": "rgba(244, 233, 212, 0.18)",
+      "marginY": 48
+    },
+    "cornerTag": {
+      "enabled": true,
+      "text": "أرشيف",
+      "position": "top-right",
+      "style": "pill",
+      "opacity": 0.92
+    }
+  },
+  "outro": {
+    "mode": "logo-cta",
+    "autoAppend": false,
+    "durationSec": 3.5,
+    "transparentBg": false,
+    "dimOpacity": 0.55,
+    "blurPx": 4,
+    "ctaText": "اشترك لمزيد من القصص التاريخية",
+    "showHandle": true,
+    "showTagline": true
+  },
+  "motion": {
+    "defaultMotion": "zoom-in-slow",
+    "alternateMotion": true,
+    "defaultTransition": "crossfade",
+    "defaultTransitionDuration": 0.45,
+    "targetSceneSec": 4.0
+  },
+  "captions": {
+    "style": "torn-paper",
+    "fontSize9x16": 66,
+    "fontSize16x9": 42,
+    "fontWeight": 700,
+    "lineHeight": 1.4,
+    "letterSpacing": 0,
+    "strokeWidth": 0,
+    "strokeColor": "#1D130B",
+    "shadowBlur": 14,
+    "shadowOpacity": 0.7,
+    "pillBg": "#F4E9D4",
+    "pillText": "#1D130B",
+    "upcomingText": "#8A765C",
+    "highlightBg": "#D4A43C",
+    "highlightText": "#1D130B",
+    "highlightMode": "pill",
+    "animation": "fade-slide",
+    "uppercase": false,
+    "pillPaddingX": 28,
+    "pillPaddingY": 14,
+    "pillRadius": 10,
+    "maxWordsPerBeat": 6,
+    "zone9x16": { "top": 1410, "left": 48, "width": 984, "height": 310 },
+    "zone16x9": { "top": 770, "left": 180, "width": 1560, "height": 210 }
+  },
+  "safeZones": {
+    "9x16": { "width": 1080, "height": 1920, "fps": 30, "top": 250, "bottom": 480, "left": 76, "right": 76 },
+    "16x9": { "width": 1920, "height": 1080, "fps": 30, "top": 64, "bottom": 120, "left": 96, "right": 96 }
+  },
+  "audio": {
+    "voTargetLufs": -15,
+    "voTruePeakDb": -1.5,
+    "bgmUnderVoVolume": 0.16,
+    "bgmIntroOutroVolume": 0.38,
+    "sfxVolume": 0.36,
+    "enableSfx": true,
+    "defaultBgm": "bgm_historical_oud_ambient.mp3",
+    "defaultSfx": ["sfx_paper_flip.m4a"]
+  },
+  "thumbnailDefaults": {
+    "layout": "evidence-dossier",
+    "scrimStyle": "center-radial",
+    "dimOpacity": 0.4,
+    "highlightStyle": "text-color",
+    "accentColor": "#D4A43C",
+    "showLogo": false,
+    "showFrameBorder": true
+  }
+}

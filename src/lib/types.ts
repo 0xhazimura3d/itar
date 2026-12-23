@@ -56,8 +56,31 @@ export interface BrandLogoConfig {
   opacity?: number;
 }
 
-export type ProfileMediaFramingMode = "full-bleed" | "framed-card" | "polaroid" | "inset";
+export type ProfileMediaFramingMode =
+  | "full-bleed"
+  | "framed-card"
+  | "polaroid"
+  | "inset"
+  | "evidence-wall";
 export type ProfileScrimStyle = "uniform" | "bottom-fade" | "radial" | "none";
+
+export type EvidenceWallSurface = "cork" | "dark-slate" | "crimson-board" | "profile-bg";
+export type EvidenceWallPattern = "zigzag" | "timeline" | "web" | "diagonal";
+export type EvidenceWallThreadMode = "draw-live" | "full-web";
+
+export interface ProfileEvidenceWallConfig {
+  surface: EvidenceWallSurface;
+  pattern: EvidenceWallPattern;
+  threadMode: EvidenceWallThreadMode;
+  threadColor: string;
+  threadWidth: number; // 3..14 px
+  showCrossLinks: boolean;
+  showStickyNotes: boolean;
+  cameraTravelSec: number; // 0.3..2.0 s
+  cameraPullback: number; // 0.50..0.95 (mid-pan zoom factor)
+  focusZoom: number; // 1.0..1.18 (gentle zoom while dwelling on pin)
+  showIntroOverview: boolean;
+}
 
 export interface ProfileMediaFraming {
   mode: ProfileMediaFramingMode;
@@ -70,6 +93,7 @@ export interface ProfileMediaFraming {
   shadowStrength: number; // 0..1
   tiltDeg: number; // -6..6 deg
   stackDepth: number; // 1..5
+  wall?: ProfileEvidenceWallConfig;
 }
 
 export interface ProfileProgressBarConfig {
@@ -332,6 +356,8 @@ export interface SceneItem {
   mediaFile?: string;
   hideCaptions?: boolean;
   sfx?: string;
+  bgmMuted?: boolean;
+  bgmVolume?: number; // 0..1 per-scene BGM volume override (undefined = inherit global)
   transition?: TransitionType;
   transitionDuration?: number;
   props?: SceneProps;
@@ -450,6 +476,7 @@ export interface EpisodeSettings {
   enableSfx: boolean;
   bgmFile: string;
   bgmVolume: number;
+  bgmFadeSec?: number;
   sfxVolume: number;
 }
 

@@ -1,6 +1,15 @@
 import { relaunch } from "@tauri-apps/plugin-process";
 import { check as checkNativeUpdater, type Update } from "@tauri-apps/plugin-updater";
 import { api, joinPath, mediaUrl, pathBasename, setMediaServerToken } from "./api";
+import {
+  buildBgmEnvelope,
+  clampBgmVolume,
+  DEFAULT_BGM_FADE_SEC,
+  DEFAULT_BGM_VOLUME,
+  evaluateBgmEnvelope,
+  hasSceneBgmOverride,
+  type BgmSpan
+} from "./bgm";
 import { normalizeProfile, prepareProfileForSave } from "./profileModel";
 import {
   bootstrapScenesFromCaptions,
@@ -333,6 +342,32 @@ class EditorStore {
     if (!this.storyboard || !this.selectedSceneId) return null;
     return this.storyboard.scenes.find((s) => s.id === this.selectedSceneId) ?? null;
   });
+
+  bgmEnvelope = $derived.by<BgmSpan[]>(() => {
+    if (!this.storyboard) return [];
+    return buildBgmEnvelope(
+      this.storyboard.scenes,
+      this.duration,
+      this.storyboard.settings.bgmVolume ?? DEFAULT_BGM_VOLUME,
+      this.storyboard.settings.bgmFadeSec ?? DEFAULT_BGM_FADE_SEC
+    );
+  });
+
+  bgmOverrideStats = $derived.by(() => {
+    const scenes = this.storyboard?.scenes ?? [];
+    let muted = 0;
+    let customVolume = 0;
+    for (const s of scenes) {
+      if (s.bgmMuted) muted++;
+      else if (typeof s.bgmVolume === "number") customVolume++;
+    }
+    return { total: muted + customVolume, muted, customVolume };
+  });
+
+  bgmVolumeAt(timeSec: number): number {
+    if (!this.storyboard || !this.storyboard.settings.enableBgm) return 0;
+    return evaluateBgmEnvelope(this.bgmEnvelope, timeSec, this.duration);
+  }
 
   selectedCaption = $derived.by<CaptionBeat | null>(() => {
     if (!this.storyboard || !this.selectedCaptionId) return null;
@@ -800,7 +835,8 @@ class EditorStore {
         enableBgm: rawSettings.enableBgm ?? true,
         enableSfx: rawSettings.enableSfx ?? false,
         bgmFile: rawSettings.bgmFile ?? "",
-        bgmVolume: rawSettings.bgmVolume ?? 0.2,
+        bgmVolume: rawSettings.bgmVolume ?? DEFAULT_BGM_VOLUME,
+        bgmFadeSec: rawSettings.bgmFadeSec ?? DEFAULT_BGM_FADE_SEC,
         sfxVolume: rawSettings.sfxVolume ?? 0.35
       };
       sb.scenes = Array.isArray(sb.scenes) ? sb.scenes : [];
@@ -851,7 +887,7 @@ class EditorStore {
   async probeEpisodeVisuals(files: AssetFile[]) {
     for (const f of files) {
       if (f.kind !== "video") continue;
-      if (this.mediaProbes[f.name]) continue;
+      if ((this.mediaProbes[f.name]?.width ?? 0) > 0) continue;
       try {
         const probe = await api.probeMedia(f.path);
         this.mediaProbes = { ...this.mediaProbes, [f.name]: probe };
@@ -1192,6 +1228,85 @@ class EditorStore {
         : `Applied ${transition} (${dur.toFixed(2)}s) to all scenes`;
   }
 
+  applySfxToAll(sfx: string) {
+    if (!this.storyboard) return;
+    const normalized = sfx || "auto";
+    this.pushHistory();
+    this.storyboard.scenes = this.storyboard.scenes.map((s) => ({
+      ...s,
+      sfx: normalized
+    }));
+    if (normalized !== "none" && !this.storyboard.settings.enableSfx) {
+      this.storyboard.settings = { ...this.storyboard.settings, enableSfx: true };
+    }
+    this.markDirty();
+    this.statusMessage =
+      normalized === "none"
+        ? "Cleared transition SFX on all scenes"
+        : normalized === "auto"
+          ? "Applied Auto (Profile Default) SFX to all scenes"
+          : `Applied transition SFX "${normalized}" to all scenes`;
+  }
+
+  toggleSceneBgmMute(sceneId: string) {
+    if (!this.storyboard) return;
+    const scene = this.storyboard.scenes.find((s) => s.id === sceneId);
+    if (!scene) return;
+    const nextMuted = !scene.bgmMuted;
+    this.updateScene(sceneId, { bgmMuted: nextMuted ? true : undefined });
+    this.statusMessage = nextMuted
+      ? `Muted BGM on ${scene.id}`
+      : `Unmuted BGM on ${scene.id}`;
+  }
+
+  setSceneBgmVolume(sceneId: string, volume: number | undefined, recordHistory = true) {
+    if (!this.storyboard) return;
+    const patch: Partial<SceneItem> =
+      typeof volume === "number"
+        ? { bgmVolume: Math.round(clampBgmVolume(volume) * 100) / 100, bgmMuted: undefined }
+        : { bgmVolume: undefined };
+    this.updateScene(sceneId, patch, recordHistory);
+  }
+
+  resetSceneBgm(sceneId: string) {
+    if (!this.storyboard) return;
+    const scene = this.storyboard.scenes.find((s) => s.id === sceneId);
+    if (!scene || !hasSceneBgmOverride(scene)) return;
+    this.updateScene(sceneId, { bgmMuted: undefined, bgmVolume: undefined });
+    this.statusMessage = `Reset ${scene.id} BGM to global level`;
+  }
+
+  applySceneBgmToAll(bgmMuted: boolean, bgmVolume?: number) {
+    if (!this.storyboard) return;
+    this.pushHistory();
+    const cleanVol =
+      typeof bgmVolume === "number" ? Math.round(clampBgmVolume(bgmVolume) * 100) / 100 : undefined;
+    this.storyboard.scenes = this.storyboard.scenes.map((s) => ({
+      ...s,
+      bgmMuted: bgmMuted ? true : undefined,
+      bgmVolume: bgmMuted ? s.bgmVolume : cleanVol
+    }));
+    this.markDirty();
+    this.statusMessage = bgmMuted
+      ? "Muted BGM on all scenes"
+      : typeof cleanVol === "number"
+        ? `Set BGM volume to ${Math.round(cleanVol * 100)}% on all scenes`
+        : "Reset all scenes to Global BGM volume";
+  }
+
+  resetAllSceneBgm() {
+    if (!this.storyboard) return;
+    if (this.bgmOverrideStats.total === 0) return;
+    this.pushHistory();
+    this.storyboard.scenes = this.storyboard.scenes.map((s) => ({
+      ...s,
+      bgmMuted: undefined,
+      bgmVolume: undefined
+    }));
+    this.markDirty();
+    this.statusMessage = "Reset all scene BGM overrides to global volume";
+  }
+
   private generateSceneId(): string {
     const existing = new Set((this.storyboard?.scenes ?? []).map((s) => s.id));
     const base = Date.now().toString(36).slice(-4);
@@ -1464,6 +1579,9 @@ class EditorStore {
       words: buildTimedWords(text, start, end)
     };
     this.storyboard.captions = [...this.storyboard.captions, beat].sort((a, b) => a.start - b.start);
+    if (!this.storyboard.settings.enableCaptions) {
+      this.storyboard.settings = { ...this.storyboard.settings, enableCaptions: true };
+    }
     this.selectedCaptionId = id;
     this.markDirty();
   }
@@ -1550,6 +1668,9 @@ class EditorStore {
     const maxWords = this.activeProfile.captions?.maxWordsPerBeat ?? 5;
     const captions = srtToCaptions(raw, maxWords);
     this.storyboard.captions = captions;
+    if (captions.length > 0 && !this.storyboard.settings.enableCaptions) {
+      this.storyboard.settings = { ...this.storyboard.settings, enableCaptions: true };
+    }
     if (srtName) this.storyboard.sourceSrt = srtName;
 
     if (rebuildScenes) {

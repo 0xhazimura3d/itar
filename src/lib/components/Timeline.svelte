@@ -2,6 +2,8 @@
   import { onMount } from "svelte";
   import {
     Copy,
+    Eye,
+    EyeOff,
     Film,
     Image as ImageIcon,
     Lock,
@@ -14,9 +16,12 @@
     Trash2,
     Type,
     Unlock,
+    Volume2,
+    VolumeX,
     ZoomIn,
     ZoomOut
   } from "lucide-svelte";
+  import { DEFAULT_BGM_VOLUME, hasSceneBgmOverride, resolveSceneBgmVolume } from "../bgm";
   import { editor } from "../editor.svelte";
   import { isVideoFilename } from "../renderer/mediaCache";
   import { formatTimecodeMs, roundMs } from "../srt";
@@ -68,6 +73,13 @@
         origStart: number;
         origEnd: number;
         startX: number;
+        moved: boolean;
+      }
+    | {
+        kind: "bgm-volume";
+        sceneId: string;
+        origVolume: number;
+        startY: number;
         moved: boolean;
       };
 
@@ -485,6 +497,22 @@
     window.addEventListener("pointerup", onGlobalPointerUp);
   }
 
+  function startBgmVolumeDrag(e: PointerEvent, scene: SceneItem) {
+    e.stopPropagation();
+    editor.selectScene(scene.id);
+    const globalVol = editor.storyboard?.settings.bgmVolume ?? DEFAULT_BGM_VOLUME;
+    const origVol = resolveSceneBgmVolume(scene, globalVol);
+    activeDrag = {
+      kind: "bgm-volume",
+      sceneId: scene.id,
+      origVolume: origVol,
+      startY: e.clientY,
+      moved: false
+    };
+    window.addEventListener("pointermove", onGlobalPointerMove);
+    window.addEventListener("pointerup", onGlobalPointerUp);
+  }
+
   function onGlobalPointerMove(e: PointerEvent) {
     if (!activeDrag) return;
     const bypassSnap = e.altKey;
@@ -493,6 +521,25 @@
       const t = clientXToTime(e.clientX);
       editor.seek(t);
       dragHud = { x: e.clientX, y: e.clientY - 34, text: formatTimecodeMs(t) };
+      return;
+    }
+
+    if (activeDrag.kind === "bgm-volume") {
+      const dy = activeDrag.startY - e.clientY;
+      if (!activeDrag.moved) {
+        if (Math.abs(dy) < 3) return;
+        activeDrag.moved = true;
+        editor.beginContinuousEdit();
+      }
+      // 120px vertical drag covers full 0% -> 100% range
+      const nextVol = Math.max(0, Math.min(1, Math.round((activeDrag.origVolume + dy / 120) * 100) / 100));
+      if (nextVol <= 0.001) {
+        editor.updateScene(activeDrag.sceneId, { bgmMuted: true, bgmVolume: 0 }, false);
+        dragHud = { x: e.clientX, y: e.clientY - 34, text: "BGM: Muted (0%)" };
+      } else {
+        editor.setSceneBgmVolume(activeDrag.sceneId, nextVol, false);
+        dragHud = { x: e.clientX, y: e.clientY - 34, text: `BGM: ${Math.round(nextVol * 100)}%` };
+      }
       return;
     }
 
@@ -811,17 +858,61 @@
         <Film class="w-3.5 h-3.5 text-amber-400 shrink-0" />
         <span class="truncate">Visuals</span>
       </div>
-      <div class="h-[44px] flex items-center gap-1.5 px-2.5 border-b border-white/8 text-zinc-300">
-        <Type class="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-        <span class="truncate">SRT / Caps</span>
+      <div class="h-[44px] flex items-center justify-between gap-1 px-2.5 border-b border-white/8 text-zinc-300">
+        <div class="flex items-center gap-1.5 min-w-0">
+          <Type class="w-3.5 h-3.5 shrink-0 {editor.storyboard?.settings.enableCaptions !== false ? 'text-emerald-400' : 'text-zinc-600'}" />
+          <span class="truncate {editor.storyboard?.settings.enableCaptions !== false ? '' : 'text-zinc-500 line-through'}">SRT / Caps</span>
+        </div>
+        {#if editor.storyboard}
+          <button
+            type="button"
+            class="p-1 rounded hover:bg-white/10 transition cursor-pointer shrink-0 {editor.storyboard.settings.enableCaptions
+              ? 'text-emerald-400/85 hover:text-emerald-300'
+              : 'text-amber-400 hover:text-amber-300'}"
+            onclick={() =>
+              editor.storyboard &&
+              editor.updateSettings({ enableCaptions: !editor.storyboard.settings.enableCaptions })}
+            title={editor.storyboard.settings.enableCaptions
+              ? "Captions visible (click to hide)"
+              : "Captions hidden on preview & export (click to show)"}
+          >
+            {#if editor.storyboard.settings.enableCaptions}
+              <Eye class="w-3 h-3" />
+            {:else}
+              <EyeOff class="w-3 h-3" />
+            {/if}
+          </button>
+        {/if}
       </div>
       <div class="h-[58px] flex items-center gap-1.5 px-2.5 border-b border-white/8 text-zinc-300">
         <span class="w-2 h-2 rounded-full bg-sky-400 shrink-0"></span>
         <span class="truncate">Voiceover</span>
       </div>
-      <div class="h-[32px] flex items-center gap-1.5 px-2.5 text-zinc-400">
-        <Music class="w-3.5 h-3.5 text-purple-400 shrink-0" />
-        <span class="truncate">BGM / SFX</span>
+      <div class="h-[38px] flex items-center justify-between gap-1 px-2.5 text-zinc-400">
+        <div class="flex items-center gap-1.5 min-w-0">
+          <Music class="w-3.5 h-3.5 shrink-0 {editor.storyboard?.settings.enableBgm ? 'text-purple-400' : 'text-zinc-600'}" />
+          <span class="truncate {editor.storyboard?.settings.enableBgm ? '' : 'text-zinc-500 line-through'}">BGM / SFX</span>
+        </div>
+        {#if editor.storyboard}
+          <button
+            type="button"
+            class="p-1 rounded hover:bg-white/10 transition cursor-pointer shrink-0 {editor.storyboard.settings.enableBgm
+              ? 'text-purple-400/85 hover:text-purple-300'
+              : 'text-rose-400 hover:text-rose-300'}"
+            onclick={() =>
+              editor.storyboard &&
+              editor.updateSettings({ enableBgm: !editor.storyboard.settings.enableBgm })}
+            title={editor.storyboard.settings.enableBgm
+              ? "BGM enabled (click to mute globally)"
+              : "BGM muted globally (click to enable)"}
+          >
+            {#if editor.storyboard.settings.enableBgm}
+              <Volume2 class="w-3 h-3" />
+            {:else}
+              <VolumeX class="w-3 h-3" />
+            {/if}
+          </button>
+        {/if}
       </div>
     </div>
 
@@ -832,7 +923,7 @@
       onscroll={handleScroll}
       onwheel={handleTimelineWheel}
     >
-      <div class="relative" style:width={`${totalWidth}px`} style:height="230px">
+      <div class="relative" style:width={`${totalWidth}px`} style:height="236px">
         <!-- Sticky Viewport Ruler Canvas -->
         <div
           class="sticky left-0 top-0 z-30 border-b border-white/10 cursor-ew-resize"
@@ -937,9 +1028,26 @@
                       {scene.mediaFile || scene.type}
                     </span>
                   </div>
-                  {#if scene.locked}
-                    <Lock class="w-3 h-3 text-amber-400 shrink-0" />
-                  {/if}
+                  <div class="flex items-center gap-1 shrink-0">
+                    {#if scene.bgmMuted}
+                      <span
+                        class="px-1 py-0.2 rounded bg-rose-500/25 border border-rose-400/40 text-[9px] text-rose-200 flex items-center gap-0.5"
+                        title="BGM muted on this scene"
+                      >
+                        <VolumeX class="w-2.5 h-2.5" />
+                      </span>
+                    {:else if typeof scene.bgmVolume === "number"}
+                      <span
+                        class="px-1 py-0.2 rounded bg-purple-500/25 border border-purple-400/40 text-[9px] mono-num text-purple-200"
+                        title={`Custom scene BGM volume: ${Math.round(scene.bgmVolume * 100)}%`}
+                      >
+                        {Math.round(scene.bgmVolume * 100)}%
+                      </span>
+                    {/if}
+                    {#if scene.locked}
+                      <Lock class="w-3 h-3 text-amber-400 shrink-0" />
+                    {/if}
+                  </div>
                 </div>
 
                 <!-- Bottom Row: Arabic Label + ms Duration -->
@@ -992,7 +1100,7 @@
         <!-- Track 2: Captions (SRT) (44px) -->
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div
-          class="relative h-[44px] border-b border-white/8 bg-[#0e1218]/80"
+          class="relative h-[44px] border-b border-white/8 bg-[#0e1218]/80 {editor.storyboard?.settings.enableCaptions === false ? 'opacity-40' : ''}"
           onpointerdown={startScrub}
         >
           {#if editor.storyboard}
@@ -1039,23 +1147,120 @@
           <canvas bind:this={waveCanvas} class="block w-full h-full"></canvas>
         </div>
 
-        <!-- Track 4: BGM & SFX (32px) -->
-        <div class="relative h-[32px] bg-[#0e1017]">
+        <!-- Track 4: Per-Scene BGM Envelope & SFX (38px) -->
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <div
+          class="relative h-[38px] bg-[#0e1017] {editor.storyboard?.settings.enableBgm === false ? 'opacity-45' : ''}"
+          onpointerdown={startScrub}
+        >
           {#if editor.storyboard?.settings.enableBgm && editor.storyboard.settings.bgmFile}
-            <div
-              class="absolute top-1 bottom-1 left-0 rounded bg-purple-950/70 border border-purple-500/35 px-2 flex items-center text-[10px] text-purple-200 truncate"
-              style:width={`${timeToPx(editor.duration)}px`}
-            >
-              BGM: {editor.storyboard.settings.bgmFile} ({Math.round(
-                (editor.storyboard.settings.bgmVolume ?? 0.2) * 100
-              )}%)
-            </div>
+            {@const globalBgmVol = editor.storyboard.settings.bgmVolume ?? DEFAULT_BGM_VOLUME}
+            {#if editor.storyboard.scenes.length > 0}
+              <!-- Subtle full-duration backdrop showing track name -->
+              <div
+                class="absolute top-1 bottom-1 left-0 rounded bg-purple-950/25 border border-purple-500/15 pointer-events-none"
+                style:width={`${timeToPx(editor.duration)}px`}
+              ></div>
+              {#each editor.storyboard.scenes as scene (scene.id + "-bgm")}
+                {@const left = timeToPx(scene.start)}
+                {@const width = Math.max(12, timeToPx(scene.end - scene.start))}
+                {@const effVol = resolveSceneBgmVolume(scene, globalBgmVol)}
+                {@const pct = Math.round(effVol * 100)}
+                {@const isMuted = Boolean(scene.bgmMuted) || effVol <= 0.001}
+                {@const isCustom = !isMuted && typeof scene.bgmVolume === "number"}
+                {@const selected = editor.selectedSceneId === scene.id}
+                <!-- svelte-ignore a11y_no_static_element_interactions -->
+                <div
+                  class="absolute top-1 bottom-1 rounded overflow-hidden border cursor-ns-resize transition-colors group {isMuted
+                    ? 'bg-rose-950/55 border-rose-500/40'
+                    : isCustom
+                      ? 'bg-purple-950/65 border-purple-400/55'
+                      : 'bg-purple-950/45 border-purple-500/25'} {selected
+                    ? 'ring-1 ring-amber-400/90 z-10'
+                    : 'hover:border-purple-300/60'}"
+                  style:left={`${left}px`}
+                  style:width={`${width}px`}
+                  onpointerdown={(e) => startBgmVolumeDrag(e, scene)}
+                  ondblclick={(e) => {
+                    e.stopPropagation();
+                    if (e.shiftKey) editor.resetSceneBgm(scene.id);
+                    else editor.toggleSceneBgmMute(scene.id);
+                  }}
+                  title={isMuted
+                    ? `BGM Muted (${scene.id}) — drag up/down for volume, double-click to unmute`
+                    : `BGM ${pct}%${isCustom ? " (custom)" : " (global)"} — drag up/down to adjust, double-click to mute, Shift+double-click to reset`}
+                >
+                  <!-- Volume level bar rising from bottom -->
+                  {#if !isMuted}
+                    <div
+                      class="absolute left-0 right-0 bottom-0 pointer-events-none transition-[height] duration-75 {isCustom
+                        ? 'bg-gradient-to-t from-purple-500/55 to-fuchsia-400/35 border-t border-fuchsia-300/60'
+                        : 'bg-gradient-to-t from-purple-600/40 to-purple-400/20 border-t border-purple-400/45'}"
+                      style:height={`${Math.max(8, Math.min(100, pct))}%`}
+                    ></div>
+                  {:else}
+                    <div
+                      class="absolute inset-0 pointer-events-none opacity-25"
+                      style="background-image: repeating-linear-gradient(-45deg, rgba(244,63,94,0.6) 0 3px, transparent 3px 8px);"
+                    ></div>
+                  {/if}
+
+                  <!-- Controls & label overlay -->
+                  <div class="relative z-10 h-full px-1 flex items-center justify-between gap-1 text-[10px]">
+                    {#if width >= 34}
+                      <button
+                        type="button"
+                        class="p-0.5 rounded cursor-pointer shrink-0 transition {isMuted
+                          ? 'bg-rose-500/30 text-rose-200 hover:bg-rose-500/50'
+                          : 'text-purple-200/75 hover:bg-black/35 hover:text-white'}"
+                        onpointerdown={(e) => e.stopPropagation()}
+                        onclick={(e) => {
+                          e.stopPropagation();
+                          editor.selectScene(scene.id);
+                          editor.toggleSceneBgmMute(scene.id);
+                        }}
+                        title={isMuted ? "Unmute BGM on this scene" : "Mute BGM on this scene"}
+                      >
+                        {#if isMuted}
+                          <VolumeX class="w-3 h-3" />
+                        {:else}
+                          <Volume2 class="w-3 h-3" />
+                        {/if}
+                      </button>
+                    {/if}
+                    {#if width >= 54}
+                      <span
+                        class="mono-num truncate font-medium pointer-events-none {isMuted
+                          ? 'text-rose-200'
+                          : isCustom
+                            ? 'text-fuchsia-200'
+                            : 'text-purple-200/90'}"
+                      >
+                        {isMuted ? "MUTE" : `${pct}%`}
+                      </span>
+                    {/if}
+                    {#if width >= 130 && !isMuted}
+                      <span class="text-[9px] text-purple-300/65 truncate pointer-events-none">
+                        {hasSceneBgmOverride(scene) ? "custom" : editor.storyboard.settings.bgmFile}
+                      </span>
+                    {/if}
+                  </div>
+                </div>
+              {/each}
+            {:else}
+              <div
+                class="absolute top-1 bottom-1 left-0 rounded bg-purple-950/70 border border-purple-500/35 px-2 flex items-center text-[10px] text-purple-200 truncate"
+                style:width={`${timeToPx(editor.duration)}px`}
+              >
+                BGM: {editor.storyboard.settings.bgmFile} ({Math.round(globalBgmVol * 100)}%)
+              </div>
+            {/if}
           {/if}
           {#if editor.storyboard?.settings.enableSfx}
             {#each editor.storyboard.scenes as scene}
               {#if (scene.sfx || "auto") !== "none" && scene.start > 0.01 && editor.resolveSfxPath(scene.sfx || "auto")}
                 <div
-                  class="absolute top-1 bottom-1 w-1.5 rounded-full bg-amber-400/80"
+                  class="absolute top-1 bottom-1 w-1.5 rounded-full bg-amber-400/90 pointer-events-none z-20 shadow-[0_0_4px_rgba(251,191,36,0.7)]"
                   style:left={`${timeToPx(scene.start)}px`}
                   title={`SFX (${scene.sfx || "auto"}) @ ${formatTimecodeMs(scene.start)}`}
                 ></div>

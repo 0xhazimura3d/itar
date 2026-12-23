@@ -1,14 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import {
   createProfileFromRecipe,
+  DEFAULT_EVIDENCE_WALL_CONFIG,
   normalizeProfile,
   prepareProfileForSave,
   PROFILE_SCHEMA_VERSION,
   PROFILE_STARTER_RECIPES
 } from "./profileModel";
+import { computeEvidenceWallLayout, computeWallCamera } from "./renderer/evidenceWallRenderer";
 import { resolveThumbnailConfig } from "./renderer/thumbnailRenderer";
 import { bootstrapScenesFromCaptions } from "./srt";
-import type { BrandProfile, Storyboard } from "./types";
+import type { BrandProfile, SceneItem, Storyboard } from "./types";
 
 describe("v2 Composable Profile Model & Migration", () => {
   test("migrates legacy montasron-cinematic v1 profile with full visual parity", () => {
@@ -67,7 +69,8 @@ describe("v2 Composable Profile Model & Migration", () => {
     expect(editorial.outro?.mode).toBe("logo-cta");
   });
 
-  test("builds all 5 composable starter recipes cleanly and preserves mirrors on save", () => {
+  test("builds all 11 composable starter recipes cleanly and preserves mirrors on save", () => {
+    expect(PROFILE_STARTER_RECIPES.length).toBe(11);
     for (const recipe of PROFILE_STARTER_RECIPES) {
       const p = createProfileFromRecipe(recipe.id, `test-${recipe.id}`, recipe.label);
       expect(p.schemaVersion).toBe(PROFILE_SCHEMA_VERSION);
@@ -141,5 +144,56 @@ describe("v2 Composable Profile Model & Migration", () => {
     expect(scenes[1].transitionDuration).toBe(0.3);
     expect(scenes[2].type).toBe("brand-outro");
     expect(duration).toBe(8.5);
+  });
+
+  test("evidence-wall computes deterministic 2D pin layouts, red thread links, and smooth camera glides", () => {
+    const wallProfile = createProfileFromRecipe(
+      "investigation-wall",
+      "detective",
+      "Investigation Wall"
+    );
+    expect(wallProfile.framing?.mode).toBe("evidence-wall");
+    expect(wallProfile.framing?.wall?.threadColor).toBe("#D92027");
+
+    const corkProfile = createProfileFromRecipe(
+      "corkboard-dossier",
+      "cork",
+      "Corkboard"
+    );
+    expect(corkProfile.framing?.wall?.surface).toBe("cork");
+    expect(corkProfile.framing?.wall?.pattern).toBe("web");
+
+    const scenes: SceneItem[] = [
+      { id: "s1", type: "pinned-photo", start: 0, end: 3, label: "Clue 1", props: { boardX: 120, boardY: -50 } },
+      { id: "s2", type: "pinned-photo", start: 3, end: 6, label: "Clue 2" },
+      { id: "s3", type: "media-slot", start: 6, end: 9, label: "Clue 3" },
+      { id: "s4", type: "brand-outro", start: 9, end: 12, label: "Outro" }
+    ];
+
+    const { nodes, links } = computeEvidenceWallLayout(scenes, "9x16", "zigzag", 3.2);
+    // Excludes brand-outro from pinned board nodes
+    expect(nodes.length).toBe(3);
+    // 2 primary links + 1 cross-link (node 0 -> node 2)
+    expect(links.filter((l) => l.isPrimary).length).toBe(2);
+    expect(links.length).toBeGreaterThanOrEqual(3);
+
+    const wallCfg = { ...DEFAULT_EVIDENCE_WALL_CONFIG, cameraTravelSec: 0.8, cameraPullback: 0.7 };
+    // Mid-travel between Clue 1 and Clue 2 (t = 3.4s): pulls back zoom & interpolates X/Y
+    const midCam = computeWallCamera(nodes, scenes, 3.4, 1080, 1920, wallCfg, true);
+    expect(midCam.inTravel).toBe(true);
+    expect(midCam.activeNodeIndex).toBe(1);
+    expect(midCam.zoom).toBeLessThan(0.85);
+    expect(midCam.x).toBeGreaterThan(Math.min(nodes[0].wx, nodes[1].wx));
+    expect(midCam.x).toBeLessThan(Math.max(nodes[0].wx, nodes[1].wx));
+
+    // Dwell on Clue 2 (t = 5.0s): focused zoom >= 1.0
+    const dwellCam = computeWallCamera(nodes, scenes, 5.0, 1080, 1920, wallCfg, true);
+    expect(dwellCam.inTravel).toBe(false);
+    expect(dwellCam.zoom).toBeGreaterThanOrEqual(1.0);
+
+    // Brand outro (t = 10.5s): pulls back to overview showing full web
+    const outroCam = computeWallCamera(nodes, scenes, 10.5, 1080, 1920, wallCfg, true);
+    expect(outroCam.isOutroOverview).toBe(true);
+    expect(outroCam.zoom).toBeLessThan(0.75);
   });
 });

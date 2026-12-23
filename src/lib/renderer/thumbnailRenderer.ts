@@ -10,6 +10,12 @@ import type {
   ThumbnailPositionY,
   ThumbnailScrimStyle
 } from "../types";
+import {
+  fillTextCenteredY,
+  fillTextOnBaseline,
+  getAlphabeticBaselineOffset,
+  strokeTextOnBaseline
+} from "./arabicText";
 import { drawProfileLogo, type RenderContextData } from "./canvasRenderer";
 import { isVideoFilename, type MediaCache } from "./mediaCache";
 
@@ -262,7 +268,7 @@ function drawRoundedRectPath(
 }
 
 function buildFont(family: string, weight: number, size: number): string {
-  return `${weight} ${Math.round(size)}px "${family}", "Cairo", "IBM Plex Sans Arabic", "Amiri", "Inter", sans-serif`;
+  return `${weight} ${Math.round(size)}px "${family}", "Tajawal", "Cairo", "Amiri", "IBM Plex Sans Arabic", "Inter", sans-serif`;
 }
 
 function buildFilterChain(cfg: ResolvedThumbnailConfig): string {
@@ -502,19 +508,19 @@ function drawHighlightedLine(
   const words = line.split(/\s+/).filter(Boolean);
   const hasMatch =
     highlightTokens.size > 0 && words.some((w) => highlightTokens.has(normalizeToken(w)));
+  const baselineY = y + getAlphabeticBaselineOffset(ctx, fontSize);
 
   if (!hasMatch) {
     ctx.direction = isRtl ? "rtl" : "ltr";
     ctx.textAlign = align;
-    ctx.textBaseline = "middle";
     if (strokeWidth > 0) {
       ctx.lineWidth = strokeWidth * 2;
       ctx.lineJoin = "round";
       ctx.strokeStyle = strokeColor;
-      ctx.strokeText(line, anchorX, y);
+      strokeTextOnBaseline(ctx, line, anchorX, baselineY);
     }
     ctx.fillStyle = textColor;
-    ctx.fillText(line, anchorX, y);
+    fillTextOnBaseline(ctx, line, anchorX, baselineY);
     return;
   }
 
@@ -526,10 +532,9 @@ function drawHighlightedLine(
   if (align === "left") startLeft = anchorX;
   else if (align === "right") startLeft = anchorX - totalW;
 
-  ctx.textBaseline = "middle";
   ctx.direction = isRtl ? "rtl" : "ltr";
 
-  const drawWord = (w: string, wWidth: number, wordCenterX: number, edgeX: number, isHi: boolean) => {
+  const drawWord = (w: string, wWidth: number, wordCenterX: number, isHi: boolean) => {
     if (isHi && highlightStyle === "marker-pill") {
       ctx.save();
       ctx.shadowColor = "transparent";
@@ -563,11 +568,12 @@ function drawHighlightedLine(
       ctx.restore();
     }
 
+    ctx.textAlign = "center";
     if (strokeWidth > 0 && !(isHi && highlightStyle === "marker-pill")) {
       ctx.lineWidth = strokeWidth * 2;
       ctx.lineJoin = "round";
       ctx.strokeStyle = strokeColor;
-      ctx.strokeText(w, edgeX, y);
+      strokeTextOnBaseline(ctx, w, wordCenterX, baselineY);
     }
 
     ctx.fillStyle = isHi
@@ -575,25 +581,23 @@ function drawHighlightedLine(
         ? highlightTextColor
         : accentColor
       : textColor;
-    ctx.fillText(w, edgeX, y);
+    fillTextOnBaseline(ctx, w, wordCenterX, baselineY);
   };
 
   if (isRtl) {
     let cursorX = startLeft + totalW;
-    ctx.textAlign = "right";
     for (let i = 0; i < words.length; i++) {
       const w = words[i];
       const isHi = highlightTokens.has(normalizeToken(w));
-      drawWord(w, widths[i], cursorX - widths[i] / 2, cursorX, isHi);
+      drawWord(w, widths[i], cursorX - widths[i] / 2, isHi);
       cursorX -= widths[i] + spaceW;
     }
   } else {
     let cursorX = startLeft;
-    ctx.textAlign = "left";
     for (let i = 0; i < words.length; i++) {
       const w = words[i];
       const isHi = highlightTokens.has(normalizeToken(w));
-      drawWord(w, widths[i], cursorX + widths[i] / 2, cursorX, isHi);
+      drawWord(w, widths[i], cursorX + widths[i] / 2, isHi);
       cursorX += widths[i] + spaceW;
     }
   }
@@ -947,9 +951,8 @@ export function drawThumbnailOverlay(
     ctx.font = badgeFont;
     ctx.direction = RTL_RE.test(cfg.badgeText) ? "rtl" : "ltr";
     ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
     ctx.fillStyle = pillInk;
-    ctx.fillText(cfg.badgeText, badgeX + badgeW / 2, cursorY + badgeH / 2 + 1);
+    fillTextCenteredY(ctx, cfg.badgeText, badgeX + badgeW / 2, cursorY + badgeH / 2 + 1, cfg.badgeSize);
     ctx.restore();
 
     cursorY += badgeH + gapBadge;

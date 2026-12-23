@@ -398,6 +398,15 @@ pub struct ExportSfxCue {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ExportBgmSpan {
+    pub start_sec: f64,
+    pub end_sec: f64,
+    pub start_volume: f64,
+    pub end_volume: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ExportStartRequest {
     pub output_path: String,
     pub width: u32,
@@ -409,7 +418,58 @@ pub struct ExportStartRequest {
     pub vo_path: Option<String>,
     pub bgm_path: Option<String>,
     pub bgm_volume: f64,
+    #[serde(default)]
+    pub bgm_envelope: Vec<ExportBgmSpan>,
     pub sfx_cues: Vec<ExportSfxCue>,
+}
+
+fn build_bgm_bst_expr(spans: &[ExportBgmSpan]) -> String {
+    if spans.len() == 1 {
+        let s = &spans[0];
+        let v0 = s.start_volume.clamp(0.0, 2.0);
+        let v1 = s.end_volume.clamp(0.0, 2.0);
+        if (v1 - v0).abs() < 1e-4 {
+            return format!("{v0:.4}");
+        }
+        let dur = (s.end_sec - s.start_sec).max(0.001);
+        return format!(
+            "({v0:.4}+({:.4})*clip((t-{:.3})/{dur:.3},0,1))",
+            v1 - v0,
+            s.start_sec.max(0.0)
+        );
+    }
+    let mid = spans.len() / 2;
+    let split_t = spans[mid].start_sec.max(0.0);
+    let left = build_bgm_bst_expr(&spans[..mid]);
+    let right = build_bgm_bst_expr(&spans[mid..]);
+    format!("if(lt(t,{split_t:.3}),{left},{right})")
+}
+
+/// Builds the FFmpeg `volume` filter clause for BGM.
+/// Returns `None` if BGM is completely silent across the whole video.
+pub fn build_bgm_volume_filter(bgm_volume: f64, envelope: &[ExportBgmSpan]) -> Option<String> {
+    if envelope.is_empty() {
+        let vol = bgm_volume.clamp(0.0, 2.0);
+        if vol <= 0.001 {
+            return None;
+        }
+        return Some(format!("volume={vol:.4}"));
+    }
+
+    let any_audible = envelope
+        .iter()
+        .any(|s| s.start_volume > 0.001 || s.end_volume > 0.001);
+    if !any_audible {
+        return None;
+    }
+
+    if envelope.len() == 1 && (envelope[0].end_volume - envelope[0].start_volume).abs() < 1e-4 {
+        let vol = envelope[0].start_volume.clamp(0.0, 2.0);
+        return Some(format!("volume={vol:.4}"));
+    }
+
+    let expr = build_bgm_bst_expr(envelope);
+    Some(format!("volume='{expr}':eval=frame"))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -499,18 +559,19 @@ impl ExportManager {
             }
         }
 
-        // BGM input (looped & trimmed to duration)
+        // BGM input (looped & trimmed to duration, with optional per-scene volume envelope)
         if let Some(ref bgm) = req.bgm_path {
-            if !bgm.is_empty() && Path::new(bgm).exists() && req.bgm_volume > 0.001 {
-                cmd.arg("-stream_loop").arg("-1").arg("-i").arg(bgm);
-                let vol = req.bgm_volume.clamp(0.0, 2.0);
-                let fade_start = (req.duration_sec - 1.2).max(0.0);
-                filter_parts.push(format!(
-                    "[{next_idx}:a]aresample=48000,atrim=0:{:.3},afade=t=out:st={:.3}:d=1.2,volume={:.4}[bgm]",
-                    req.duration_sec, fade_start, vol
-                ));
-                mix_inputs.push("[bgm]".to_string());
-                next_idx += 1;
+            if !bgm.is_empty() && Path::new(bgm).exists() {
+                if let Some(vol_filter) = build_bgm_volume_filter(req.bgm_volume, &req.bgm_envelope) {
+                    cmd.arg("-stream_loop").arg("-1").arg("-i").arg(bgm);
+                    let fade_start = (req.duration_sec - 1.2).max(0.0);
+                    filter_parts.push(format!(
+                        "[{next_idx}:a]aresample=48000,atrim=0:{:.3},{vol_filter},afade=t=out:st={:.3}:d=1.2[bgm]",
+                        req.duration_sec, fade_start
+                    ));
+                    mix_inputs.push("[bgm]".to_string());
+                    next_idx += 1;
+                }
             }
         }
 
@@ -1075,6 +1136,7 @@ pub async fn prepare_video_preview(
         .unwrap_or(0);
 
     let mut hasher = DefaultHasher::new();
+    "preview-v2".hash(&mut hasher);
     canonical.to_string_lossy().hash(&mut hasher);
     meta.len().hash(&mut hasher);
     mtime.hash(&mut hasher);
@@ -1111,24 +1173,30 @@ pub async fn prepare_video_preview(
     } else {
         5.0
     };
-
-    // Choose smart preview FPS so short clips are silky smooth and long clips stay fast & small
-    let (fps, max_w): (f64, u32) = if dur <= 20.0 {
-        (15.0, 540)
-    } else if dur <= 60.0 {
-        (10.0, 480)
-    } else if dur <= 240.0 {
-        (4.0, 420)
+    let src_fps = if probe.fps.is_finite() && probe.fps > 1.0 {
+        probe.fps.clamp(1.0, 30.0)
     } else {
-        ((600.0 / dur).max(1.0), 360)
+        30.0
     };
+
+    // Choose smooth preview FPS (never oversampling source FPS) while keeping long clips fast & bounded
+    let (target_fps, max_w, qv): (f64, u32, &str) = if dur <= 30.0 {
+        (24.0, 540, "5")
+    } else if dur <= 120.0 {
+        (18.0, 480, "6")
+    } else if dur <= 300.0 {
+        (15.0, 420, "7")
+    } else {
+        ((3600.0 / dur).clamp(8.0, 15.0), 360, "7")
+    };
+    let fps = target_fps.min(src_fps);
 
     let out_pattern = cache_dir.join("f_%05d.jpg");
     let vf = format!("fps={fps:.3},scale='min({max_w},iw)':-2");
     let out = new_ffmpeg_command("ffmpeg")
-        .args(["-y", "-v", "error", "-i"])
+        .args(["-y", "-v", "error", "-threads", "0", "-i"])
         .arg(&canonical)
-        .args(["-an", "-vf", &vf, "-q:v", "5"])
+        .args(["-an", "-vf", &vf, "-q:v", qv])
         .arg(&out_pattern)
         .output()
         .await
@@ -1328,5 +1396,115 @@ async fn prune_preview_cache(frames_root: &Path, max_entries: usize, keep_key: &
     let remove_count = entries.len().saturating_sub(max_entries.saturating_sub(1));
     for (dir_path, _) in entries.into_iter().take(remove_count) {
         let _ = tokio::fs::remove_dir_all(dir_path).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_bgm_volume_filter_simple_and_muted() {
+        assert_eq!(
+            build_bgm_volume_filter(0.25, &[]),
+            Some("volume=0.2500".to_string())
+        );
+        assert_eq!(build_bgm_volume_filter(0.0, &[]), None);
+
+        let all_muted = vec![
+            ExportBgmSpan {
+                start_sec: 0.0,
+                end_sec: 5.0,
+                start_volume: 0.0,
+                end_volume: 0.0,
+            },
+            ExportBgmSpan {
+                start_sec: 5.0,
+                end_sec: 10.0,
+                start_volume: 0.0,
+                end_volume: 0.0,
+            },
+        ];
+        assert_eq!(build_bgm_volume_filter(0.2, &all_muted), None);
+
+        let single_flat = vec![ExportBgmSpan {
+            start_sec: 0.0,
+            end_sec: 10.0,
+            start_volume: 0.35,
+            end_volume: 0.35,
+        }];
+        assert_eq!(
+            build_bgm_volume_filter(0.2, &single_flat),
+            Some("volume=0.3500".to_string())
+        );
+    }
+
+    #[test]
+    fn test_bgm_volume_filter_envelope_bst_with_ffmpeg() {
+        let spans = vec![
+            ExportBgmSpan {
+                start_sec: 0.0,
+                end_sec: 0.8,
+                start_volume: 0.5,
+                end_volume: 0.5,
+            },
+            ExportBgmSpan {
+                start_sec: 0.8,
+                end_sec: 1.0,
+                start_volume: 0.5,
+                end_volume: 0.0,
+            },
+            ExportBgmSpan {
+                start_sec: 1.0,
+                end_sec: 2.0,
+                start_volume: 0.0,
+                end_volume: 0.0,
+            },
+            ExportBgmSpan {
+                start_sec: 2.0,
+                end_sec: 2.2,
+                start_volume: 0.0,
+                end_volume: 0.8,
+            },
+            ExportBgmSpan {
+                start_sec: 2.2,
+                end_sec: 3.0,
+                start_volume: 0.8,
+                end_volume: 0.8,
+            },
+        ];
+
+        let filter = build_bgm_volume_filter(0.2, &spans).expect("filter should be built");
+        assert!(filter.starts_with("volume='if(lt(t,"));
+        assert!(filter.ends_with("':eval=frame"));
+
+        // Verify FFmpeg actually accepts and evaluates this filtergraph cleanly
+        if std::process::Command::new("ffmpeg")
+            .arg("-version")
+            .output()
+            .is_ok()
+        {
+            let fc = format!("[0:a]aresample=48000,atrim=0:3.000,{filter},afade=t=out:st=1.800:d=1.2[bgm]");
+            let status = std::process::Command::new("ffmpeg")
+                .args([
+                    "-hide_banner",
+                    "-loglevel",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "sine=frequency=440:duration=3",
+                    "-filter_complex",
+                    &fc,
+                    "-map",
+                    "[bgm]",
+                    "-f",
+                    "null",
+                    "-",
+                ])
+                .status()
+                .expect("failed running ffmpeg");
+            assert!(status.success(), "ffmpeg rejected BGM envelope filter: {fc}");
+        }
     }
 }

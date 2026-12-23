@@ -1,6 +1,13 @@
 import { buildTimedWords } from "../srt";
 import type { BrandProfile, CaptionBeat, SceneItem, Storyboard, VideoPreviewInfo } from "../types";
+import {
+  fillTextCenteredY,
+  fillTextOnBaseline,
+  getAlphabeticBaselineOffset,
+  strokeTextOnBaseline
+} from "./arabicText";
 import { drawMontasironBrandOutro, drawMontasironTopLogo } from "./brandOutroRenderer";
+import { clearEvidenceWallCaches, drawEvidenceWallFrame } from "./evidenceWallRenderer";
 import { getImageDrawable, isVideoFilename, type MediaCache } from "./mediaCache";
 import {
   drawThumbnailOverlay,
@@ -116,6 +123,7 @@ export function clearRendererLayerCaches() {
   backdropCacheCanvas = null;
   pinnedStackBaseKey = "";
   pinnedStackBaseCanvas = null;
+  clearEvidenceWallCaches();
 }
 
 function ensureTransitionBuffers(width: number, height: number): [HTMLCanvasElement, HTMLCanvasElement] {
@@ -136,8 +144,9 @@ function getBodyFont(profile: BrandProfile, weight = 700, sizePx = 56): string {
   const list = [
     profile.typography?.bodyUi,
     profile.typography?.fallbackBodyUi,
-    "IBM Plex Sans Arabic",
+    "Tajawal",
     "Amiri",
+    "IBM Plex Sans Arabic",
     "sans-serif"
   ]
     .filter((f, idx, arr): f is string => Boolean(f) && arr.indexOf(f) === idx)
@@ -151,6 +160,7 @@ function getDisplayFont(profile: BrandProfile, weight = 700, sizePx = 72): strin
     profile.typography?.displayAr,
     profile.typography?.fallbackDisplayAr,
     "Amiri",
+    "Tajawal",
     "IBM Plex Sans Arabic",
     "serif"
   ]
@@ -696,7 +706,7 @@ function resolveCachedVideoFrameImg(
     data.resolveFileUrl!(`${preview.dir}/f_${String(idx).padStart(5, "0")}.jpg`);
 
   const prefetch: string[] = [];
-  for (let ahead = 1; ahead <= 4; ahead++) {
+  for (let ahead = 1; ahead <= 6; ahead++) {
     const nextIdx = ((frameIdx - 1 + ahead) % preview.frameCount) + 1;
     prefetch.push(frameUrl(nextIdx));
   }
@@ -906,12 +916,13 @@ function drawMediaScene(
     ctx.fillText(`DROP MEDIA HERE • ${scene.id.toUpperCase()}`, boxX + boxW / 2, boxY + boxH / 2 - 36);
 
     if (scene.label || scene.cueText) {
+      const placeholderSize = isPortrait ? 36 : 30;
       ctx.direction = "rtl";
       ctx.fillStyle = "rgba(250, 244, 232, 0.72)";
-      ctx.font = getBodyFont(profile, 600, isPortrait ? 36 : 30);
+      ctx.font = getBodyFont(profile, 600, placeholderSize);
       const lines = wrapTextLines(ctx, scene.cueText || scene.label || "", Math.max(200, boxW - pad * 2.2)).slice(0, 3);
       lines.forEach((ln, idx) => {
-        ctx.fillText(ln, boxX + boxW / 2, boxY + boxH / 2 + 28 + idx * (isPortrait ? 50 : 42));
+        fillTextCenteredY(ctx, ln, boxX + boxW / 2, boxY + boxH / 2 + 28 + idx * (isPortrait ? 50 : 42), placeholderSize);
       });
     }
     ctx.restore();
@@ -1002,12 +1013,12 @@ function drawMediaScene(
     ctx.fillRect(bx + boxW - 6, by, 6, boxH);
     ctx.fillStyle = profile.color.paper || "#FAF4E8";
     ctx.textAlign = "right";
-    ctx.textBaseline = "middle";
-    ctx.fillText(text, bx + boxW - 22, by + boxH / 2);
+    fillTextCenteredY(ctx, text, bx + boxW - 22, by + boxH / 2, 28);
     if (num) {
       ctx.font = getMonoFont(profile, 700, 26);
       ctx.fillStyle = profile.color.accentPrimary || "#F5C518";
       ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
       ctx.fillText(num, bx + 18, by + boxH / 2);
     }
     ctx.restore();
@@ -1645,13 +1656,20 @@ function drawSinglePolaroidCard(
   const chinText = hasActiveSrtHere ? explicitPolaroidCaption || dateBadge : dateBadge;
 
   if (chinText) {
+    const chinFontSize = isPortrait ? 30 : 24;
     ctx.save();
     ctx.direction = isRtlText(chinText) ? "rtl" : "ltr";
     ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
     ctx.fillStyle = profile.color.inkOnLightSecondary || "#49443E";
-    ctx.font = getDisplayFont(profile, 700, isPortrait ? 30 : 24);
-    ctx.fillText(chinText.slice(0, 52), 0, cardH / 2 - bottomChin / 2 + 2, cardW - pad * 2.5);
+    ctx.font = getDisplayFont(profile, 700, chinFontSize);
+    fillTextCenteredY(
+      ctx,
+      chinText.slice(0, 52),
+      0,
+      cardH / 2 - bottomChin / 2 + 2,
+      chinFontSize,
+      cardW - pad * 2.5
+    );
     ctx.restore();
   }
 
@@ -1804,10 +1822,11 @@ function drawDocumentHighlightScene(
   // Excerpt text with animated golden highlight bar (RTL sweeps right->left for Arabic, LTR sweeps left->right)
   const excerpt = String(scene.props?.excerpt || scene.cueText || scene.label || "");
   const docRtl = isRtlText(excerpt, isEpisodeRtl(storyboard));
+  const docFontSize = isPortrait ? 52 : 44;
   ctx.direction = docRtl ? "rtl" : "ltr";
   ctx.textAlign = docRtl ? "right" : "left";
-  ctx.textBaseline = "middle";
-  ctx.font = getDisplayFont(profile, 700, isPortrait ? 52 : 44);
+  ctx.font = getDisplayFont(profile, 700, docFontSize);
+  const docBaseOff = getAlphabeticBaselineOffset(ctx, docFontSize);
   const lines = wrapTextLines(ctx, excerpt, cardW - 140);
   const startY = -((lines.length - 1) * 76) / 2;
 
@@ -1823,14 +1842,14 @@ function drawDocumentHighlightScene(
       ctx.fillRect(hx, ly - 32, hw + 12, 62);
     }
     ctx.fillStyle = profile.color.inkOnLight || "#1E120D";
-    ctx.fillText(ln, anchorX, ly);
+    fillTextOnBaseline(ctx, ln, anchorX, ly + docBaseOff);
   });
 
   if (scene.props?.source) {
     ctx.font = getBodyFont(profile, 600, 28);
     ctx.fillStyle = profile.color.inkOnLightMuted || "#76726A";
     ctx.textAlign = docRtl ? "left" : "right";
-    ctx.fillText(String(scene.props.source), docRtl ? -cardW / 2 + 64 : cardW / 2 - 64, cardH / 2 - 52);
+    fillTextCenteredY(ctx, String(scene.props.source), docRtl ? -cardW / 2 + 64 : cardW / 2 - 64, cardH / 2 - 52, 28);
   }
   ctx.restore();
 }
@@ -1867,25 +1886,29 @@ function drawEditorialCardScene(
   ctx.textBaseline = "middle";
 
   if (scene.type === "stat-callout") {
+    const statLabelSize = isPortrait ? 58 : 48;
     ctx.fillStyle = accent;
     ctx.font = getMonoFont(profile, 700, isPortrait ? 180 : 160);
+    ctx.textBaseline = "middle";
     ctx.fillText(String(scene.props?.statValue || "85%"), width / 2, height * 0.44);
     ctx.fillStyle = fg;
-    ctx.font = getBodyFont(profile, 700, isPortrait ? 58 : 48);
+    ctx.font = getBodyFont(profile, 700, statLabelSize);
     const lines = wrapTextLines(ctx, String(scene.props?.statLabel || scene.label || ""), width - 180);
-    lines.forEach((ln, i) => ctx.fillText(ln, width / 2, height * 0.56 + i * 74));
+    lines.forEach((ln, i) => fillTextCenteredY(ctx, ln, width / 2, height * 0.56 + i * 74, statLabelSize));
   } else if (scene.type === "quote-card") {
+    const quoteSize = isPortrait ? 60 : 50;
     ctx.fillStyle = accent;
     ctx.font = getDisplayFont(profile, 700, 140);
+    ctx.textBaseline = "middle";
     ctx.fillText("“", width / 2, height * 0.34);
     ctx.fillStyle = fg;
-    ctx.font = getDisplayFont(profile, 700, isPortrait ? 60 : 50);
+    ctx.font = getDisplayFont(profile, 700, quoteSize);
     const lines = wrapTextLines(ctx, String(scene.props?.quote || scene.cueText || scene.label || ""), width - 180);
-    lines.forEach((ln, i) => ctx.fillText(ln, width / 2, height * 0.46 + i * 82));
+    lines.forEach((ln, i) => fillTextCenteredY(ctx, ln, width / 2, height * 0.46 + i * 82, quoteSize));
     if (scene.props?.author) {
       ctx.fillStyle = accent;
       ctx.font = getBodyFont(profile, 600, 34);
-      ctx.fillText(`— ${scene.props.author}`, width / 2, height * 0.46 + lines.length * 82 + 40);
+      fillTextCenteredY(ctx, `— ${scene.props.author}`, width / 2, height * 0.46 + lines.length * 82 + 40, 34);
     }
   } else {
     // hook-title, board-intro, dossier-card, comparison-split, outro-cta
@@ -1894,21 +1917,24 @@ function drawEditorialCardScene(
     const subtitle = String(scene.props?.subtitle || scene.props?.ctaText || "");
 
     if (kicker) {
+      const kickerSize = isPortrait ? 38 : 30;
       ctx.fillStyle = accent;
-      ctx.font = getBodyFont(profile, 700, isPortrait ? 38 : 30);
-      ctx.fillText(kicker, width / 2, height * 0.36);
+      ctx.font = getBodyFont(profile, 700, kickerSize);
+      fillTextCenteredY(ctx, kicker, width / 2, height * 0.36, kickerSize);
     }
 
+    const titleSize = isPortrait ? 78 : 66;
     ctx.fillStyle = fg;
-    ctx.font = getDisplayFont(profile, 700, isPortrait ? 78 : 66);
+    ctx.font = getDisplayFont(profile, 700, titleSize);
     const lines = wrapTextLines(ctx, title, width - 180).slice(0, 4);
     const baseY = height * 0.47 - ((lines.length - 1) * 96) / 2;
-    lines.forEach((ln, i) => ctx.fillText(ln, width / 2, baseY + i * 96));
+    lines.forEach((ln, i) => fillTextCenteredY(ctx, ln, width / 2, baseY + i * 96, titleSize));
 
     if (subtitle) {
+      const subSize = isPortrait ? 40 : 32;
       ctx.fillStyle = muted;
-      ctx.font = getBodyFont(profile, 600, isPortrait ? 40 : 32);
-      ctx.fillText(subtitle, width / 2, baseY + lines.length * 96 + 44);
+      ctx.font = getBodyFont(profile, 600, subSize);
+      fillTextCenteredY(ctx, subtitle, width / 2, baseY + lines.length * 96 + 44, subSize);
     }
   }
 
@@ -2132,12 +2158,14 @@ function drawCaptionsLayer(
       ctx.save();
       ctx.globalAlpha *= textAlpha;
       const startY = -((wordLines.length - 1) * lineStep) / 2;
+      const tornBaseOff = getAlphabeticBaselineOffset(ctx, fontSize);
 
       wordLines.forEach((wl, li) => {
         const totalW = wl.reduce((acc, w) => acc + w.textW, 0) + wordGap * (wl.length - 1);
         // RTL draws right-to-left; LTR draws left-to-right
         let cursorX = rtl ? totalW / 2 : -totalW / 2;
         const ly = startY + li * lineStep;
+        const baselineY = ly + tornBaseOff;
 
         wl.forEach((w) => {
           const wordCenterX = rtl ? cursorX - w.textW / 2 : cursorX + w.textW / 2;
@@ -2164,7 +2192,7 @@ function drawCaptionsLayer(
 
           ctx.fillStyle = isCurrent ? hlText : isSpoken ? spokenInk : upcomingInk;
           ctx.textAlign = "center";
-          ctx.fillText(w.word, wordCenterX, ly);
+          fillTextOnBaseline(ctx, w.word, wordCenterX, baselineY);
           cursorX += rtl ? -(w.textW + wordGap) : w.textW + wordGap;
         });
       });
@@ -2230,7 +2258,7 @@ function drawCaptionsLayer(
     ctx.translate(-cx, -cy);
   }
   ctx.font = getBodyFont(profile, capWeight, fontSize);
-  if (typeof cap.letterSpacing === "number" && "letterSpacing" in ctx) {
+  if (typeof cap.letterSpacing === "number" && cap.letterSpacing !== 0 && "letterSpacing" in ctx) {
     (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = `${cap.letterSpacing}px`;
   }
   ctx.textAlign = "center";
@@ -2317,6 +2345,7 @@ function drawCaptionsLayer(
     ctx.restore();
 
     const startY = cy - ((wordLines.length - 1) * lineH) / 2;
+    const karaokeBaseOff = getAlphabeticBaselineOffset(ctx, fontSize);
     const hlBg = cap.highlightBg || profile.color.accentPrimary || "#F5C518";
     const hlInk =
       cap.highlightText && cap.highlightText.toLowerCase() !== hlBg.toLowerCase()
@@ -2331,6 +2360,7 @@ function drawCaptionsLayer(
       const totalW = wl.reduce((s, w) => s + w.textW, 0) + wordGap * Math.max(0, wl.length - 1);
       let cursorX = rtl ? cx + totalW / 2 : cx - totalW / 2;
       const ly = startY + li * lineH;
+      const baselineY = ly + karaokeBaseOff;
 
       wl.forEach((w) => {
         const wCenterX = rtl ? cursorX - w.textW / 2 : cursorX + w.textW / 2;
@@ -2367,7 +2397,7 @@ function drawCaptionsLayer(
             ? spokenInk
             : upcomingInk;
         ctx.textAlign = "center";
-        ctx.fillText(w.word, wCenterX, ly);
+        fillTextOnBaseline(ctx, w.word, wCenterX, baselineY);
         cursorX += rtl ? -(w.textW + wordGap) : w.textW + wordGap;
       });
     });
@@ -2402,6 +2432,7 @@ function drawCaptionsLayer(
   }
 
   const startY = cy - ((lines.length - 1) * lineH) / 2;
+  const lineBaseOff = getAlphabeticBaselineOffset(ctx, fontSize);
   const hlWord = (cap.uppercase ? (nearBeat.highlight || "").toUpperCase() : nearBeat.highlight || "").trim();
   const explicitStrokeW =
     typeof cap.strokeWidth === "number"
@@ -2412,16 +2443,18 @@ function drawCaptionsLayer(
 
   lines.forEach((ln, idx) => {
     const ly = startY + idx * lineH;
+    const baselineY = ly + lineBaseOff;
     const drawWordLine = (hasHighlight: boolean) => {
       if (!hasHighlight) {
+        ctx.textAlign = "center";
         if (explicitStrokeW > 0) {
           ctx.lineJoin = "round";
           ctx.lineWidth = explicitStrokeW * 2;
           ctx.strokeStyle = cap.strokeColor || "#141413";
-          ctx.strokeText(ln, cx, ly);
+          strokeTextOnBaseline(ctx, ln, cx, baselineY);
         }
         ctx.fillStyle = cap.pillText || "#FAF4E8";
-        ctx.fillText(ln, cx, ly);
+        fillTextOnBaseline(ctx, ln, cx, baselineY);
         return;
       }
 
@@ -2462,19 +2495,19 @@ function drawCaptionsLayer(
           ctx.restore();
         }
 
-        ctx.textAlign = rtl ? "right" : "left";
+        ctx.textAlign = "center";
         if (explicitStrokeW > 0 && !(isHl && highlightMode === "pill")) {
           ctx.lineJoin = "round";
           ctx.lineWidth = explicitStrokeW * 2;
           ctx.strokeStyle = cap.strokeColor || "#141413";
-          ctx.strokeText(word, curX, ly);
+          strokeTextOnBaseline(ctx, word, wordCenterX, baselineY);
         }
         ctx.fillStyle = isHl
           ? highlightMode === "pill"
             ? hlTextForPill
             : cap.highlightText || hlBg
           : cap.pillText || "#FAF4E8";
-        ctx.fillText(word, curX, ly);
+        fillTextOnBaseline(ctx, word, wordCenterX, baselineY);
         curX += rtl ? -(pw + spaceW) : pw + spaceW;
       });
       ctx.textAlign = "center";
@@ -2605,12 +2638,11 @@ function drawGenericBrandOutro(
   ctx.font = getDisplayFont(profile, 800, titleSize);
   ctx.direction = isRtlText(brandTitle, true) ? "rtl" : "ltr";
   ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
   ctx.shadowColor = "rgba(0, 0, 0, 0.65)";
   ctx.shadowBlur = 24;
   ctx.shadowOffsetY = 6;
   ctx.fillStyle = ink;
-  ctx.fillText(brandTitle, cx, cursorY + (1 - titleP) * 26);
+  fillTextCenteredY(ctx, brandTitle, cx, cursorY + (1 - titleP) * 26, titleSize);
   ctx.restore();
   cursorY += titleSize * 0.82;
 
@@ -2633,9 +2665,8 @@ function drawGenericBrandOutro(
     ctx.font = getBodyFont(profile, 600, tagSize);
     ctx.direction = isRtlText(tagline, true) ? "rtl" : "ltr";
     ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
     ctx.fillStyle = muted;
-    ctx.fillText(tagline, cx, cursorY + (1 - subP) * 18);
+    fillTextCenteredY(ctx, tagline, cx, cursorY + (1 - subP) * 18, tagSize);
     ctx.restore();
     cursorY += tagSize * 1.5;
   }
@@ -2657,8 +2688,7 @@ function drawGenericBrandOutro(
     ctx.fill();
     ctx.fillStyle = parseHexLuminance(accent) > 0.55 ? "#0C0C0B" : "#FAF4E8";
     ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(badgeLine, cx, py + 1);
+    fillTextCenteredY(ctx, badgeLine, cx, py + 1, pillFontSize);
     ctx.restore();
   }
 }
@@ -2740,8 +2770,7 @@ function drawHudCornerTag(ctx: CanvasRenderingContext2D, data: RenderContextData
   }
 
   ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText(text, x + boxW / 2, y + boxH / 2 + 1);
+  fillTextCenteredY(ctx, text, x + boxW / 2, y + boxH / 2 + 1, fontSize);
   ctx.restore();
 }
 
@@ -2763,7 +2792,17 @@ function renderSingleScene(
       profile.outro?.transparentBg ??
       (profile.layout === "cinematic-video" || Boolean(profile.cinematic?.outroTransparentBg));
 
-    if (outroTransparent) {
+    if (profile.framing?.mode === "evidence-wall" && outroTransparent) {
+      drawEvidenceWallFrame(ctx, data, cache, timeSec, (s, t) =>
+        resolveCachedVideoFrameImg(s, data, cache, t, false)
+      );
+      const blend = easeOutCubic(clamp(localSec / 0.55, 0, 1));
+      const dim = lerp(0.12, profile.outro?.dimOpacity ?? 0.62, blend);
+      ctx.save();
+      ctx.fillStyle = `rgba(6, 7, 10, ${dim.toFixed(3)})`;
+      ctx.fillRect(0, 0, width, height);
+      ctx.restore();
+    } else if (outroTransparent) {
       const prevMedia = [...scenes]
         .reverse()
         .find((s) => s.start < scene.start && s.mediaFile);
@@ -2790,6 +2829,10 @@ function renderSingleScene(
     } else if (outroMode === "logo-cta") {
       drawGenericBrandOutro(ctx, data, cache, localSec);
     }
+  } else if (profile.framing?.mode === "evidence-wall") {
+    drawEvidenceWallFrame(ctx, data, cache, timeSec, (s, t) =>
+      resolveCachedVideoFrameImg(s, data, cache, t, s.id === scene.id)
+    );
   } else if (scene.type === "media-slot") {
     if (profile.framing?.mode === "polaroid") {
       drawPinnedPhotoScene(ctx, scene, sceneIndex, data, cache, timeSec);
@@ -2955,7 +2998,8 @@ export function renderFrame(
   const resolvedIdx = sceneIdx !== -1 ? sceneIdx : Math.max(0, scenes.length - 1);
 
   if (activeScene) {
-    const transType = activeScene.transition || "none";
+    const isEvidenceWall = profile.framing?.mode === "evidence-wall";
+    const transType = isEvidenceWall ? "none" : activeScene.transition || "none";
     const sceneDur = Math.max(0.05, activeScene.end - activeScene.start);
     const transDur = Math.max(0.05, Math.min(activeScene.transitionDuration ?? 0.35, sceneDur * 0.85));
     const localSec = timeSec - activeScene.start;

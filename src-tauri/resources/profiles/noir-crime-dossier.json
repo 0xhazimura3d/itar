@@ -1,0 +1,158 @@
+{
+  "schemaVersion": 2,
+  "id": "noir-crime-dossier",
+  "name": "Noir Crime Dossier",
+  "nameAr": "الملف السري",
+  "tagline": "Investigative noir & classified case storytelling",
+  "taglineAr": "تحقيقات وملفات غامضة",
+  "handle": "@almilaf",
+  "description": "Real dark concrete-slate surface with tilted inset dossier frames, crimson karaoke pill captions, classified corner badge, dark ambient BGM, and dossier stamp & shutter SFX.",
+  "layout": "editorial",
+  "locale": {
+    "primary": "ar",
+    "direction": "rtl",
+    "numerals": "western"
+  },
+  "color": {
+    "carbon": "#0C0E12",
+    "carbonElevated": "#161A22",
+    "carbonSubtle": "#232834",
+    "paper": "#F1ECE3",
+    "paperWarm": "#DDD6C8",
+    "paperCard": "#F6F2EA",
+    "inkOnDark": "#F4F4F6",
+    "inkOnDarkSecondary": "#C4C8D4",
+    "inkOnDarkMuted": "#858C9E",
+    "inkOnLight": "#121318",
+    "inkOnLightSecondary": "#3F4352",
+    "inkOnLightMuted": "#6E7385",
+    "accentPrimary": "#E11D48",
+    "accentSecondary": "#F59E0B",
+    "borderOnDark": "rgba(225, 29, 72, 0.55)",
+    "borderOnLight": "rgba(18, 19, 24, 0.2)"
+  },
+  "typography": {
+    "displayAr": "Cairo",
+    "bodyUi": "IBM Plex Sans Arabic",
+    "monoTech": "JetBrains Mono",
+    "fallbackDisplayAr": "IBM Plex Sans Arabic",
+    "fallbackBodyUi": "Cairo",
+    "fonts": []
+  },
+  "background": {
+    "defaultSurface": "carbon",
+    "texture": "tex_noir_concrete_slate.jpg",
+    "cleanTexture": "tex_noir_concrete_slate.jpg",
+    "textureOpacity": 0.36,
+    "fullBackground": false,
+    "ribbedBoard": false,
+    "halftoneGrid": false,
+    "vignette": true
+  },
+  "framing": {
+    "mode": "inset",
+    "scrimStyle": "radial",
+    "scrimOpacity": 0.24,
+    "borderRadius": 6,
+    "borderWidth": 2,
+    "borderColor": "rgba(225, 29, 72, 0.55)",
+    "paddingPct": 9,
+    "shadowStrength": 0.85,
+    "tiltDeg": -1.2,
+    "stackDepth": 1
+  },
+  "hud": {
+    "logo": {
+      "mode": "none",
+      "file": "",
+      "position": "top-center",
+      "widthPct9x16": 22,
+      "widthPct16x9": 12,
+      "marginX": 56,
+      "marginY": 72,
+      "opacity": 0.9
+    },
+    "progressBar": {
+      "enabled": true,
+      "position": "top",
+      "heightPx": 5,
+      "color": "#E11D48",
+      "trackColor": "rgba(255, 255, 255, 0.12)",
+      "marginY": 32
+    },
+    "cornerTag": {
+      "enabled": true,
+      "text": "وثيقة سرية",
+      "position": "top-right",
+      "style": "pill",
+      "opacity": 0.94
+    }
+  },
+  "outro": {
+    "mode": "logo-cta",
+    "autoAppend": false,
+    "durationSec": 3.5,
+    "transparentBg": true,
+    "dimOpacity": 0.65,
+    "blurPx": 6,
+    "ctaText": "تابع الملف القادم",
+    "showHandle": true,
+    "showTagline": true
+  },
+  "motion": {
+    "defaultMotion": "zoom-in",
+    "alternateMotion": true,
+    "defaultTransition": "fade-black",
+    "defaultTransitionDuration": 0.3,
+    "targetSceneSec": 3.2
+  },
+  "captions": {
+    "style": "karaoke-box",
+    "fontSize9x16": 68,
+    "fontSize16x9": 44,
+    "fontWeight": 700,
+    "lineHeight": 1.38,
+    "letterSpacing": 0,
+    "strokeWidth": 0,
+    "strokeColor": "#000000",
+    "shadowBlur": 18,
+    "shadowOpacity": 0.85,
+    "pillBg": "rgba(10, 12, 16, 0.88)",
+    "pillText": "#F4F4F6",
+    "upcomingText": "#858C9E",
+    "highlightBg": "#E11D48",
+    "highlightText": "#FFFFFF",
+    "highlightMode": "pill",
+    "animation": "pop",
+    "uppercase": false,
+    "pillPaddingX": 30,
+    "pillPaddingY": 16,
+    "pillRadius": 10,
+    "maxWordsPerBeat": 5,
+    "zone9x16": { "top": 1340, "left": 64, "width": 952, "height": 340 },
+    "zone16x9": { "top": 760, "left": 180, "width": 1560, "height": 220 }
+  },
+  "safeZones": {
+    "9x16": { "width": 1080, "height": 1920, "fps": 30, "top": 250, "bottom": 480, "left": 76, "right": 76 },
+    "16x9": { "width": 1920, "height": 1080, "fps": 30, "top": 64, "bottom": 120, "left": 96, "right": 96 }
+  },
+  "audio": {
+    "voTargetLufs": -15,
+    "voTruePeakDb": -1.5,
+    "bgmUnderVoVolume": 0.16,
+    "bgmIntroOutroVolume": 0.36,
+    "sfxVolume": 0.4,
+    "enableSfx": true,
+    "defaultBgm": "bgm_dark_ambient_mystery.mp3",
+    "defaultSfx": ["sfx_stamp_dossier.m4a", "sfx_camera_shutter.m4a"]
+  },
+  "thumbnailDefaults": {
+    "layout": "evidence-dossier",
+    "scrimStyle": "center-radial",
+    "dimOpacity": 0.48,
+    "highlightStyle": "marker-pill",
+    "accentColor": "#E11D48",
+    "showLogo": false,
+    "showFrameBorder": true
+  }
+}

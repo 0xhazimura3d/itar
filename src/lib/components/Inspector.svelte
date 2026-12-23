@@ -3,6 +3,7 @@
   import {
     Film,
     Lock,
+    Music,
     Play,
     Plus,
     RotateCcw,
@@ -11,9 +12,12 @@
     Trash2,
     Type,
     Unlock,
+    Volume2,
+    VolumeX,
     X
   } from "lucide-svelte";
   import { api } from "../api";
+  import { DEFAULT_BGM_VOLUME, hasSceneBgmOverride, resolveSceneBgmVolume } from "../bgm";
   import { editor } from "../editor.svelte";
   import { isVideoFilename } from "../renderer/mediaCache";
   import { buildTimedWords, roundMs } from "../srt";
@@ -546,6 +550,59 @@
         </section>
       {/if}
 
+      {#if editor.activeProfile.framing?.mode === "evidence-wall" && scene.type !== "brand-outro"}
+        <section class="space-y-2.5 p-2.5 rounded-lg bg-rose-950/20 border border-rose-500/25">
+          <div class="flex items-center justify-between">
+            <span class="text-[10px] uppercase tracking-wider text-rose-300 font-semibold">
+              Evidence Wall Pin
+            </span>
+            <button
+              type="button"
+              class="text-[10px] text-zinc-400 hover:text-amber-300 flex items-center gap-0.5 cursor-pointer"
+              onclick={() => editor.updateSceneProps(scene.id, { boardX: 0, boardY: 0, stickyNote: "" })}
+            >
+              <RotateCcw class="w-3 h-3" />
+              Reset
+            </button>
+          </div>
+          <label class="space-y-1 block">
+            <span class="text-[10px] text-zinc-400 block">Sticky Note Label</span>
+            <input
+              type="text"
+              placeholder="e.g. 1967 · دليل 02"
+              class="w-full bg-zinc-900 border border-white/10 rounded px-2 py-1 text-xs text-zinc-100 rtl-input outline-none focus:border-amber-400"
+              value={String(scene.props?.stickyNote ?? "")}
+              oninput={(e) =>
+                editor.updateSceneProps(
+                  scene.id,
+                  { stickyNote: (e.currentTarget as HTMLInputElement).value },
+                  false
+                )}
+            />
+          </label>
+          <div class="grid grid-cols-2 gap-2">
+            <NumberInput
+              label="Pin Offset X"
+              unit="px"
+              min={-1200}
+              max={1200}
+              step={20}
+              value={Number(scene.props?.boardX) || 0}
+              onchange={(v) => editor.updateSceneProps(scene.id, { boardX: v }, false)}
+            />
+            <NumberInput
+              label="Pin Offset Y"
+              unit="px"
+              min={-1200}
+              max={1200}
+              step={20}
+              value={Number(scene.props?.boardY) || 0}
+              onchange={(v) => editor.updateSceneProps(scene.id, { boardY: v }, false)}
+            />
+          </div>
+        </section>
+      {/if}
+
       <!-- Card-Specific Text Fields -->
       {#if scene.type === "pinned-photo"}
         <section class="space-y-2 pt-2.5 border-t border-white/8">
@@ -692,7 +749,167 @@
           </div>
         {/if}
 
-        <div class="space-y-1.5 block">
+        <!-- Per-Scene BGM Control -->
+        {#if editor.storyboard}
+          {@const globalBgmVol = editor.storyboard.settings.bgmVolume ?? DEFAULT_BGM_VOLUME}
+          {@const effBgmVol = resolveSceneBgmVolume(scene, globalBgmVol)}
+          {@const bgmOverridden = hasSceneBgmOverride(scene)}
+          {@const boostPresetVol = Math.round((editor.activeProfile.audio?.bgmIntroOutroVolume ?? 0.45) * 100)}
+          <div class="space-y-2 pt-2 border-t border-white/8">
+            <div class="flex items-center justify-between gap-1.5">
+              <div class="flex items-center gap-1.5">
+                <Music class="w-3.5 h-3.5 text-purple-400" />
+                <span class="text-[10px] uppercase tracking-wider text-zinc-400 font-semibold">
+                  Scene BGM
+                </span>
+              </div>
+              <div class="flex items-center gap-1.5">
+                {#if scene.bgmMuted}
+                  <span class="px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-500/35 text-[10px] text-rose-300 font-medium">
+                    Muted
+                  </span>
+                {:else if typeof scene.bgmVolume === "number"}
+                  <span class="px-1.5 py-0.5 rounded bg-purple-500/20 border border-purple-400/40 text-[10px] text-purple-200 mono-num font-medium">
+                    Custom {Math.round(effBgmVol * 100)}%
+                  </span>
+                {:else}
+                  <span class="px-1.5 py-0.5 rounded bg-white/5 border border-white/10 text-[10px] text-zinc-400 mono-num">
+                    Global {Math.round(globalBgmVol * 100)}%
+                  </span>
+                {/if}
+                {#if bgmOverridden}
+                  <button
+                    type="button"
+                    class="text-[10px] text-zinc-400 hover:text-amber-300 flex items-center gap-0.5 cursor-pointer"
+                    onclick={() => editor.resetSceneBgm(scene.id)}
+                    title="Reset scene BGM back to global volume"
+                  >
+                    <RotateCcw class="w-2.5 h-2.5" />
+                  </button>
+                {/if}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              class="w-full py-1.5 px-2.5 rounded-md border text-[11px] font-medium flex items-center justify-between cursor-pointer transition {scene.bgmMuted
+                ? 'bg-rose-500/20 border-rose-500/45 text-rose-200 hover:bg-rose-500/25'
+                : 'bg-zinc-900/90 border-white/12 text-zinc-200 hover:border-purple-400/45'}"
+              onclick={() => editor.toggleSceneBgmMute(scene.id)}
+            >
+              <span class="flex items-center gap-1.5">
+                {#if scene.bgmMuted}
+                  <VolumeX class="w-3.5 h-3.5 text-rose-400" />
+                  <span>BGM Muted on This Scene</span>
+                {:else}
+                  <Volume2 class="w-3.5 h-3.5 text-purple-400" />
+                  <span>Mute BGM on This Scene</span>
+                {/if}
+              </span>
+              <span class="text-[10px] mono-num opacity-75">
+                {scene.bgmMuted ? "0%" : `${Math.round(effBgmVol * 100)}%`}
+              </span>
+            </button>
+
+            <label class="space-y-1 block">
+              <div class="flex justify-between text-[11px] text-zinc-400">
+                <span>Scene BGM Volume</span>
+                <span class="mono-num {scene.bgmMuted ? 'text-rose-300' : typeof scene.bgmVolume === 'number' ? 'text-purple-200' : 'text-zinc-300'}">
+                  {Math.round(effBgmVol * 100)}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min="0"
+                max="1"
+                step="0.01"
+                value={effBgmVol}
+                onpointerdown={() => editor.beginContinuousEdit()}
+                oninput={(e) => {
+                  const v = Number((e.currentTarget as HTMLInputElement).value);
+                  if (v <= 0.001) {
+                    editor.updateScene(scene.id, { bgmMuted: true, bgmVolume: 0 }, false);
+                  } else {
+                    editor.setSceneBgmVolume(scene.id, v, false);
+                  }
+                }}
+                class="w-full accent-purple-400"
+              />
+            </label>
+
+            <div class="grid grid-cols-4 gap-1">
+              <button
+                type="button"
+                class="py-1 rounded border text-[10px] cursor-pointer transition {scene.bgmMuted
+                  ? 'bg-rose-500/20 border-rose-500/45 text-rose-200 font-medium'
+                  : 'bg-white/5 border-white/10 text-zinc-300 hover:bg-rose-500/15 hover:text-rose-200'}"
+                onclick={() => editor.updateScene(scene.id, { bgmMuted: true })}
+              >
+                Mute
+              </button>
+              <button
+                type="button"
+                class="py-1 rounded border text-[10px] mono-num cursor-pointer transition {!scene.bgmMuted && typeof scene.bgmVolume === 'number' && Math.round(scene.bgmVolume * 100) === 10
+                  ? 'bg-purple-500/25 border-purple-400/50 text-purple-200 font-medium'
+                  : 'bg-white/5 border-white/10 text-zinc-300 hover:bg-purple-500/15 hover:text-purple-200'}"
+                onclick={() => editor.setSceneBgmVolume(scene.id, 0.1)}
+                title="Duck BGM down to 10%"
+              >
+                Duck 10%
+              </button>
+              <button
+                type="button"
+                class="py-1 rounded border text-[10px] cursor-pointer transition {!bgmOverridden
+                  ? 'bg-amber-500/20 border-amber-400/45 text-amber-200 font-medium'
+                  : 'bg-white/5 border-white/10 text-zinc-300 hover:bg-white/10'}"
+                onclick={() => editor.resetSceneBgm(scene.id)}
+                title={`Inherit global BGM volume (${Math.round(globalBgmVol * 100)}%)`}
+              >
+                Global
+              </button>
+              <button
+                type="button"
+                class="py-1 rounded border text-[10px] mono-num cursor-pointer transition {!scene.bgmMuted && typeof scene.bgmVolume === 'number' && Math.round(scene.bgmVolume * 100) === boostPresetVol
+                  ? 'bg-purple-500/25 border-purple-400/50 text-purple-200 font-medium'
+                  : 'bg-white/5 border-white/10 text-zinc-300 hover:bg-purple-500/15 hover:text-purple-200'}"
+                onclick={() => editor.setSceneBgmVolume(scene.id, boostPresetVol / 100)}
+                title={`Boost BGM to ${boostPresetVol}%`}
+              >
+                {boostPresetVol}%
+              </button>
+            </div>
+
+            <button
+              type="button"
+              class="w-full py-1 rounded bg-white/5 hover:bg-purple-500/15 hover:text-purple-200 border border-white/10 text-[11px] text-zinc-300 cursor-pointer transition"
+              onclick={() => editor.applySceneBgmToAll(Boolean(scene.bgmMuted), scene.bgmVolume)}
+              title="Apply this scene's BGM mute/volume setting to all scenes"
+            >
+              Apply BGM Setting to All Scenes
+            </button>
+
+            {#if !editor.storyboard.settings.enableBgm || !editor.storyboard.settings.bgmFile}
+              <div class="flex items-center justify-between gap-2 text-[10px] text-amber-300/85 bg-amber-500/10 border border-amber-500/25 rounded px-2 py-1">
+                <span>
+                  {!editor.storyboard.settings.bgmFile
+                    ? "No BGM track selected (Settings tab)"
+                    : "Global BGM is currently disabled"}
+                </span>
+                {#if editor.storyboard.settings.bgmFile && !editor.storyboard.settings.enableBgm}
+                  <button
+                    type="button"
+                    class="px-1.5 py-0.5 rounded bg-amber-400/20 hover:bg-amber-400/35 text-amber-200 font-medium cursor-pointer shrink-0"
+                    onclick={() => editor.updateSettings({ enableBgm: true })}
+                  >
+                    Enable
+                  </button>
+                {/if}
+              </div>
+            {/if}
+          </div>
+        {/if}
+
+        <div class="space-y-1.5 block pt-2 border-t border-white/8">
           <span class="text-[11px] text-zinc-400 block">Transition SFX</span>
           <div class="flex items-center gap-1.5">
             <Select
@@ -723,6 +940,14 @@
               <Plus class="w-3 h-3" />
             </button>
           </div>
+          <button
+            type="button"
+            class="w-full py-1 rounded bg-white/5 hover:bg-amber-500/15 hover:text-amber-200 border border-white/10 text-[11px] text-zinc-300 cursor-pointer transition"
+            onclick={() => editor.applySfxToAll(scene.sfx || "auto")}
+            title="Apply this transition SFX to all scenes in the episode"
+          >
+            Apply SFX to All Scenes
+          </button>
           {#if editor.storyboard && !editor.storyboard.settings.enableSfx}
             <div class="flex items-center justify-between gap-2 text-[10px] text-amber-300/85 bg-amber-500/10 border border-amber-500/25 rounded px-2 py-1">
               <span>Transition SFX is currently muted</span>
@@ -758,7 +983,7 @@
         <div class="space-y-1">
           <span class="text-[10px] text-zinc-400 block">Tap a word to highlight in gold:</span>
           <div
-            class="flex flex-wrap gap-1"
+            class="flex flex-wrap items-baseline gap-1"
             dir={/[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/.test(cap.text) ? "rtl" : "ltr"}
           >
             {#each words as w}

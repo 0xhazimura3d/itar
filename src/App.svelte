@@ -18,10 +18,10 @@
   import { editor } from "./lib/editor.svelte";
   import { initWindowChrome, windowChrome } from "./lib/windowChrome.svelte";
 
-  let timelineHeight = $state(282);
+  let timelineHeight = $state(292);
   let resizingTimeline = $state(false);
   let resizeStartY = 0;
-  let resizeOrigH = 282;
+  let resizeOrigH = 292;
   let closeBypass = false;
 
   onMount(() => {

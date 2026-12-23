@@ -1,0 +1,158 @@
+{
+  "schemaVersion": 2,
+  "id": "kufi-brutalist-editorial",
+  "name": "Neo-Brutalist Kufi Editorial",
+  "nameAr": "الخط الكوفي",
+  "tagline": "Sharp print-zine editorial for essays, threads & strong takes",
+  "taglineAr": "أفكار حادّة بلغة بصرية جريئة",
+  "handle": "@alkhatt",
+  "description": "Real tactile white rag paper stage with thick crisp black-bordered frames, Noto Kufi Arabic & Alexandria typography, solid ink karaoke boxes with gold highlights, minimal pulse BGM, and crisp click SFX.",
+  "layout": "editorial",
+  "locale": {
+    "primary": "ar",
+    "direction": "rtl",
+    "numerals": "western"
+  },
+  "color": {
+    "carbon": "#EFECE4",
+    "carbonElevated": "#E2DDD1",
+    "carbonSubtle": "#CFC8B8",
+    "paper": "#F7F4EC",
+    "paperWarm": "#EAE4D6",
+    "paperCard": "#FCFBF7",
+    "inkOnDark": "#FAF6EE",
+    "inkOnDarkSecondary": "#D6D0C4",
+    "inkOnDarkMuted": "#9C968A",
+    "inkOnLight": "#141413",
+    "inkOnLightSecondary": "#3D3B36",
+    "inkOnLightMuted": "#6B675E",
+    "accentPrimary": "#F5C518",
+    "accentSecondary": "#E63946",
+    "borderOnDark": "#141413",
+    "borderOnLight": "#141413"
+  },
+  "typography": {
+    "displayAr": "Noto Kufi Arabic",
+    "bodyUi": "Alexandria",
+    "monoTech": "JetBrains Mono",
+    "fallbackDisplayAr": "Cairo",
+    "fallbackBodyUi": "Cairo",
+    "fonts": []
+  },
+  "background": {
+    "defaultSurface": "paper",
+    "texture": "tex_editorial_rag_paper.jpg",
+    "cleanTexture": "tex_editorial_rag_paper.jpg",
+    "textureOpacity": 1,
+    "fullBackground": true,
+    "ribbedBoard": false,
+    "halftoneGrid": false,
+    "vignette": false
+  },
+  "framing": {
+    "mode": "framed-card",
+    "scrimStyle": "none",
+    "scrimOpacity": 0,
+    "borderRadius": 4,
+    "borderWidth": 5,
+    "borderColor": "#141413",
+    "paddingPct": 7,
+    "shadowStrength": 0.42,
+    "tiltDeg": 0,
+    "stackDepth": 1
+  },
+  "hud": {
+    "logo": {
+      "mode": "none",
+      "file": "",
+      "position": "top-left",
+      "widthPct9x16": 20,
+      "widthPct16x9": 11,
+      "marginX": 52,
+      "marginY": 64,
+      "opacity": 1
+    },
+    "progressBar": {
+      "enabled": true,
+      "position": "bottom",
+      "heightPx": 7,
+      "color": "#141413",
+      "trackColor": "rgba(20, 20, 19, 0.14)",
+      "marginY": 44
+    },
+    "cornerTag": {
+      "enabled": true,
+      "text": "رأي وتحليل",
+      "position": "top-right",
+      "style": "pill",
+      "opacity": 1
+    }
+  },
+  "outro": {
+    "mode": "logo-cta",
+    "autoAppend": false,
+    "durationSec": 3.0,
+    "transparentBg": false,
+    "dimOpacity": 0.15,
+    "blurPx": 0,
+    "ctaText": "شاركنا رأيك في التعليقات",
+    "showHandle": true,
+    "showTagline": true
+  },
+  "motion": {
+    "defaultMotion": "zoom-in-slow",
+    "alternateMotion": true,
+    "defaultTransition": "none",
+    "defaultTransitionDuration": 0.2,
+    "targetSceneSec": 2.5
+  },
+  "captions": {
+    "style": "karaoke-box",
+    "fontSize9x16": 68,
+    "fontSize16x9": 44,
+    "fontWeight": 800,
+    "lineHeight": 1.38,
+    "letterSpacing": 0,
+    "strokeWidth": 0,
+    "strokeColor": "#141413",
+    "shadowBlur": 10,
+    "shadowOpacity": 0.35,
+    "pillBg": "#141413",
+    "pillText": "#FAF6EE",
+    "upcomingText": "#8F8A7E",
+    "highlightBg": "#F5C518",
+    "highlightText": "#141413",
+    "highlightMode": "pill",
+    "animation": "none",
+    "uppercase": false,
+    "pillPaddingX": 28,
+    "pillPaddingY": 16,
+    "pillRadius": 4,
+    "maxWordsPerBeat": 5,
+    "zone9x16": { "top": 1350, "left": 60, "width": 960, "height": 330 },
+    "zone16x9": { "top": 760, "left": 180, "width": 1560, "height": 220 }
+  },
+  "safeZones": {
+    "9x16": { "width": 1080, "height": 1920, "fps": 30, "top": 240, "bottom": 480, "left": 76, "right": 76 },
+    "16x9": { "width": 1920, "height": 1080, "fps": 30, "top": 64, "bottom": 120, "left": 96, "right": 96 }
+  },
+  "audio": {
+    "voTargetLufs": -15,
+    "voTruePeakDb": -1.5,
+    "bgmUnderVoVolume": 0.14,
+    "bgmIntroOutroVolume": 0.32,
+    "sfxVolume": 0.34,
+    "enableSfx": true,
+    "defaultBgm": "bgm_investigative_minimal.mp3",
+    "defaultSfx": ["sfx_click_crisp.m4a", "sfx_pop_bubble.m4a"]
+  },
+  "thumbnailDefaults": {
+    "layout": "editorial-box",
+    "scrimStyle": "bottom-fade",
+    "dimOpacity": 0.36,
+    "highlightStyle": "marker-pill",
+    "accentColor": "#F5C518",
+    "showLogo": false,
+    "showFrameBorder": true
+  }
+}

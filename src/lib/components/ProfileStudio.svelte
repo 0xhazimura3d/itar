@@ -31,6 +31,7 @@
   import { editor } from "../editor.svelte";
   import {
     createProfileFromRecipe,
+    DEFAULT_EVIDENCE_WALL_CONFIG,
     normalizeProfile,
     PROFILE_STARTER_RECIPES,
     type ProfileStarterRecipeId
@@ -45,6 +46,9 @@
     CaptionAnimationMode,
     CaptionHighlightMode,
     CaptionStyle,
+    EvidenceWallPattern,
+    EvidenceWallSurface,
+    EvidenceWallThreadMode,
     MotionPreset,
     ProfileCornerTagConfig,
     ProfileMediaFramingMode,
@@ -80,7 +84,27 @@
     { value: "full-bleed", label: "Full-Bleed Footage" },
     { value: "framed-card", label: "Framed Rounded Card" },
     { value: "polaroid", label: "Evidence Polaroid Stack" },
+    { value: "evidence-wall", label: "Evidence Wall (Red Thread Camera)" },
     { value: "inset", label: "Soft Inset Window" }
+  ];
+
+  const WALL_SURFACE_OPTIONS: SelectOption[] = [
+    { value: "dark-slate", label: "Dark Detective Slate" },
+    { value: "cork", label: "Warm Corkboard" },
+    { value: "crimson-board", label: "Crimson Evidence Board" },
+    { value: "profile-bg", label: "Profile Backdrop / Texture" }
+  ];
+
+  const WALL_PATTERN_OPTIONS: SelectOption[] = [
+    { value: "zigzag", label: "Zigzag Detective Wall" },
+    { value: "web", label: "Central Investigation Web" },
+    { value: "timeline", label: "Chronological Timeline" },
+    { value: "diagonal", label: "Diagonal Board Trail" }
+  ];
+
+  const WALL_THREAD_MODE_OPTIONS: SelectOption[] = [
+    { value: "draw-live", label: "Draw Red Thread Live on Glide" },
+    { value: "full-web", label: "Full Connected Web Visible" }
   ];
 
   const SCRIM_STYLE_OPTIONS: SelectOption[] = [
@@ -568,27 +592,71 @@
         bgmVolume: 0.2,
         sfxVolume: 0.35
       },
-      scenes: [
-        {
-          id: "preview-scene-1",
-          type: sceneType,
-          start: 0,
-          end: 10,
-          label: snapProfile.name,
-          cueText: capText,
-          surface: snapProfile.background.defaultSurface || "carbon",
-          props: {
-            title: snapProfile.nameAr || snapProfile.name,
-            subtitle: snapProfile.taglineAr || snapProfile.tagline || "معاينة القالب المباشرة",
-            quote: capText,
-            author: snapProfile.nameAr || snapProfile.name,
-            statValue: "98%",
-            statLabel: "دقة العرض وجودة التصدير",
-            caption: capText,
-            showBadge: false
-          }
-        }
-      ],
+      scenes:
+        snapProfile.framing?.mode === "evidence-wall" && previewMode !== "brand-outro"
+          ? [
+              {
+                id: "preview-scene-1",
+                type: "pinned-photo",
+                start: 0,
+                end: 2.5,
+                label: "الشاهد الأول",
+                cueText: "بداية الخيط الأول في التحقيق",
+                surface: snapProfile.background.defaultSurface || "carbon",
+                props: { dateBadge: "1948", stickyNote: "دليل 01", caption: "الشاهد الأول" }
+              },
+              {
+                id: "preview-scene-2",
+                type: "pinned-photo",
+                start: 2.5,
+                end: 5.5,
+                label: snapProfile.name,
+                cueText: capText,
+                surface: snapProfile.background.defaultSurface || "carbon",
+                props: { dateBadge: "1967", stickyNote: "دليل 02", caption: snapProfile.nameAr || snapProfile.name }
+              },
+              {
+                id: "preview-scene-3",
+                type: "pinned-photo",
+                start: 5.5,
+                end: 8,
+                label: "الوثيقة السرية",
+                cueText: "ارتباط الأدلة بالخيط الأحمر",
+                surface: snapProfile.background.defaultSurface || "carbon",
+                props: { dateBadge: "1973", stickyNote: "دليل 03", caption: "الوثيقة السرية" }
+              },
+              {
+                id: "preview-scene-4",
+                type: "pinned-photo",
+                start: 8,
+                end: 10,
+                label: "النتيجة النهائية",
+                cueText: "اكتمال الصورة الكبرى",
+                surface: snapProfile.background.defaultSurface || "carbon",
+                props: { dateBadge: "اليوم", stickyNote: "الخلاصة", caption: "النتيجة النهائية" }
+              }
+            ]
+          : [
+              {
+                id: "preview-scene-1",
+                type: sceneType,
+                start: 0,
+                end: 10,
+                label: snapProfile.name,
+                cueText: capText,
+                surface: snapProfile.background.defaultSurface || "carbon",
+                props: {
+                  title: snapProfile.nameAr || snapProfile.name,
+                  subtitle: snapProfile.taglineAr || snapProfile.tagline || "معاينة القالب المباشرة",
+                  quote: capText,
+                  author: snapProfile.nameAr || snapProfile.name,
+                  statValue: "98%",
+                  statLabel: "دقة العرض وجودة التصدير",
+                  caption: capText,
+                  showBadge: false
+                }
+              }
+            ],
       captions: [
         {
           id: "cap-preview",
@@ -619,7 +687,12 @@
       isExport: false
     };
 
-    const sampleTime = previewMode === "brand-outro" ? 2.2 : 3.4;
+    const sampleTime =
+      previewMode === "brand-outro"
+        ? 2.2
+        : snapProfile.framing?.mode === "evidence-wall"
+          ? 2.88
+          : 3.4;
     renderFrame(ctx, renderData, sampleTime, previewCache);
   });
 
@@ -1089,6 +1162,12 @@
                           p.framing!.paddingPct = p.framing!.paddingPct || 10;
                           p.framing!.borderRadius = p.framing!.borderRadius || 18;
                           p.framing!.shadowStrength = p.framing!.shadowStrength || 0.65;
+                        } else if (mode === "evidence-wall") {
+                          p.framing!.wall = {
+                            ...DEFAULT_EVIDENCE_WALL_CONFIG,
+                            ...(p.framing!.wall || {})
+                          };
+                          p.framing!.tiltDeg = p.framing!.tiltDeg || 3.2;
                         }
                       })}
                   />
@@ -1199,6 +1278,161 @@
                   {/if}
                 {/if}
               </div>
+
+              {#if draft.framing.mode === "evidence-wall" && draft.framing.wall}
+                <div class="p-3.5 rounded-xl bg-rose-950/20 border border-rose-500/25 space-y-3">
+                  <div class="text-[11px] uppercase tracking-wider text-rose-300 font-semibold">
+                    Connected Evidence Wall &amp; Red Thread Camera
+                  </div>
+
+                  <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    <div class="space-y-1">
+                      <span class="text-[11px] text-zinc-400 block">Board Surface</span>
+                      <Select
+                        size="sm"
+                        value={draft.framing.wall.surface}
+                        options={WALL_SURFACE_OPTIONS}
+                        onchange={(v) =>
+                          mutateDraft((p) => {
+                            p.framing!.wall!.surface = v as EvidenceWallSurface;
+                          })}
+                      />
+                    </div>
+                    <div class="space-y-1">
+                      <span class="text-[11px] text-zinc-400 block">Pin Layout Pattern</span>
+                      <Select
+                        size="sm"
+                        value={draft.framing.wall.pattern}
+                        options={WALL_PATTERN_OPTIONS}
+                        onchange={(v) =>
+                          mutateDraft((p) => {
+                            p.framing!.wall!.pattern = v as EvidenceWallPattern;
+                          })}
+                      />
+                    </div>
+                    <div class="space-y-1">
+                      <span class="text-[11px] text-zinc-400 block">Red Thread Mode</span>
+                      <Select
+                        size="sm"
+                        value={draft.framing.wall.threadMode}
+                        options={WALL_THREAD_MODE_OPTIONS}
+                        onchange={(v) =>
+                          mutateDraft((p) => {
+                            p.framing!.wall!.threadMode = v as EvidenceWallThreadMode;
+                          })}
+                      />
+                    </div>
+                  </div>
+
+                  <div class="grid grid-cols-2 md:grid-cols-5 gap-3 items-end">
+                    <label class="space-y-1 block">
+                      <span class="text-[11px] text-zinc-400 block">Thread Color</span>
+                      <div class="flex items-center gap-1.5">
+                        <input
+                          type="color"
+                          class="w-8 h-8 rounded bg-transparent border border-white/15 cursor-pointer"
+                          value={draft.framing.wall.threadColor}
+                          oninput={(e) =>
+                            mutateDraft((p) => {
+                              p.framing!.wall!.threadColor = (e.currentTarget as HTMLInputElement).value;
+                            })}
+                        />
+                        <span class="text-[10px] mono-num text-zinc-400">
+                          {draft.framing.wall.threadColor}
+                        </span>
+                      </div>
+                    </label>
+                    <NumberInput
+                      label="Thread Width"
+                      unit="px"
+                      min={3}
+                      max={14}
+                      step={1}
+                      value={draft.framing.wall.threadWidth}
+                      onchange={(v) =>
+                        mutateDraft((p) => {
+                          p.framing!.wall!.threadWidth = v;
+                        })}
+                    />
+                    <NumberInput
+                      label="Camera Glide"
+                      unit="s"
+                      min={0.3}
+                      max={2.0}
+                      step={0.05}
+                      precision={2}
+                      value={draft.framing.wall.cameraTravelSec}
+                      onchange={(v) =>
+                        mutateDraft((p) => {
+                          p.framing!.wall!.cameraTravelSec = v;
+                        })}
+                    />
+                    <NumberInput
+                      label="Pullback Zoom"
+                      unit="%"
+                      min={50}
+                      max={95}
+                      step={2}
+                      value={Math.round(draft.framing.wall.cameraPullback * 100)}
+                      onchange={(v) =>
+                        mutateDraft((p) => {
+                          p.framing!.wall!.cameraPullback = v / 100;
+                        })}
+                    />
+                    <NumberInput
+                      label="Dwell Zoom"
+                      unit="%"
+                      min={100}
+                      max={118}
+                      step={1}
+                      value={Math.round(draft.framing.wall.focusZoom * 100)}
+                      onchange={(v) =>
+                        mutateDraft((p) => {
+                          p.framing!.wall!.focusZoom = v / 100;
+                        })}
+                    />
+                  </div>
+
+                  <div class="flex flex-wrap items-center gap-4 pt-1 text-[11px] text-zinc-300">
+                    <label class="flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        class="accent-amber-400"
+                        checked={draft.framing.wall.showCrossLinks}
+                        onchange={(e) =>
+                          mutateDraft((p) => {
+                            p.framing!.wall!.showCrossLinks = (e.currentTarget as HTMLInputElement).checked;
+                          })}
+                      />
+                      <span>Cross-Link Web Threads</span>
+                    </label>
+                    <label class="flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        class="accent-amber-400"
+                        checked={draft.framing.wall.showStickyNotes}
+                        onchange={(e) =>
+                          mutateDraft((p) => {
+                            p.framing!.wall!.showStickyNotes = (e.currentTarget as HTMLInputElement).checked;
+                          })}
+                      />
+                      <span>Yellow Sticky Notes</span>
+                    </label>
+                    <label class="flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        class="accent-amber-400"
+                        checked={draft.framing.wall.showIntroOverview}
+                        onchange={(e) =>
+                          mutateDraft((p) => {
+                            p.framing!.wall!.showIntroOverview = (e.currentTarget as HTMLInputElement).checked;
+                          })}
+                      />
+                      <span>Intro Board Zoom-In</span>
+                    </label>
+                  </div>
+                </div>
+              {/if}
             </section>
 
             <!-- Backdrop Stage -->

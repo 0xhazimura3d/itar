@@ -9,6 +9,7 @@
     Download,
     ExternalLink,
     Eye,
+    EyeOff,
     FileAudio,
     FileText,
     Film,
@@ -166,6 +167,14 @@
     { value: "", label: "No BGM track" },
     ...(editor.workspace?.music ?? []).map((t) => ({ value: t.name, label: t.name }))
   ]);
+
+  let sfxBulkOptions = $derived<SelectOption[]>([
+    { value: "auto", label: "Auto (Profile Default)" },
+    { value: "none", label: "None (Clear All)" },
+    ...(editor.workspace?.sfx ?? []).map((s) => ({ value: s.name, label: s.name }))
+  ]);
+
+  let bulkSfxChoice = $state("auto");
 
   let textureOptions = $derived<SelectOption[]>([
     { value: "", label: "No texture" },
@@ -421,6 +430,7 @@
       if (category === "music" && editor.storyboard) {
         editor.updateSettings({ enableBgm: true, bgmFile: last.name });
       } else if (category === "sfx") {
+        bulkSfxChoice = last.name;
         if (editor.storyboard && !editor.storyboard.settings.enableSfx) {
           editor.updateSettings({ enableSfx: true });
         }
@@ -812,12 +822,49 @@
   {:else if editor.activeLeftTab === "captions"}
     <div class="flex-1 min-h-0 flex flex-col overflow-hidden">
       <div class="p-2.5 border-b border-white/8 space-y-2 shrink-0">
-        <input
-          type="text"
-          placeholder="Search captions..."
-          class="w-full bg-zinc-900 border border-white/12 rounded px-2.5 py-1.5 text-xs text-zinc-100 outline-none focus:border-amber-400 rtl-input"
-          bind:value={captionSearch}
-        />
+        {#if editor.storyboard && !editor.storyboard.settings.enableCaptions}
+          <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md bg-amber-500/12 border border-amber-500/35 text-[11px] text-amber-200">
+            <span class="flex items-center gap-1.5 min-w-0">
+              <EyeOff class="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <span class="truncate">Captions are hidden on preview</span>
+            </span>
+            <button
+              type="button"
+              class="px-2 py-0.5 rounded bg-amber-400 hover:bg-amber-300 text-zinc-950 font-semibold text-[10px] cursor-pointer shrink-0 transition"
+              onclick={() => editor.updateSettings({ enableCaptions: true })}
+            >
+              Show
+            </button>
+          </div>
+        {/if}
+        <div class="flex items-center gap-1.5">
+          <input
+            type="text"
+            placeholder="Search captions..."
+            class="flex-1 min-w-0 bg-zinc-900 border border-white/12 rounded px-2.5 py-1.5 text-xs text-zinc-100 outline-none focus:border-amber-400 rtl-input"
+            bind:value={captionSearch}
+          />
+          {#if editor.storyboard}
+            <button
+              type="button"
+              class="p-1.5 rounded border transition cursor-pointer shrink-0 {editor.storyboard.settings.enableCaptions
+                ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300 hover:bg-emerald-500/25'
+                : 'bg-zinc-900 border-white/12 text-zinc-500 hover:text-amber-300'}"
+              onclick={() =>
+                editor.storyboard &&
+                editor.updateSettings({ enableCaptions: !editor.storyboard.settings.enableCaptions })}
+              title={editor.storyboard.settings.enableCaptions
+                ? "Captions visible on preview & export (click to hide)"
+                : "Captions hidden (click to show on preview & export)"}
+            >
+              {#if editor.storyboard.settings.enableCaptions}
+                <Eye class="w-3.5 h-3.5" />
+              {:else}
+                <EyeOff class="w-3.5 h-3.5" />
+              {/if}
+            </button>
+          {/if}
+        </div>
         <div class="flex items-center gap-1.5">
           <button
             class="flex-1 px-2 py-1 rounded bg-white/6 hover:bg-white/12 text-[11px] text-zinc-200 flex items-center justify-center gap-1 cursor-pointer"
@@ -957,7 +1004,7 @@
         {#if titleWords.length > 0}
           <div class="space-y-1">
             <span class="text-[10px] text-zinc-500 block">Tap words to highlight in accent color:</span>
-            <div class="flex flex-wrap gap-1 justify-end">
+            <div class="flex flex-wrap items-baseline gap-1 justify-end">
               {#each titleWords as word, idx (`${word}-${idx}`)}
                 {@const isHi = highlightedSet.has(word)}
                 <button
@@ -2155,7 +2202,7 @@
 
           <label class="space-y-1 block">
             <div class="flex justify-between text-[11px] text-zinc-400">
-              <span>BGM Volume</span>
+              <span>Default BGM Volume</span>
               <span class="mono-num">{Math.round((editor.storyboard.settings.bgmVolume ?? 0.2) * 100)}%</span>
             </div>
             <input
@@ -2169,6 +2216,48 @@
               class="w-full accent-amber-400"
             />
           </label>
+
+          <label class="space-y-1 block">
+            <div class="flex justify-between text-[11px] text-zinc-400">
+              <span>Scene Volume Fade</span>
+              <span class="mono-num">{(editor.storyboard.settings.bgmFadeSec ?? 0.3).toFixed(2)}s</span>
+            </div>
+            <input
+              type="range"
+              min="0"
+              max="1.5"
+              step="0.05"
+              value={editor.storyboard.settings.bgmFadeSec ?? 0.3}
+              oninput={(e) =>
+                editor.updateSettings({ bgmFadeSec: Number((e.currentTarget as HTMLInputElement).value) })}
+              class="w-full accent-purple-400"
+              title="Smooth ramp duration when BGM volume changes or mutes between scenes (0s = hard cut)"
+            />
+          </label>
+
+          {#if editor.bgmOverrideStats.total > 0}
+            <div class="flex items-center justify-between gap-2 px-2 py-1.5 rounded bg-purple-950/35 border border-purple-500/25 text-[10px]">
+              <span class="text-purple-200 truncate">
+                {editor.bgmOverrideStats.total} scene{editor.bgmOverrideStats.total === 1 ? "" : "s"} customized
+                {#if editor.bgmOverrideStats.muted > 0 && editor.bgmOverrideStats.customVolume > 0}
+                  ({editor.bgmOverrideStats.muted} muted, {editor.bgmOverrideStats.customVolume} vol)
+                {:else if editor.bgmOverrideStats.muted > 0}
+                  ({editor.bgmOverrideStats.muted} muted)
+                {:else}
+                  ({editor.bgmOverrideStats.customVolume} custom vol)
+                {/if}
+              </span>
+              <button
+                type="button"
+                class="px-1.5 py-0.5 rounded bg-white/8 hover:bg-purple-500/25 text-purple-200 cursor-pointer shrink-0 flex items-center gap-0.5"
+                onclick={() => editor.resetAllSceneBgm()}
+                title="Reset all scenes to Default BGM Volume"
+              >
+                <RotateCcw class="w-2.5 h-2.5" />
+                <span>Reset</span>
+              </button>
+            </div>
+          {/if}
 
           <div class="flex items-center justify-between gap-2">
             <label class="flex items-center gap-2 cursor-pointer flex-1">
@@ -2211,7 +2300,40 @@
                 class="w-full accent-amber-400"
               />
             </label>
-            {#if (editor.workspace?.sfx.length ?? 0) === 0}
+            {#if (editor.workspace?.sfx.length ?? 0) > 0}
+              <div class="space-y-1.5 pt-1">
+                <span class="text-[10px] text-zinc-400 block">Apply SFX to All Scenes</span>
+                <div class="flex items-center gap-1.5">
+                  <Select
+                    size="xs"
+                    value={bulkSfxChoice}
+                    options={sfxBulkOptions}
+                    class="flex-1 min-w-0"
+                    onchange={(v) => {
+                      bulkSfxChoice = v;
+                      if (v && v !== "none") editor.previewSfx(v);
+                    }}
+                  />
+                  <button
+                    type="button"
+                    class="p-1.5 rounded bg-white/6 hover:bg-amber-400/20 text-zinc-300 hover:text-amber-300 border border-white/10 transition cursor-pointer disabled:opacity-35 shrink-0"
+                    disabled={!editor.resolveSfxPath(bulkSfxChoice)}
+                    onclick={() => editor.previewSfx(bulkSfxChoice)}
+                    title="Preview selected SFX"
+                  >
+                    <Play class="w-3 h-3 fill-current" />
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  class="w-full py-1 rounded bg-white/5 hover:bg-amber-500/15 hover:text-amber-200 border border-white/10 text-[11px] text-zinc-300 cursor-pointer transition"
+                  onclick={() => editor.applySfxToAll(bulkSfxChoice)}
+                  title="Apply the selected transition SFX to every scene in this episode"
+                >
+                  Apply to All Scenes
+                </button>
+              </div>
+            {:else}
               <p class="text-[10px] text-amber-300/80">
                 Click <strong class="text-amber-200">+ Import</strong> above to add transition sound effects.
               </p>

@@ -21,6 +21,12 @@
     type ExportClipFrames,
     type HardwareEncoderInfo
   } from "../api";
+  import {
+    buildBgmEnvelope,
+    DEFAULT_BGM_FADE_SEC,
+    DEFAULT_BGM_VOLUME,
+    hasAudibleBgm
+  } from "../bgm";
   import { editor } from "../editor.svelte";
   import {
     clearRendererLayerCaches,
@@ -198,8 +204,12 @@
     if (t < 0.08 || shouldRenderThumbnail(renderData, t)) {
       return { repeatable: false, key: "" };
     }
-    // Progress bar moves every frame
-    if (prof.hud?.progressBar?.enabled || (!prof.hud && prof.board?.showProgressBar)) {
+    // Progress bar or 2D Evidence Wall virtual camera moves continuously
+    if (
+      prof.framing?.mode === "evidence-wall" ||
+      prof.hud?.progressBar?.enabled ||
+      (!prof.hud && prof.board?.showProgressBar)
+    ) {
       return { repeatable: false, key: "" };
     }
     if (hasActiveVideo) {
@@ -316,10 +326,17 @@
       }
     }
 
-    const bgmPath =
+    const bgmEnvelope = buildBgmEnvelope(
+      sb.scenes,
+      durationSec,
+      sb.settings.bgmVolume ?? DEFAULT_BGM_VOLUME,
+      sb.settings.bgmFadeSec ?? DEFAULT_BGM_FADE_SEC
+    );
+    const resolvedBgmPath =
       sb.settings.enableBgm && sb.settings.bgmFile
         ? editor.resolveBgmPath(sb.settings.bgmFile)
         : null;
+    const bgmPath = resolvedBgmPath && hasAudibleBgm(bgmEnvelope) ? resolvedBgmPath : null;
 
     let jobId = "";
     let elapsedTimer: ReturnType<typeof setInterval> | null = null;
@@ -440,7 +457,8 @@
         useHardwareEncoder: useHardwareEncoder && Boolean(hwInfo?.available),
         voPath: editor.episode.activeAudioPath || null,
         bgmPath,
-        bgmVolume: sb.settings.bgmVolume ?? 0.2,
+        bgmVolume: sb.settings.bgmVolume ?? DEFAULT_BGM_VOLUME,
+        bgmEnvelope,
         sfxCues
       });
 
@@ -464,6 +482,14 @@
       }
       if (prof.background?.cleanTexture) {
         preloadUrls.add(editor.fileUrl(editor.resolveTexturePath(prof.background.cleanTexture)));
+      }
+      if (prof.framing?.mode === "evidence-wall") {
+        const wallSurf = prof.framing.wall?.surface;
+        if (wallSurf === "cork") {
+          preloadUrls.add(editor.fileUrl(editor.resolveTexturePath("tex_corkboard_real.jpg")));
+        } else if (wallSurf === "dark-slate") {
+          preloadUrls.add(editor.fileUrl(editor.resolveTexturePath("tex_noir_concrete_slate.jpg")));
+        }
       }
       const logoCfg = prof.hud?.logo ?? prof.logo;
       if (logoCfg?.mode === "custom-image" && logoCfg.file) {

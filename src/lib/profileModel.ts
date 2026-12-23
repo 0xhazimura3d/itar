@@ -1,6 +1,7 @@
 import type {
   BrandLogoConfig,
   BrandProfile,
+  ProfileEvidenceWallConfig,
   ProfileHudConfig,
   ProfileLocaleConfig,
   ProfileMediaFraming,
@@ -13,9 +14,29 @@ import type {
 
 export const PROFILE_SCHEMA_VERSION = 2;
 
+export const DEFAULT_EVIDENCE_WALL_CONFIG: ProfileEvidenceWallConfig = {
+  surface: "dark-slate",
+  pattern: "zigzag",
+  threadMode: "draw-live",
+  threadColor: "#D92027",
+  threadWidth: 6,
+  showCrossLinks: true,
+  showStickyNotes: true,
+  cameraTravelSec: 0.8,
+  cameraPullback: 0.72,
+  focusZoom: 1.05,
+  showIntroOverview: true
+};
+
 export type ProfileStarterRecipeId =
   | "cinematic-shorts"
   | "evidence-board"
+  | "investigation-wall"
+  | "corkboard-dossier"
+  | "ottoman-parchment"
+  | "noir-crime-dossier"
+  | "al-ajil-explainer"
+  | "kufi-brutalist-editorial"
   | "editorial-explainer"
   | "minimal-arabic"
   | "news-breaking";
@@ -42,6 +63,48 @@ export const PROFILE_STARTER_RECIPES: ProfileStarterRecipe[] = [
     summary: "Ribbed desk backdrop, pinned Polaroid photo stack, torn-paper karaoke captions & RTL progress bar",
     framingMode: "polaroid",
     accent: "#E5A93C"
+  },
+  {
+    id: "investigation-wall",
+    label: "Investigation Wall (Red Thread)",
+    summary: "2D detective wall with red yarn linking pinned clues, sweeping camera pan & torn-paper captions",
+    framingMode: "evidence-wall",
+    accent: "#DC2626"
+  },
+  {
+    id: "corkboard-dossier",
+    label: "Corkboard Conspiracy",
+    summary: "Real photographic corkboard with full red-thread web, yellow sticky notes, Polaroids & camera glide",
+    framingMode: "evidence-wall",
+    accent: "#D97706"
+  },
+  {
+    id: "ottoman-parchment",
+    label: "المخطوطة — Ottoman Parchment",
+    summary: "Real aged parchment paper, gold-framed cards, Amiri & El Messiri type, Hijaz oud BGM & paper-flip SFX",
+    framingMode: "framed-card",
+    accent: "#D4A43C"
+  },
+  {
+    id: "noir-crime-dossier",
+    label: "الملف السري — Noir Crime Dossier",
+    summary: "Real concrete-slate wall, tilted crimson inset frames, karaoke box pills & dossier stamp SFX",
+    framingMode: "inset",
+    accent: "#E11D48"
+  },
+  {
+    id: "al-ajil-explainer",
+    label: "العاجل — High-Impact News",
+    summary: "Full-bleed visuals, strong bottom fade, brushed dark metal slides, Changa bold-stroke & amber pills",
+    framingMode: "full-bleed",
+    accent: "#FACC15"
+  },
+  {
+    id: "kufi-brutalist-editorial",
+    label: "الخط الكوفي — Brutalist Editorial",
+    summary: "Real tactile rag paper, thick ink borders, Noto Kufi & Alexandria black karaoke boxes & crisp clicks",
+    framingMode: "framed-card",
+    accent: "#141413"
   },
   {
     id: "editorial-explainer",
@@ -144,14 +207,20 @@ export function normalizeProfile(rawInput: Partial<BrandProfile> | null | undefi
         : "full-bleed");
 
   const rawFraming: Partial<ProfileMediaFraming> = raw.framing || {};
+  const isBoardFraming =
+    inferredFramingMode === "polaroid" || inferredFramingMode === "evidence-wall";
+  const wall: ProfileEvidenceWallConfig = {
+    ...DEFAULT_EVIDENCE_WALL_CONFIG,
+    ...(rawFraming.wall || {})
+  };
   const framing: ProfileMediaFraming = {
     mode: inferredFramingMode,
     scrimStyle:
       rawFraming.scrimStyle ??
-      (inferredFramingMode === "polaroid" ? "none" : "uniform"),
+      (isBoardFraming ? "none" : "uniform"),
     scrimOpacity:
       rawFraming.scrimOpacity ??
-      (inferredFramingMode === "polaroid"
+      (isBoardFraming
         ? 0
         : raw.cinematic?.scrimDimOpacity ?? 0.35),
     borderRadius:
@@ -160,7 +229,7 @@ export function normalizeProfile(rawInput: Partial<BrandProfile> | null | undefi
         ? 24
         : inferredFramingMode === "inset"
           ? 18
-          : inferredFramingMode === "polaroid"
+          : isBoardFraming
             ? 8
             : 0),
     borderWidth:
@@ -176,8 +245,9 @@ export function normalizeProfile(rawInput: Partial<BrandProfile> | null | undefi
           : 0),
     shadowStrength:
       rawFraming.shadowStrength ?? (inferredFramingMode === "full-bleed" ? 0 : 0.72),
-    tiltDeg: rawFraming.tiltDeg ?? (inferredFramingMode === "polaroid" ? 1.5 : 0),
-    stackDepth: rawFraming.stackDepth ?? raw.board?.stackDepth ?? 3
+    tiltDeg: rawFraming.tiltDeg ?? (isBoardFraming ? 2.2 : 0),
+    stackDepth: rawFraming.stackDepth ?? raw.board?.stackDepth ?? 3,
+    wall
   };
 
   // --- Composable Layer: Persistent Chrome / HUD ---
@@ -321,7 +391,7 @@ export function normalizeProfile(rawInput: Partial<BrandProfile> | null | undefi
   const thumbnailDefaults: Partial<ThumbnailConfig> = {
     layout:
       rawThumb.layout ??
-      (framing.mode === "polaroid"
+      (framing.mode === "polaroid" || framing.mode === "evidence-wall"
         ? "evidence-dossier"
         : framing.mode === "framed-card"
           ? "editorial-box"
@@ -335,7 +405,7 @@ export function normalizeProfile(rawInput: Partial<BrandProfile> | null | undefi
   };
 
   const derivedLayout: BrandProfile["layout"] =
-    framing.mode === "polaroid"
+    framing.mode === "polaroid" || framing.mode === "evidence-wall"
       ? "evidence-board"
       : framing.mode === "framed-card"
         ? "editorial"
@@ -474,6 +544,284 @@ export function createProfileFromRecipe(
       dimOpacity: 0.36,
       showFrameBorder: false
     };
+  } else if (recipeId === "investigation-wall") {
+    base.color.carbon = "#141720";
+    base.color.carbonElevated = "#1F2432";
+    base.color.accentPrimary = "#F5C518";
+    base.color.accentSecondary = "#D92027";
+    base.color.paperCard = "#FAF5E8";
+    base.background.vignette = true;
+    base.framing = {
+      mode: "evidence-wall",
+      scrimStyle: "none",
+      scrimOpacity: 0,
+      borderRadius: 6,
+      borderWidth: 0,
+      paddingPct: 0,
+      shadowStrength: 0.8,
+      tiltDeg: 3.2,
+      stackDepth: 1,
+      wall: {
+        surface: "dark-slate",
+        pattern: "zigzag",
+        threadMode: "draw-live",
+        threadColor: "#D92027",
+        threadWidth: 6,
+        showCrossLinks: true,
+        showStickyNotes: true,
+        cameraTravelSec: 0.8,
+        cameraPullback: 0.72,
+        focusZoom: 1.05,
+        showIntroOverview: true
+      }
+    };
+    base.hud!.progressBar = {
+      enabled: true,
+      position: "bottom",
+      heightPx: 6,
+      color: "#D92027",
+      trackColor: "rgba(255, 255, 255, 0.16)",
+      marginY: 46
+    };
+    base.hud!.cornerTag = {
+      enabled: true,
+      text: "ملف التحقيق",
+      position: "top-right",
+      style: "pill",
+      opacity: 0.92
+    };
+    base.typography.displayAr = "Amiri";
+    base.typography.bodyUi = "Alexandria";
+    base.captions.style = "torn-paper";
+    base.captions.fontSize9x16 = 66;
+    base.captions.pillBg = "#F4EEDC";
+    base.captions.pillText = "#141413";
+    base.captions.highlightBg = "#F5C518";
+    base.captions.highlightText = "#141413";
+    base.captions.zone9x16 = { top: 1415, left: 44, width: 992, height: 310 };
+    base.motion!.defaultTransition = "none";
+    base.outro!.transparentBg = true;
+    base.audio!.enableSfx = true;
+    base.thumbnailDefaults = {
+      layout: "evidence-dossier",
+      highlightStyle: "marker-pill",
+      accentColor: "#D92027",
+      dimOpacity: 0.38,
+      showFrameBorder: false
+    };
+  } else if (recipeId === "corkboard-dossier") {
+    base.color.carbon = "#6E4B2E";
+    base.color.carbonElevated = "#855C3A";
+    base.color.accentPrimary = "#F5C518";
+    base.color.accentSecondary = "#C81E28";
+    base.color.paperCard = "#FAF4E6";
+    base.background.vignette = true;
+    base.framing = {
+      mode: "evidence-wall",
+      scrimStyle: "none",
+      scrimOpacity: 0,
+      borderRadius: 6,
+      borderWidth: 0,
+      paddingPct: 0,
+      shadowStrength: 0.78,
+      tiltDeg: 3.6,
+      stackDepth: 1,
+      wall: {
+        surface: "cork",
+        pattern: "web",
+        threadMode: "full-web",
+        threadColor: "#C81E28",
+        threadWidth: 6,
+        showCrossLinks: true,
+        showStickyNotes: true,
+        cameraTravelSec: 0.85,
+        cameraPullback: 0.68,
+        focusZoom: 1.05,
+        showIntroOverview: true
+      }
+    };
+    base.hud!.progressBar = {
+      enabled: true,
+      position: "bottom",
+      heightPx: 6,
+      color: "#F5C518",
+      trackColor: "rgba(0, 0, 0, 0.28)",
+      marginY: 46
+    };
+    base.typography.displayAr = "Amiri";
+    base.typography.bodyUi = "IBM Plex Sans Arabic";
+    base.captions.style = "torn-paper";
+    base.captions.fontSize9x16 = 66;
+    base.captions.pillBg = "#FAF4E6";
+    base.captions.pillText = "#1C140D";
+    base.captions.highlightBg = "#F5C518";
+    base.captions.highlightText = "#1C140D";
+    base.captions.zone9x16 = { top: 1415, left: 44, width: 992, height: 310 };
+    base.motion!.defaultTransition = "none";
+    base.outro!.transparentBg = true;
+    base.audio!.enableSfx = true;
+    base.thumbnailDefaults = {
+      layout: "evidence-dossier",
+      highlightStyle: "text-color",
+      dimOpacity: 0.35,
+      showFrameBorder: false
+    };
+  } else if (recipeId === "ottoman-parchment") {
+    base.nameAr = "المخطوطة";
+    base.color.carbon = "#201710";
+    base.color.carbonElevated = "#322419";
+    base.color.accentPrimary = "#D4A43C";
+    base.color.paperCard = "#F7EEDB";
+    base.background.texture = "tex_parchment_paper.jpg";
+    base.background.textureOpacity = 0.44;
+    base.background.fullBackground = false;
+    base.background.ribbedBoard = false;
+    base.framing = {
+      mode: "framed-card",
+      scrimStyle: "bottom-fade",
+      scrimOpacity: 0.26,
+      borderRadius: 8,
+      borderWidth: 2,
+      borderColor: "#C9A45C",
+      paddingPct: 7,
+      shadowStrength: 0.78,
+      tiltDeg: 0,
+      stackDepth: 1
+    };
+    base.hud!.cornerTag = { enabled: true, text: "أرشيف", position: "top-right", style: "pill", opacity: 0.92 };
+    base.hud!.progressBar = { enabled: true, position: "bottom", heightPx: 5, color: "#D4A43C", trackColor: "rgba(244,233,212,0.18)", marginY: 48 };
+    base.typography.displayAr = "Amiri";
+    base.typography.bodyUi = "El Messiri";
+    base.captions.style = "torn-paper";
+    base.captions.pillBg = "#F4E9D4";
+    base.captions.pillText = "#1D130B";
+    base.captions.highlightBg = "#D4A43C";
+    base.captions.highlightText = "#1D130B";
+    base.motion!.defaultTransition = "crossfade";
+    base.motion!.defaultTransitionDuration = 0.45;
+    base.motion!.targetSceneSec = 4.0;
+    base.audio!.defaultBgm = "bgm_historical_oud_ambient.mp3";
+    base.audio!.enableSfx = true;
+    base.audio!.defaultSfx = ["sfx_paper_flip.m4a"];
+    base.thumbnailDefaults = { layout: "evidence-dossier", highlightStyle: "text-color", accentColor: "#D4A43C", dimOpacity: 0.4, showFrameBorder: true };
+  } else if (recipeId === "noir-crime-dossier") {
+    base.nameAr = "الملف السري";
+    base.color.carbon = "#0C0E12";
+    base.color.carbonElevated = "#161A22";
+    base.color.accentPrimary = "#E11D48";
+    base.background.texture = "tex_noir_concrete_slate.jpg";
+    base.background.textureOpacity = 0.36;
+    base.background.fullBackground = false;
+    base.background.ribbedBoard = false;
+    base.framing = {
+      mode: "inset",
+      scrimStyle: "radial",
+      scrimOpacity: 0.24,
+      borderRadius: 6,
+      borderWidth: 2,
+      borderColor: "rgba(225, 29, 72, 0.55)",
+      paddingPct: 9,
+      shadowStrength: 0.85,
+      tiltDeg: -1.2,
+      stackDepth: 1
+    };
+    base.hud!.cornerTag = { enabled: true, text: "وثيقة سرية", position: "top-right", style: "pill", opacity: 0.94 };
+    base.hud!.progressBar = { enabled: true, position: "top", heightPx: 5, color: "#E11D48", trackColor: "rgba(255,255,255,0.12)", marginY: 32 };
+    base.typography.displayAr = "Cairo";
+    base.typography.bodyUi = "IBM Plex Sans Arabic";
+    base.captions.style = "karaoke-box";
+    base.captions.pillBg = "rgba(10, 12, 16, 0.88)";
+    base.captions.highlightBg = "#E11D48";
+    base.captions.highlightText = "#FFFFFF";
+    base.captions.highlightMode = "pill";
+    base.captions.animation = "pop";
+    base.motion!.defaultMotion = "zoom-in";
+    base.motion!.defaultTransition = "fade-black";
+    base.motion!.defaultTransitionDuration = 0.3;
+    base.audio!.defaultBgm = "bgm_dark_ambient_mystery.mp3";
+    base.audio!.enableSfx = true;
+    base.audio!.defaultSfx = ["sfx_stamp_dossier.m4a", "sfx_camera_shutter.m4a"];
+    base.thumbnailDefaults = { layout: "evidence-dossier", highlightStyle: "marker-pill", accentColor: "#E11D48", dimOpacity: 0.48, showFrameBorder: true };
+  } else if (recipeId === "al-ajil-explainer") {
+    base.nameAr = "العاجل";
+    base.color.carbon = "#0A0D14";
+    base.color.accentPrimary = "#FACC15";
+    base.color.accentSecondary = "#38BDF8";
+    base.background.texture = "tex_broadcast_dark_metal.jpg";
+    base.background.textureOpacity = 0.28;
+    base.framing = {
+      mode: "full-bleed",
+      scrimStyle: "bottom-fade",
+      scrimOpacity: 0.68,
+      borderRadius: 0,
+      borderWidth: 0,
+      paddingPct: 0,
+      shadowStrength: 0,
+      tiltDeg: 0,
+      stackDepth: 1
+    };
+    base.hud!.cornerTag = { enabled: true, text: "تحليل عاجل", position: "top-right", style: "pill", opacity: 0.96 };
+    base.hud!.progressBar = { enabled: true, position: "top", heightPx: 6, color: "#FACC15", trackColor: "rgba(255,255,255,0.16)", marginY: 28 };
+    base.typography.displayAr = "Changa";
+    base.typography.bodyUi = "Cairo";
+    base.captions.style = "bold-stroke";
+    base.captions.fontWeight = 800;
+    base.captions.strokeWidth = 6;
+    base.captions.highlightMode = "pill";
+    base.captions.highlightBg = "#FACC15";
+    base.captions.highlightText = "#090B10";
+    base.captions.animation = "pop";
+    base.motion!.defaultMotion = "zoom-in";
+    base.motion!.defaultTransition = "slide-left";
+    base.motion!.defaultTransitionDuration = 0.24;
+    base.motion!.targetSceneSec = 2.6;
+    base.audio!.defaultBgm = "bgm_documentary_suspense.mp3";
+    base.audio!.enableSfx = true;
+    base.audio!.defaultSfx = ["sfx_whoosh_fast.m4a", "sfx_ding_reveal.m4a"];
+    base.thumbnailDefaults = { layout: "breaking-banner", highlightStyle: "marker-pill", accentColor: "#FACC15", dimOpacity: 0.45 };
+  } else if (recipeId === "kufi-brutalist-editorial") {
+    base.nameAr = "الخط الكوفي";
+    base.color.carbon = "#EFECE4";
+    base.color.carbonElevated = "#E2DDD1";
+    base.color.inkOnDark = "#FAF6EE";
+    base.color.accentPrimary = "#F5C518";
+    base.background.defaultSurface = "paper";
+    base.background.texture = "tex_editorial_rag_paper.jpg";
+    base.background.textureOpacity = 1;
+    base.background.fullBackground = true;
+    base.background.ribbedBoard = false;
+    base.background.vignette = false;
+    base.framing = {
+      mode: "framed-card",
+      scrimStyle: "none",
+      scrimOpacity: 0,
+      borderRadius: 4,
+      borderWidth: 5,
+      borderColor: "#141413",
+      paddingPct: 7,
+      shadowStrength: 0.42,
+      tiltDeg: 0,
+      stackDepth: 1
+    };
+    base.hud!.cornerTag = { enabled: true, text: "رأي وتحليل", position: "top-right", style: "pill", opacity: 1 };
+    base.hud!.progressBar = { enabled: true, position: "bottom", heightPx: 7, color: "#141413", trackColor: "rgba(20,20,19,0.14)", marginY: 44 };
+    base.typography.displayAr = "Noto Kufi Arabic";
+    base.typography.bodyUi = "Alexandria";
+    base.captions.style = "karaoke-box";
+    base.captions.fontWeight = 800;
+    base.captions.pillBg = "#141413";
+    base.captions.pillText = "#FAF6EE";
+    base.captions.highlightBg = "#F5C518";
+    base.captions.highlightText = "#141413";
+    base.captions.highlightMode = "pill";
+    base.captions.pillRadius = 4;
+    base.captions.animation = "none";
+    base.motion!.defaultTransition = "none";
+    base.motion!.targetSceneSec = 2.5;
+    base.audio!.defaultBgm = "bgm_investigative_minimal.mp3";
+    base.audio!.enableSfx = true;
+    base.audio!.defaultSfx = ["sfx_click_crisp.m4a", "sfx_pop_bubble.m4a"];
+    base.thumbnailDefaults = { layout: "editorial-box", highlightStyle: "marker-pill", accentColor: "#F5C518", dimOpacity: 0.36, showFrameBorder: true };
   } else if (recipeId === "editorial-explainer") {
     base.color.carbon = "#0B0D12";
     base.color.carbonElevated = "#151923";

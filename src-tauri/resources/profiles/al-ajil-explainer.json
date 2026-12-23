@@ -1,0 +1,157 @@
+{
+  "schemaVersion": 2,
+  "id": "al-ajil-explainer",
+  "name": "High-Impact News Explainer",
+  "nameAr": "العاجل",
+  "tagline": "Fast-paced visual journalism, economy & tech explainers",
+  "taglineAr": "تحليل معمّق بالأرقام والصور",
+  "handle": "@alajil",
+  "description": "Full-bleed photography with strong bottom gradient scrim, real dark metal studio texture on card slides, bold Changa & Cairo stroked captions with amber highlight pills, documentary suspense BGM, and fast whoosh SFX.",
+  "layout": "cinematic-video",
+  "locale": {
+    "primary": "ar",
+    "direction": "rtl",
+    "numerals": "western"
+  },
+  "color": {
+    "carbon": "#0A0D14",
+    "carbonElevated": "#141926",
+    "carbonSubtle": "#1F273B",
+    "paper": "#F8FAFC",
+    "paperWarm": "#E2E8F0",
+    "paperCard": "#FFFFFF",
+    "inkOnDark": "#F8FAFC",
+    "inkOnDarkSecondary": "#CBD5E1",
+    "inkOnDarkMuted": "#94A3B8",
+    "inkOnLight": "#090B10",
+    "inkOnLightSecondary": "#334155",
+    "inkOnLightMuted": "#64748B",
+    "accentPrimary": "#FACC15",
+    "accentSecondary": "#38BDF8",
+    "borderOnDark": "rgba(250, 204, 21, 0.35)",
+    "borderOnLight": "rgba(9, 11, 16, 0.16)"
+  },
+  "typography": {
+    "displayAr": "Changa",
+    "bodyUi": "Cairo",
+    "monoTech": "JetBrains Mono",
+    "fallbackDisplayAr": "Cairo",
+    "fallbackBodyUi": "Almarai",
+    "fonts": []
+  },
+  "background": {
+    "defaultSurface": "carbon",
+    "texture": "tex_broadcast_dark_metal.jpg",
+    "cleanTexture": "tex_broadcast_dark_metal.jpg",
+    "textureOpacity": 0.28,
+    "fullBackground": false,
+    "ribbedBoard": false,
+    "halftoneGrid": false,
+    "vignette": true
+  },
+  "framing": {
+    "mode": "full-bleed",
+    "scrimStyle": "bottom-fade",
+    "scrimOpacity": 0.68,
+    "borderRadius": 0,
+    "borderWidth": 0,
+    "paddingPct": 0,
+    "shadowStrength": 0,
+    "tiltDeg": 0,
+    "stackDepth": 1
+  },
+  "hud": {
+    "logo": {
+      "mode": "none",
+      "file": "",
+      "position": "top-left",
+      "widthPct9x16": 20,
+      "widthPct16x9": 11,
+      "marginX": 52,
+      "marginY": 68,
+      "opacity": 0.95
+    },
+    "progressBar": {
+      "enabled": true,
+      "position": "top",
+      "heightPx": 6,
+      "color": "#FACC15",
+      "trackColor": "rgba(255, 255, 255, 0.16)",
+      "marginY": 28
+    },
+    "cornerTag": {
+      "enabled": true,
+      "text": "تحليل عاجل",
+      "position": "top-right",
+      "style": "pill",
+      "opacity": 0.96
+    }
+  },
+  "outro": {
+    "mode": "logo-cta",
+    "autoAppend": false,
+    "durationSec": 3.0,
+    "transparentBg": true,
+    "dimOpacity": 0.62,
+    "blurPx": 5,
+    "ctaText": "تابعنا لتحليل يومي سريع",
+    "showHandle": true,
+    "showTagline": true
+  },
+  "motion": {
+    "defaultMotion": "zoom-in",
+    "alternateMotion": true,
+    "defaultTransition": "slide-left",
+    "defaultTransitionDuration": 0.24,
+    "targetSceneSec": 2.6
+  },
+  "captions": {
+    "style": "bold-stroke",
+    "fontSize9x16": 76,
+    "fontSize16x9": 48,
+    "fontWeight": 800,
+    "lineHeight": 1.32,
+    "letterSpacing": 0,
+    "strokeWidth": 6,
+    "strokeColor": "#05070B",
+    "shadowBlur": 18,
+    "shadowOpacity": 0.9,
+    "pillBg": "rgba(10, 13, 20, 0.86)",
+    "pillText": "#FFFFFF",
+    "upcomingText": "#CBD5E1",
+    "highlightBg": "#FACC15",
+    "highlightText": "#090B10",
+    "highlightMode": "pill",
+    "animation": "pop",
+    "uppercase": false,
+    "pillPaddingX": 26,
+    "pillPaddingY": 12,
+    "pillRadius": 10,
+    "maxWordsPerBeat": 4,
+    "zone9x16": { "top": 1240, "left": 64, "width": 952, "height": 380 },
+    "zone16x9": { "top": 740, "left": 180, "width": 1560, "height": 230 }
+  },
+  "safeZones": {
+    "9x16": { "width": 1080, "height": 1920, "fps": 30, "top": 240, "bottom": 480, "left": 76, "right": 76 },
+    "16x9": { "width": 1920, "height": 1080, "fps": 30, "top": 64, "bottom": 120, "left": 96, "right": 96 }
+  },
+  "audio": {
+    "voTargetLufs": -15,
+    "voTruePeakDb": -1.5,
+    "bgmUnderVoVolume": 0.14,
+    "bgmIntroOutroVolume": 0.35,
+    "sfxVolume": 0.32,
+    "enableSfx": true,
+    "defaultBgm": "bgm_documentary_suspense.mp3",
+    "defaultSfx": ["sfx_whoosh_fast.m4a", "sfx_ding_reveal.m4a"]
+  },
+  "thumbnailDefaults": {
+    "layout": "breaking-banner",
+    "scrimStyle": "bottom-fade",
+    "dimOpacity": 0.45,
+    "highlightStyle": "marker-pill",
+    "accentColor": "#FACC15",
+    "showLogo": false,
+    "showFrameBorder": false
+  }
+}

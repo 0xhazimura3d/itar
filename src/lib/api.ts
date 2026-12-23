@@ -47,6 +47,13 @@ export interface ExportClipFrames {
   frameCount: number;
 }
 
+export interface ExportBgmSpan {
+  startSec: number;
+  endSec: number;
+  startVolume: number;
+  endVolume: number;
+}
+
 export interface ExportStartRequest {
   outputPath: string;
   width: number;
@@ -58,6 +65,7 @@ export interface ExportStartRequest {
   voPath?: string | null;
   bgmPath?: string | null;
   bgmVolume: number;
+  bgmEnvelope?: ExportBgmSpan[];
   sfxCues: Array<{ path: string; startSec: number; volume: number }>;
 }
 

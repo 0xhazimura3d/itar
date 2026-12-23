@@ -4,6 +4,7 @@
     Camera,
     ChevronLeft,
     ChevronRight,
+    EyeOff,
     FastForward,
     Move,
     Pause,
@@ -192,9 +193,9 @@
     return Math.max(0, Math.min(1, vol));
   }
 
-  function effectiveBgmVolume(): number {
+  function effectiveBgmVolume(t?: number): number {
     const vol = editor.muted ? 0 : editor.volume;
-    const bgmVol = editor.storyboard?.settings.bgmVolume ?? 0.2;
+    const bgmVol = editor.bgmVolumeAt(t ?? untrack(() => editor.currentTime));
     return Math.max(0, Math.min(1, bgmVol * vol));
   }
 
@@ -256,7 +257,7 @@
 
   function tryPlayBgm(t: number) {
     if (!bgmAudioEl || !bgmAudioEl.dataset.src) return;
-    bgmAudioEl.volume = effectiveBgmVolume();
+    bgmAudioEl.volume = effectiveBgmVolume(t);
     bgmAudioEl.playbackRate = editor.playbackRate;
     syncBgmToTime(t);
     if (bgmAudioEl.paused) {
@@ -380,8 +381,9 @@
   });
 
   $effect(() => {
+    void editor.bgmEnvelope;
     const voVol = effectiveVoVolume();
-    const bgmVol = effectiveBgmVolume();
+    const bgmVol = effectiveBgmVolume(untrack(() => editor.currentTime));
     const sfxVol = effectiveSfxVolume();
     const rate = editor.playbackRate;
     if (voAudioEl) {
@@ -404,6 +406,9 @@
     const t = untrack(() => editor.currentTime);
     syncVoToTime(t, true);
     syncBgmToTime(t, true);
+    if (bgmAudioEl) {
+      bgmAudioEl.volume = effectiveBgmVolume(t);
+    }
     triggeredSfxKeys.clear();
     lastSfxCheckTime = t;
     if (untrack(() => editor.isPlaying)) {
@@ -463,6 +468,12 @@
         }
       }
       if (editor.isPlaying) {
+        if (bgmAudioEl && bgmAudioEl.dataset.src) {
+          const targetBgmVol = effectiveBgmVolume(frameTime);
+          if (Math.abs(bgmAudioEl.volume - targetBgmVol) > 0.001) {
+            bgmAudioEl.volume = targetBgmVol;
+          }
+        }
         triggerSfxForRange(prevT, frameTime, false);
         lastSfxCheckTime = frameTime;
       }
@@ -812,6 +823,17 @@
     </div>
 
     <div class="flex items-center gap-2">
+      {#if editor.storyboard && !editor.storyboard.settings.enableCaptions && editor.storyboard.captions.length > 0}
+        <button
+          type="button"
+          class="px-2 py-0.5 rounded bg-amber-500/18 hover:bg-amber-500/30 border border-amber-400/45 text-amber-200 text-[11px] flex items-center gap-1 cursor-pointer transition"
+          onclick={() => editor.updateSettings({ enableCaptions: true })}
+          title="Captions are currently disabled for this project — click to show them on preview & export"
+        >
+          <EyeOff class="w-3 h-3 text-amber-400" />
+          <span>Captions Off</span>
+        </button>
+      {/if}
       <label class="flex items-center gap-1.5 text-zinc-400 cursor-pointer hover:text-zinc-200">
         <input
           type="checkbox"

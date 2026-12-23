@@ -353,10 +353,20 @@ pub fn ensure_workspace_dirs(root: &Path) -> Result<(), String> {
 fn resolve_bundled_resources_dir(app_resource_dir: Option<&Path>) -> Option<PathBuf> {
     if let Some(dir) = app_resource_dir {
         let nested = dir.join("resources");
-        if nested.join("fonts").is_dir() || nested.join("music").is_dir() || nested.join("sfx").is_dir() {
+        if nested.join("fonts").is_dir()
+            || nested.join("music").is_dir()
+            || nested.join("sfx").is_dir()
+            || nested.join("textures").is_dir()
+            || nested.join("profiles").is_dir()
+        {
             return Some(nested);
         }
-        if dir.join("fonts").is_dir() || dir.join("music").is_dir() || dir.join("sfx").is_dir() {
+        if dir.join("fonts").is_dir()
+            || dir.join("music").is_dir()
+            || dir.join("sfx").is_dir()
+            || dir.join("textures").is_dir()
+            || dir.join("profiles").is_dir()
+        {
             return Some(dir.to_path_buf());
         }
     }
@@ -378,10 +388,12 @@ pub fn seed_bundled_assets(root: &Path, app_resource_dir: Option<&Path>) {
         .unwrap_or_default();
 
     let mut changed = false;
-    let mappings: [(&str, &str, &str); 3] = [
-        ("fonts", "_brand/fonts", "font"),
-        ("music", "_assets/music", "audio"),
-        ("sfx", "_assets/sfx", "audio"),
+    let mappings: [(&str, &str, Option<&str>); 5] = [
+        ("fonts", "_brand/fonts", Some("font")),
+        ("music", "_assets/music", Some("audio")),
+        ("sfx", "_assets/sfx", Some("audio")),
+        ("textures", "_assets/textures", Some("image")),
+        ("profiles", "_brand/profiles", None),
     ];
 
     for (src_sub, dst_sub, expected_kind) in mappings {
@@ -397,13 +409,17 @@ pub fn seed_bundled_assets(root: &Path, app_resource_dir: Option<&Path>) {
             if !src_path.is_file() {
                 continue;
             }
-            if classify_file(&src_path) != Some(expected_kind) {
-                continue;
-            }
             let Some(fname) = src_path.file_name().and_then(|n| n.to_str()) else {
                 continue;
             };
             if fname.starts_with('.') {
+                continue;
+            }
+            if let Some(kind) = expected_kind {
+                if classify_file(&src_path) != Some(kind) {
+                    continue;
+                }
+            } else if !fname.to_ascii_lowercase().ends_with(".json") {
                 continue;
             }
             let key = format!("{src_sub}/{fname}");
