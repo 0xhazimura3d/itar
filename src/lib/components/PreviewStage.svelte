@@ -668,7 +668,12 @@
       let overrideVidImg: HTMLImageElement | null = null;
       let overrideThumbImg: HTMLImageElement | null = null;
 
-      if (thumbCfg.bgMode === "media" && thumbCfg.bgMediaFile) {
+      if (thumbCfg.bgMode === "image" && thumbCfg.bgImageFile) {
+        const absPath = editor.resolveVisualPath(thumbCfg.bgImageFile);
+        if (absPath) {
+          overrideThumbImg = await mediaCache.ensureImageLoaded(editor.fileUrl(absPath));
+        }
+      } else if (thumbCfg.bgMode === "media" && thumbCfg.bgMediaFile) {
         const absPath = editor.resolveVisualPath(thumbCfg.bgMediaFile);
         if (absPath && isVideoFilename(thumbCfg.bgMediaFile) && editor.workspace) {
           const frameUrl = videoFrameUrl(
@@ -708,8 +713,30 @@
         mediaCache
       );
 
+      const targetW = thumbCfg.exportWidth || 0;
+      const targetH = thumbCfg.exportHeight || 0;
+      const needsResize =
+        targetW > 0 && targetH > 0 && (targetW !== off.width || targetH !== off.height);
+      let outputCanvas: HTMLCanvasElement = off;
+      if (needsResize) {
+        const scaled = document.createElement("canvas");
+        scaled.width = targetW;
+        scaled.height = targetH;
+        const sctx = scaled.getContext("2d");
+        if (sctx) {
+          sctx.imageSmoothingEnabled = true;
+          sctx.imageSmoothingQuality = "high";
+          // Cover-fit into the requested size (a no-op math when the aspect matches)
+          const s = Math.max(targetW / off.width, targetH / off.height);
+          const dw = off.width * s;
+          const dh = off.height * s;
+          sctx.drawImage(off, (targetW - dw) / 2, (targetH - dh) / 2, dw, dh);
+          outputCanvas = scaled;
+        }
+      }
+
       const blob = await new Promise<Blob | null>((resolve) =>
-        off.toBlob((b) => resolve(b), "image/png")
+        outputCanvas.toBlob((b) => resolve(b), "image/png")
       );
       if (!blob) throw new Error("Failed capturing thumbnail PNG");
       const bytes = Array.from(new Uint8Array(await blob.arrayBuffer()));
@@ -717,7 +744,8 @@
         /[^a-zA-Z0-9._-]/g,
         "_"
       );
-      const fileName = `thumbnail_${safeSlug}_${editor.storyboard.format}.png`;
+      const sizeSuffix = needsResize ? `_${targetW}x${targetH}` : "";
+      const fileName = `thumbnail_${safeSlug}_${editor.storyboard.format}${sizeSuffix}.png`;
       const outPath = await api.saveSnapshotPng(editor.episode.episodeId, fileName, bytes);
       editor.updateThumbnail({ exportedFile: fileName }, false);
       await editor.saveNow();
@@ -922,6 +950,62 @@
             onpointercancel={handleCanvasPointerUp}
             onwheel={handleCanvasWheel}
           ></canvas>
+
+          {#if editor.previewingThumbnail && editor.showThumbnailGuides}
+            <div class="absolute inset-0 z-10 pointer-events-none overflow-hidden">
+              <!-- Title-safe inset -->
+              <div
+                class="absolute border border-dashed border-white/45"
+                style:inset="5%"
+                title="Title safe area"
+              ></div>
+              <!-- Center crosshair -->
+              <div class="absolute left-1/2 top-0 bottom-0 w-px bg-white/15"></div>
+              <div class="absolute top-1/2 left-0 right-0 h-px bg-white/15"></div>
+
+              {#if editor.storyboard.format === "9x16"}
+                <!-- Shorts / Reels / TikTok UI zones -->
+                <div
+                  class="absolute left-0 right-0 top-0 h-[7%] bg-sky-400/10 border-b border-sky-300/50"
+                  title="Platform top bar (search / status)"
+                ></div>
+                <div
+                  class="absolute left-0 right-0 bottom-0 h-[15%] bg-rose-400/10 border-t border-rose-300/50"
+                  title="Caption & handle area"
+                ></div>
+                <div
+                  class="absolute right-0 top-[24%] bottom-[26%] w-[15%] bg-emerald-400/10 border-l border-emerald-300/50"
+                  title="Action rail (like / comment / share)"
+                ></div>
+                <span
+                  class="absolute right-1.5 top-[26%] text-[7px] uppercase tracking-wider text-emerald-200/80"
+                  >rail</span
+                >
+                <span
+                  class="absolute left-1.5 bottom-[15.5%] text-[7px] uppercase tracking-wider text-rose-200/80"
+                  >caption</span
+                >
+              {:else}
+                <!-- YouTube player overlay zones -->
+                <div
+                  class="absolute left-0 right-0 bottom-0 h-[16%] bg-sky-400/10 border-t border-sky-300/50"
+                  title="Title / progress overlay"
+                ></div>
+                <div
+                  class="absolute right-0 top-0 bottom-0 w-[11%] bg-rose-400/10 border-l border-rose-300/50"
+                  title="Recommended videos rail"
+                ></div>
+                <div
+                  class="absolute left-0 top-0 bottom-0 w-[7%] bg-emerald-400/10 border-r border-emerald-300/50"
+                  title="Player controls"
+                ></div>
+                <span
+                  class="absolute left-1.5 bottom-[16.5%] text-[7px] uppercase tracking-wider text-sky-200/80"
+                  >title bar</span
+                >
+              {/if}
+            </div>
+          {/if}
         </div>
     {:else}
       <div class="text-center text-zinc-500 text-sm">

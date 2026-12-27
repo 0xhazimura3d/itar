@@ -18,10 +18,24 @@
   } from "lucide-svelte";
   import { api } from "../api";
   import { DEFAULT_BGM_VOLUME, hasSceneBgmOverride, resolveSceneBgmVolume } from "../bgm";
+  import {
+    clearCaptionOverrides,
+    mergeCaptionStyle,
+    type CaptionOverrideKey
+  } from "../captionStyle";
   import { editor } from "../editor.svelte";
   import { isVideoFilename } from "../renderer/mediaCache";
   import { buildTimedWords, roundMs } from "../srt";
-  import type { CaptionBeat, MotionPreset, SceneType, TransitionType } from "../types";
+  import type {
+    CaptionAnimationMode,
+    CaptionBeat,
+    CaptionHighlightMode,
+    CaptionStyle,
+    MotionPreset,
+    SceneType,
+    TransitionType
+  } from "../types";
+  import FontPicker from "./ui/FontPicker.svelte";
   import NumberInput from "./ui/NumberInput.svelte";
   import Select, { type SelectOption } from "./ui/Select.svelte";
 
@@ -49,6 +63,75 @@
     { value: "wipe-left", label: "Golden Wipe Left" },
     { value: "flash", label: "Editorial Flash Cut" }
   ];
+
+  const CAPTION_STYLE_SELECT_OPTIONS: SelectOption[] = [
+    { value: "", label: "Profile Default" },
+    { value: "cinematic-center", label: "Cinematic Center" },
+    { value: "karaoke-box", label: "Karaoke Box (Modern)" },
+    { value: "torn-paper", label: "Torn Paper Karaoke" },
+    { value: "bold-stroke", label: "Bold Stroke" },
+    { value: "editorial-pill", label: "Editorial Pill" },
+    { value: "minimal-shadow", label: "Minimal Shadow" }
+  ];
+
+  const HIGHLIGHT_MODE_OPTIONS: SelectOption[] = [
+    { value: "color", label: "Text Color" },
+    { value: "pill", label: "Pill / Box" },
+    { value: "underline", label: "Underline" }
+  ];
+
+  const CAPTION_WEIGHT_OPTIONS: SelectOption[] = [
+    { value: "", label: "Profile Default" },
+    { value: "400", label: "Regular (400)" },
+    { value: "500", label: "Medium (500)" },
+    { value: "600", label: "SemiBold (600)" },
+    { value: "700", label: "Bold (700)" },
+    { value: "800", label: "ExtraBold (800)" },
+    { value: "900", label: "Black (900)" }
+  ];
+
+  const CAPTION_ANIM_OPTIONS: SelectOption[] = [
+    { value: "", label: "Profile Default" },
+    { value: "fade-slide", label: "Fade + Slide" },
+    { value: "pop", label: "Pop" },
+    { value: "none", label: "None" }
+  ];
+
+  const HIGHLIGHT_OVERRIDE_KEYS: readonly CaptionOverrideKey[] = [
+    "highlightEnabled",
+    "highlightMode",
+    "highlightBg",
+    "highlightText"
+  ];
+
+  const TYPOGRAPHY_OVERRIDE_KEYS: readonly CaptionOverrideKey[] = [
+    "style",
+    "fontFamily",
+    "fontWeight",
+    "pillText",
+    "pillBg",
+    "upcomingText",
+    "strokeColor",
+    "strokeWidth",
+    "lineHeight",
+    "letterSpacing",
+    "uppercase",
+    "animation"
+  ];
+
+  /** `input[type=color]` only accepts #rrggbb — fall back gracefully for rgba() profile values. */
+  function colorSwatch(value: string | undefined, fallback: string): string {
+    const s = (value ?? "").trim();
+    if (/^#[0-9a-fA-F]{6}$/.test(s)) return s;
+    if (/^#[0-9a-fA-F]{3}$/.test(s)) return `#${s[1]}${s[1]}${s[2]}${s[2]}${s[3]}${s[3]}`;
+    return fallback;
+  }
+
+  function clearOverrideKeys(cap: CaptionBeat, keys: readonly CaptionOverrideKey[]) {
+    const patch: Record<string, undefined> = {};
+    for (const key of keys) patch[key] = undefined;
+    editor.updateCaption(cap.id, patch as Partial<CaptionBeat>);
+  }
 
   const SCENE_TYPES: Array<{ value: SceneType; label: string }> = [
     { value: "media-slot", label: "Media Slot (Full Bleed)" },
@@ -969,6 +1052,9 @@
       {@const capDur = roundMs(cap.end - cap.start)}
       {@const words = cap.text.trim().split(/\s+/).filter(Boolean)}
       {@const timedWords = getResolvedCaptionWords(cap)}
+      {@const capStyle = mergeCaptionStyle(editor.activeProfile.captions, cap)}
+      {@const overrideCount = TYPOGRAPHY_OVERRIDE_KEYS.filter((k) => cap[k] !== undefined).length}
+      {@const highlightOn = cap.highlightEnabled ?? true}
 
       <section class="space-y-2">
         <span class="text-[11px] text-zinc-400 block">Caption Text (RTL / Bilingual)</span>
@@ -999,6 +1085,92 @@
             {/each}
           </div>
         </div>
+      </section>
+
+      <!-- Per-caption word highlight: on/off, mode & colors (independent of profile) -->
+      <section class="space-y-2 pt-2.5 border-t border-white/8">
+        <div class="flex items-center justify-between">
+          <span class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">
+            Word Highlight
+          </span>
+          <button
+            class="text-[10px] text-zinc-400 hover:text-amber-300 flex items-center gap-0.5 cursor-pointer"
+            onclick={() => clearOverrideKeys(cap, HIGHLIGHT_OVERRIDE_KEYS)}
+          >
+            <RotateCcw class="w-3 h-3" />
+            Reset
+          </button>
+        </div>
+
+        <label
+          class="flex items-center justify-between px-2 py-1.5 rounded-md bg-white/[0.03] border border-white/8 cursor-pointer"
+        >
+          <span class="text-[11px] text-zinc-200">Highlight words on this caption</span>
+          <input
+            type="checkbox"
+            class="accent-amber-400"
+            checked={highlightOn}
+            onchange={(e) =>
+              editor.updateCaption(cap.id, {
+                highlightEnabled: (e.currentTarget as HTMLInputElement).checked
+              })}
+          />
+        </label>
+
+        {#if highlightOn}
+          <div class="grid grid-cols-2 gap-2">
+            <div class="space-y-1">
+              <span class="text-[11px] text-zinc-400 block">Mode</span>
+              <Select
+                size="xs"
+                value={cap.highlightMode ?? editor.activeProfile.captions.highlightMode ?? "color"}
+                options={HIGHLIGHT_MODE_OPTIONS}
+                onchange={(v) =>
+                  editor.updateCaption(cap.id, { highlightMode: v as CaptionHighlightMode })}
+              />
+            </div>
+            <div class="space-y-1">
+              <span class="text-[11px] text-zinc-400 block">Highlighted word</span>
+              <div
+                class="h-7 flex items-center px-2 rounded-md bg-[#151821] border border-white/12 text-[11px] text-zinc-300 truncate rtl-input"
+                title="Tap a word in the text box above to change it"
+              >
+                {cap.highlight || "— none selected —"}
+              </div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <label class="space-y-1">
+              <span class="text-[10px] text-zinc-400">Highlight Color</span>
+              <input
+                type="color"
+                value={colorSwatch(capStyle.highlightBg, "#F5C518")}
+                oninput={(e) =>
+                  editor.updateCaption(
+                    cap.id,
+                    { highlightBg: (e.currentTarget as HTMLInputElement).value },
+                    false
+                  )}
+                class="w-full h-7 rounded bg-zinc-900 border border-white/15 cursor-pointer"
+              />
+            </label>
+            <label class="space-y-1">
+              <span class="text-[10px] text-zinc-400">Highlight Text</span>
+              <input
+                type="color"
+                value={colorSwatch(capStyle.highlightText, "#141413")}
+                oninput={(e) =>
+                  editor.updateCaption(
+                    cap.id,
+                    { highlightText: (e.currentTarget as HTMLInputElement).value },
+                    false
+                  )}
+                class="w-full h-7 rounded bg-zinc-900 border border-white/15 cursor-pointer"
+              />
+            </label>
+          </div>
+        {/if}
       </section>
 
       {#if timedWords.length > 0}
@@ -1135,6 +1307,185 @@
           <Scissors class="w-3.5 h-3.5 text-amber-400" />
           <span>Split Caption at Playhead</span>
         </button>
+      </section>
+
+      <!-- Per-caption typography & color overrides -->
+      <section class="space-y-2 pt-2.5 border-t border-white/8">
+        <div class="flex items-center justify-between">
+          <span class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">
+            Typography &amp; Style
+            {#if overrideCount > 0}
+              <span class="text-amber-300 normal-case font-normal">· {overrideCount} custom</span>
+            {/if}
+          </span>
+          <button
+            class="text-[10px] text-zinc-400 hover:text-amber-300 flex items-center gap-0.5 cursor-pointer"
+            onclick={() => editor.updateCaption(cap.id, clearCaptionOverrides())}
+            title="Revert every style override on this caption back to the profile"
+          >
+            <RotateCcw class="w-3 h-3" />
+            Reset all
+          </button>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <div class="space-y-1">
+            <span class="text-[11px] text-zinc-400 block">Style</span>
+            <Select
+              size="xs"
+              value={cap.style ?? ""}
+              options={CAPTION_STYLE_SELECT_OPTIONS}
+              onchange={(v) =>
+                editor.updateCaption(cap.id, { style: v ? (v as CaptionStyle) : undefined })}
+            />
+          </div>
+          <div class="space-y-1">
+            <span class="text-[11px] text-zinc-400 block">Weight</span>
+            <Select
+              size="xs"
+              value={cap.fontWeight ? String(cap.fontWeight) : ""}
+              options={CAPTION_WEIGHT_OPTIONS}
+              onchange={(v) =>
+                editor.updateCaption(cap.id, { fontWeight: v ? Number(v) : undefined })}
+            />
+          </div>
+        </div>
+
+        <div class="space-y-1">
+          <span class="text-[11px] text-zinc-400 block">Font</span>
+          <FontPicker
+            size="xs"
+            allowEmpty={true}
+            emptyLabel="Profile Default"
+            value={cap.fontFamily ?? ""}
+            families={editor.availableFontFamilies}
+            onchange={(v) => editor.updateCaption(cap.id, { fontFamily: v || undefined })}
+          />
+        </div>
+
+        <div class="grid grid-cols-3 gap-2">
+          <NumberInput
+            label="Line Height"
+            min={0.95}
+            max={2}
+            step={0.05}
+            precision={2}
+            value={cap.lineHeight ?? capStyle.lineHeight ?? 1.32}
+            onchange={(v) => editor.updateCaption(cap.id, { lineHeight: v }, false)}
+          />
+          <NumberInput
+            label="Letter Sp"
+            unit="px"
+            min={-4}
+            max={16}
+            step={0.5}
+            precision={1}
+            value={cap.letterSpacing ?? capStyle.letterSpacing ?? 0}
+            onchange={(v) => editor.updateCaption(cap.id, { letterSpacing: v }, false)}
+          />
+          <NumberInput
+            label="Stroke"
+            unit="px"
+            min={0}
+            max={24}
+            step={1}
+            title="Outline width (0 = no outline)"
+            value={cap.strokeWidth ?? capStyle.strokeWidth ?? 0}
+            onchange={(v) => editor.updateCaption(cap.id, { strokeWidth: v }, false)}
+          />
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <div class="space-y-1">
+            <span class="text-[11px] text-zinc-400 block">Animation</span>
+            <Select
+              size="xs"
+              value={cap.animation ?? ""}
+              options={CAPTION_ANIM_OPTIONS}
+              onchange={(v) =>
+                editor.updateCaption(cap.id, { animation: v ? (v as CaptionAnimationMode) : undefined })}
+            />
+          </div>
+          <label
+            class="flex items-center justify-between px-2 py-1.5 rounded-md bg-white/[0.03] border border-white/8 cursor-pointer self-end"
+          >
+            <span class="text-[11px] text-zinc-200">UPPERCASE</span>
+            <input
+              type="checkbox"
+              class="accent-amber-400"
+              checked={cap.uppercase ?? false}
+              onchange={(e) => {
+                const on = (e.currentTarget as HTMLInputElement).checked;
+                editor.updateCaption(cap.id, {
+                  uppercase: on
+                    ? true
+                    : editor.activeProfile.captions.uppercase
+                      ? false
+                      : undefined
+                });
+              }}
+            />
+          </label>
+        </div>
+
+        <div class="grid grid-cols-4 gap-1.5">
+          <label class="space-y-1 min-w-0">
+            <span class="text-[10px] text-zinc-400 block truncate">Text</span>
+            <input
+              type="color"
+              value={colorSwatch(capStyle.pillText, "#FAF4E8")}
+              oninput={(e) =>
+                editor.updateCaption(
+                  cap.id,
+                  { pillText: (e.currentTarget as HTMLInputElement).value },
+                  false
+                )}
+              class="w-full h-7 rounded bg-zinc-900 border border-white/15 cursor-pointer"
+            />
+          </label>
+          <label class="space-y-1 min-w-0">
+            <span class="text-[10px] text-zinc-400 block truncate">Box BG</span>
+            <input
+              type="color"
+              value={colorSwatch(capStyle.pillBg, "#141413")}
+              oninput={(e) =>
+                editor.updateCaption(
+                  cap.id,
+                  { pillBg: (e.currentTarget as HTMLInputElement).value },
+                  false
+                )}
+              class="w-full h-7 rounded bg-zinc-900 border border-white/15 cursor-pointer"
+            />
+          </label>
+          <label class="space-y-1 min-w-0">
+            <span class="text-[10px] text-zinc-400 block truncate">Upcoming</span>
+            <input
+              type="color"
+              value={colorSwatch(capStyle.upcomingText, "#8F8A7E")}
+              oninput={(e) =>
+                editor.updateCaption(
+                  cap.id,
+                  { upcomingText: (e.currentTarget as HTMLInputElement).value },
+                  false
+                )}
+              class="w-full h-7 rounded bg-zinc-900 border border-white/15 cursor-pointer"
+            />
+          </label>
+          <label class="space-y-1 min-w-0">
+            <span class="text-[10px] text-zinc-400 block truncate">Stroke</span>
+            <input
+              type="color"
+              value={colorSwatch(capStyle.strokeColor, "#141413")}
+              oninput={(e) =>
+                editor.updateCaption(
+                  cap.id,
+                  { strokeColor: (e.currentTarget as HTMLInputElement).value },
+                  false
+                )}
+              class="w-full h-7 rounded bg-zinc-900 border border-white/15 cursor-pointer"
+            />
+          </label>
+        </div>
       </section>
 
       <section class="space-y-2 pt-2.5 border-t border-white/8">

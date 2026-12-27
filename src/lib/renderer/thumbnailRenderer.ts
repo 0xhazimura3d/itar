@@ -4,6 +4,7 @@ import type {
   ThumbnailAlign,
   ThumbnailBgMode,
   ThumbnailConfig,
+  ThumbnailElementPlacement,
   ThumbnailGradientType,
   ThumbnailHighlightStyle,
   ThumbnailLayout,
@@ -16,7 +17,7 @@ import {
   getAlphabeticBaselineOffset,
   strokeTextOnBaseline
 } from "./arabicText";
-import { drawProfileLogo, type RenderContextData } from "./canvasRenderer";
+import { drawProfileLogo, profileLogoRect, type RenderContextData } from "./canvasRenderer";
 import { isVideoFilename, type MediaCache } from "./mediaCache";
 
 export interface ResolvedThumbnailConfig {
@@ -30,6 +31,7 @@ export interface ResolvedThumbnailConfig {
   badgeText: string;
   bgMode: ThumbnailBgMode;
   bgMediaFile: string;
+  bgImageFile: string;
   bgVideoTimeSec: number;
   bgColor: string;
   bgGradientStart: string;
@@ -79,8 +81,47 @@ export interface ResolvedThumbnailConfig {
   titleBoxRadius: number;
   showLogo: boolean;
   logoScalePct: number;
+  logoPlacement: ThumbnailElementPlacement;
+  badgePlacement: ThumbnailElementPlacement;
+  subtitlePlacement: ThumbnailElementPlacement;
   showFrameBorder: boolean;
+  /** Optional export pixel size (0 = native storyboard size) */
+  exportWidth: number;
+  exportHeight: number;
   exportedFile: string;
+}
+
+const BLOCK_PLACEMENT: ThumbnailElementPlacement = { anchor: "block", offsetX: 0, offsetY: 0 };
+
+function resolvePlacement(
+  raw: ThumbnailElementPlacement | undefined
+): ThumbnailElementPlacement {
+  if (!raw) return BLOCK_PLACEMENT;
+  return {
+    anchor: raw.anchor ?? "block",
+    offsetX: clamp(raw.offsetX ?? 0, -1200, 1200),
+    offsetY: clamp(raw.offsetY ?? 0, -1200, 1200)
+  };
+}
+
+/**
+ * Top-left of `size` when pinned to a 3x3 canvas anchor (with margins),
+ * used to place individual cover elements independently.
+ */
+function anchorTopLeft(
+  anchor: string,
+  width: number,
+  height: number,
+  w: number,
+  h: number,
+  marginX: number,
+  marginY: number
+): { x: number; y: number } {
+  const col = anchor.endsWith("left") ? 0 : anchor.endsWith("right") ? 2 : 1;
+  const row = anchor.startsWith("top") ? 0 : anchor.startsWith("bottom") ? 2 : 1;
+  const x = col === 0 ? marginX : col === 2 ? width - marginX - w : (width - w) / 2;
+  const y = row === 0 ? marginY : row === 2 ? height - marginY - h : (height - h) / 2;
+  return { x, y };
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
@@ -171,6 +212,7 @@ export function resolveThumbnailConfig(
     badgeText,
     bgMode: raw.bgMode ?? "frame0",
     bgMediaFile: raw.bgMediaFile ?? "",
+    bgImageFile: raw.bgImageFile ?? "",
     bgVideoTimeSec: raw.bgVideoTimeSec ?? 0.5,
     bgColor: raw.bgColor ?? profile.color.carbon ?? "#0C0C0B",
     bgGradientStart: raw.bgGradientStart ?? (profile.color.carbon || "#101423"),
@@ -231,7 +273,12 @@ export function resolveThumbnailConfig(
       6,
       60
     ),
+    logoPlacement: resolvePlacement(raw.logoPlacement),
+    badgePlacement: resolvePlacement(raw.badgePlacement),
+    subtitlePlacement: resolvePlacement(raw.subtitlePlacement),
     showFrameBorder: raw.showFrameBorder ?? false,
+    exportWidth: Math.max(0, Math.round(raw.exportWidth || 0)),
+    exportHeight: Math.max(0, Math.round(raw.exportHeight || 0)),
     exportedFile: raw.exportedFile ?? ""
   };
 }
@@ -357,19 +404,20 @@ function resolveThumbnailMediaImage(
   if (data.overrideThumbnailImage && data.overrideThumbnailImage.naturalWidth > 0) {
     return data.overrideThumbnailImage;
   }
-  if (!cfg.bgMediaFile) return null;
-  if (isVideoFilename(cfg.bgMediaFile)) {
-    const preview = data.videoPreviews?.[cfg.bgMediaFile];
+  const file = cfg.bgMode === "image" ? cfg.bgImageFile : cfg.bgMediaFile;
+  if (!file) return null;
+  if (cfg.bgMode !== "image" && isVideoFilename(file)) {
+    const preview = data.videoPreviews?.[file];
     if (preview && data.resolveFileUrl && preview.frameCount > 0) {
-      const dur = Math.max(0.1, data.mediaDurations?.[cfg.bgMediaFile] || preview.duration || 1);
+      const dur = Math.max(0.1, data.mediaDurations?.[file] || preview.duration || 1);
       const t = ((cfg.bgVideoTimeSec % dur) + dur) % dur;
       const idx = Math.max(1, Math.min(preview.frameCount, Math.floor(t * preview.fps) + 1));
       const frameUrl = data.resolveFileUrl(`${preview.dir}/f_${String(idx).padStart(5, "0")}.jpg`);
-      return cache.getVideoCachedFrame(cfg.bgMediaFile, frameUrl);
+      return cache.getVideoCachedFrame(file, frameUrl);
     }
     return null;
   }
-  const url = data.resolveVisualUrl(cfg.bgMediaFile);
+  const url = data.resolveVisualUrl(file);
   if (!url) return null;
   const cached = cache.getImage(url);
   return cached && cached.loaded && !cached.error ? cached.el : null;
@@ -649,7 +697,7 @@ export function drawThumbnailOverlay(
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, width, height);
     ctx.restore();
-  } else if (cfg.bgMode === "media") {
+  } else if (cfg.bgMode === "media" || cfg.bgMode === "image") {
     ctx.save();
     ctx.fillStyle = cfg.bgColor;
     ctx.fillRect(0, 0, width, height);
@@ -696,7 +744,33 @@ export function drawThumbnailOverlay(
 
   // 4. Optional Brand Logo (respects custom uploaded logo OR built-in Montasiron)
   if (cfg.showLogo) {
-    drawProfileLogo(ctx, data, cache, cfg.logoScalePct);
+    const placement = cfg.logoPlacement;
+    const natural =
+      placement && placement.anchor !== "block"
+        ? profileLogoRect(data, cache, cfg.logoScalePct)
+        : null;
+    if (!natural) {
+      drawProfileLogo(ctx, data, cache, cfg.logoScalePct);
+    } else {
+      const marginX = isPortrait ? 56 : 72;
+      const marginY = isPortrait ? 72 : 48;
+      const target = anchorTopLeft(
+        placement.anchor,
+        width,
+        height,
+        natural.w,
+        natural.h,
+        marginX,
+        marginY
+      );
+      ctx.save();
+      ctx.translate(
+        target.x + placement.offsetX - natural.x,
+        target.y + placement.offsetY - natural.y
+      );
+      drawProfileLogo(ctx, data, cache, cfg.logoScalePct);
+      ctx.restore();
+    }
   }
 
   // 5. Text & Layout Lockup
@@ -736,12 +810,21 @@ export function drawThumbnailOverlay(
 
   ctx.font = badgeFont;
   const badgePadX = isPortrait ? 30 : 24;
-  const badgeH = cfg.badgeText ? Math.round(cfg.badgeSize * 1.75) : 0;
+  const badgePinned = Boolean(cfg.badgeText) && cfg.badgePlacement.anchor !== "block";
+  const subPinned = subLines.length > 0 && cfg.subtitlePlacement.anchor !== "block";
+  const badgeDrawH = cfg.badgeText ? Math.round(cfg.badgeSize * 1.75) : 0;
+  // A pinned badge does not consume space inside the stacked lockup
+  const badgeH = badgePinned ? 0 : badgeDrawH;
   const badgeW = cfg.badgeText ? Math.min(maxTextW, ctx.measureText(cfg.badgeText).width + badgePadX * 2) : 0;
 
-  const gapBadge = cfg.badgeText && (titleLines.length || subLines.length) ? Math.round(cfg.titleSize * 0.34) : 0;
-  const gapSub = titleLines.length && subLines.length ? Math.round(cfg.subtitleSize * 0.72) : 0;
-  const totalBlockH = badgeH + gapBadge + titleBlockH + gapSub + subBlockH;
+  const gapBadge = badgeH && (titleLines.length || subLines.length) ? Math.round(cfg.titleSize * 0.34) : 0;
+  const gapSub = titleLines.length && subLines.length && !subPinned ? Math.round(cfg.subtitleSize * 0.72) : 0;
+  const totalBlockH = badgeH + gapBadge + titleBlockH + gapSub + (subPinned ? 0 : subBlockH);
+  // True while at least one element still flows inside the stacked lockup
+  const hasStackedElements = totalBlockH > 0;
+  // Margins used when an element is pinned to a canvas anchor on its own
+  const elemMarginX = isPortrait ? 88 : 132;
+  const elemMarginY = isPortrait ? 128 : 88;
 
   // Vertical anchor Y (center of block)
   let blockCenterY = height * 0.5;
@@ -788,8 +871,10 @@ export function drawThumbnailOverlay(
     ctx.translate(-rotPivotX, -rotPivotY);
   }
 
-  // Layout-specific containers
-  if (cfg.layout === "editorial-box") {
+  // Layout-specific containers (skipped when every element is pinned off-lockup)
+  if (!hasStackedElements) {
+    // no stacked lockup container to draw
+  } else if (cfg.layout === "editorial-box") {
     const padX = isPortrait ? 48 : 56;
     const padY = isPortrait ? 46 : 38;
     const cardW = width - sidePad * 2 + 24;
@@ -904,7 +989,7 @@ export function drawThumbnailOverlay(
   }
 
   // Optional Custom Title Backdrop Box
-  if (cfg.titleBoxEnabled) {
+  if (cfg.titleBoxEnabled && hasStackedElements) {
     const contentW = Math.min(maxTextW + 72, Math.max(maxTitleLineW, maxSubLineW, badgeW) + 84);
     const padY = 32;
     let boxX = anchorX - contentW / 2;
@@ -923,8 +1008,24 @@ export function drawThumbnailOverlay(
   if (cfg.badgeText) {
     ctx.save();
     let badgeX = anchorX - badgeW / 2;
-    if (cfg.align === "right") badgeX = anchorX - badgeW;
-    else if (cfg.align === "left") badgeX = anchorX;
+    let badgeTopY = cursorY;
+    if (badgePinned) {
+      const p = anchorTopLeft(
+        cfg.badgePlacement.anchor,
+        width,
+        height,
+        badgeW,
+        badgeDrawH,
+        elemMarginX,
+        elemMarginY
+      );
+      badgeX = p.x + cfg.badgePlacement.offsetX;
+      badgeTopY = p.y + cfg.badgePlacement.offsetY;
+    } else if (cfg.align === "right") {
+      badgeX = anchorX - badgeW;
+    } else if (cfg.align === "left") {
+      badgeX = anchorX;
+    }
 
     const isDossier = cfg.layout === "evidence-dossier";
     const defaultPillBg =
@@ -943,7 +1044,7 @@ export function drawThumbnailOverlay(
       ctx.shadowOffsetY = 4;
     }
     const radius = isDossier || cfg.layout === "breaking-banner" || cfg.layout === "youtube-impact" ? 10 : 999;
-    drawRoundedRectPath(ctx, badgeX, cursorY, badgeW, badgeH, radius);
+    drawRoundedRectPath(ctx, badgeX, badgeTopY, badgeW, badgeDrawH, radius);
     ctx.fillStyle = pillBg;
     ctx.fill();
     ctx.shadowColor = "transparent";
@@ -952,7 +1053,7 @@ export function drawThumbnailOverlay(
     ctx.direction = RTL_RE.test(cfg.badgeText) ? "rtl" : "ltr";
     ctx.textAlign = "center";
     ctx.fillStyle = pillInk;
-    fillTextCenteredY(ctx, cfg.badgeText, badgeX + badgeW / 2, cursorY + badgeH / 2 + 1, cfg.badgeSize);
+    fillTextCenteredY(ctx, cfg.badgeText, badgeX + badgeW / 2, badgeTopY + badgeDrawH / 2 + 1, cfg.badgeSize);
     ctx.restore();
 
     cursorY += badgeH + gapBadge;
@@ -1024,15 +1125,43 @@ export function drawThumbnailOverlay(
       ctx.shadowOffsetY = 3 * cfg.shadowStrength;
     }
 
+    let subAnchorX = anchorX;
+    let subAlign = cfg.align;
+    let subTopY = cursorY;
+    if (subPinned) {
+      const p = anchorTopLeft(
+        cfg.subtitlePlacement.anchor,
+        width,
+        height,
+        maxSubLineW,
+        subBlockH,
+        elemMarginX,
+        elemMarginY
+      );
+      subTopY = p.y + cfg.subtitlePlacement.offsetY;
+      const col = cfg.subtitlePlacement.anchor.endsWith("left")
+        ? 0
+        : cfg.subtitlePlacement.anchor.endsWith("right")
+          ? 2
+          : 1;
+      subAlign = col === 0 ? "left" : col === 2 ? "right" : "center";
+      subAnchorX =
+        col === 0
+          ? elemMarginX + cfg.subtitlePlacement.offsetX
+          : col === 2
+            ? width - elemMarginX + cfg.subtitlePlacement.offsetX
+            : width / 2 + cfg.subtitlePlacement.offsetX;
+    }
+
     for (let i = 0; i < subLines.length; i++) {
-      const lineY = cursorY + i * subLineH + subLineH / 2;
+      const lineY = subTopY + i * subLineH + subLineH / 2;
       drawHighlightedLine(
         ctx,
         subLines[i],
-        anchorX,
+        subAnchorX,
         lineY,
         cfg.subtitleSize,
-        cfg.align,
+        subAlign,
         subColor,
         cfg.accentColor,
         cfg.highlightTextColor,

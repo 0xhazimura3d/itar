@@ -1,12 +1,25 @@
 import { buildTimedWords } from "../srt";
-import type { BrandProfile, CaptionBeat, SceneItem, Storyboard, VideoPreviewInfo } from "../types";
+import { mergeCaptionStyle, type ResolvedCaptionStyle } from "../captionStyle";
+import type {
+  BrandLogoConfig,
+  BrandLogoMode,
+  BrandProfile,
+  CaptionBeat,
+  SceneItem,
+  Storyboard,
+  VideoPreviewInfo
+} from "../types";
 import {
   fillTextCenteredY,
   fillTextOnBaseline,
   getAlphabeticBaselineOffset,
   strokeTextOnBaseline
 } from "./arabicText";
-import { drawMontasironBrandOutro, drawMontasironTopLogo } from "./brandOutroRenderer";
+import {
+  drawMontasironBrandOutro,
+  drawMontasironTopLogo,
+  montasironTopLogoRect
+} from "./brandOutroRenderer";
 import { clearEvidenceWallCaches, drawEvidenceWallFrame } from "./evidenceWallRenderer";
 import { getImageDrawable, isVideoFilename, type MediaCache } from "./mediaCache";
 import {
@@ -140,8 +153,14 @@ function ensureTransitionBuffers(width: number, height: number): [HTMLCanvasElem
   return [prevTransitionCanvas, nextTransitionCanvas];
 }
 
-function getBodyFont(profile: BrandProfile, weight = 700, sizePx = 56): string {
+function getBodyFont(
+  profile: BrandProfile,
+  weight = 700,
+  sizePx = 56,
+  familyOverride?: string
+): string {
   const list = [
+    familyOverride,
     profile.typography?.bodyUi,
     profile.typography?.fallbackBodyUi,
     "Tajawal",
@@ -184,29 +203,100 @@ function parseHexLuminance(hex: string): number {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
+export interface ProfileLogoRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+function profileLogoMode(profile: BrandProfile): BrandLogoMode {
+  const logoCfg = profile.hud?.logo ?? profile.logo;
+  return logoCfg?.mode ?? (profile.cinematic?.showTopLogo ? "builtin-montasiron" : "none");
+}
+
+function profileLogoPct(
+  data: RenderContextData,
+  scaleOverridePct?: number,
+  mode: BrandLogoMode = "none"
+): { pct: number; isPortrait: boolean; logoCfg: BrandLogoConfig | undefined } {
+  const { profile, storyboard } = data;
+  const isPortrait = storyboard.format === "9x16";
+  const logoCfg = profile.hud?.logo ?? profile.logo;
+  const inherited =
+    mode === "custom-image"
+      ? (isPortrait ? logoCfg?.widthPct9x16 : logoCfg?.widthPct16x9) ?? (isPortrait ? 24 : 14)
+      : isPortrait
+        ? logoCfg?.widthPct9x16 ?? profile.cinematic?.topLogoWidthPct9x16 ?? 23
+        : logoCfg?.widthPct16x9 ?? profile.cinematic?.topLogoWidthPct16x9 ?? 12;
+  const pct = clamp(scaleOverridePct ?? inherited, 4, 65);
+  return { pct, isPortrait, logoCfg };
+}
+
+/**
+ * Canvas-space rect the brand logo occupies at its default position.
+ * Used to relocate the logo on cover thumbnails via a translation delta.
+ */
+export function profileLogoRect(
+  data: RenderContextData,
+  cache: MediaCache,
+  scaleOverridePct?: number
+): ProfileLogoRect | null {
+  const { width, height, profile } = data;
+  const mode = profileLogoMode(profile);
+  if (mode === "none") return null;
+
+  const { pct, isPortrait, logoCfg } = profileLogoPct(data, scaleOverridePct, mode);
+  if (mode === "builtin-montasiron") {
+    return montasironTopLogoRect(width, height, pct);
+  }
+  if (mode === "custom-image" && logoCfg?.file && data.resolveLogoUrl) {
+    const url = data.resolveLogoUrl(logoCfg.file);
+    if (!url) return null;
+    const cached = cache.getImage(url);
+    if (!cached || !cached.loaded || cached.error || !cached.el.naturalWidth) return null;
+
+    const drawW = (width * pct) / 100;
+    const drawH = drawW * (cached.el.naturalHeight / cached.el.naturalWidth);
+    const marginX = logoCfg.marginX ?? (isPortrait ? 56 : 72);
+    const marginY = logoCfg.marginY ?? (isPortrait ? 72 : 48);
+    const pos = logoCfg.position ?? "top-center";
+
+    let x = (width - drawW) / 2;
+    let y = marginY;
+    if (pos === "top-left") {
+      x = marginX;
+    } else if (pos === "top-right") {
+      x = width - marginX - drawW;
+    } else if (pos === "bottom-left") {
+      x = marginX;
+      y = height - marginY - drawH;
+    } else if (pos === "bottom-right") {
+      x = width - marginX - drawW;
+      y = height - marginY - drawH;
+    }
+    return { x, y, w: drawW, h: drawH };
+  }
+  return null;
+}
+
 export function drawProfileLogo(
   ctx: CanvasRenderingContext2D,
   data: RenderContextData,
   cache: MediaCache,
   scaleOverridePct?: number
 ) {
-  const { width, height, profile, storyboard } = data;
-  const isPortrait = storyboard.format === "9x16";
+  const { width, height, profile } = data;
   const logoCfg = profile.hud?.logo ?? profile.logo;
 
-  const effectiveMode =
-    logoCfg?.mode ?? (profile.cinematic?.showTopLogo ? "builtin-montasiron" : "none");
+  const effectiveMode = profileLogoMode(profile);
   if (effectiveMode === "none") return;
 
   const opacity = clamp(logoCfg?.opacity ?? 1, 0, 1);
   if (opacity <= 0.01) return;
 
   if (effectiveMode === "builtin-montasiron") {
-    const pct =
-      scaleOverridePct ??
-      (isPortrait
-        ? logoCfg?.widthPct9x16 ?? profile.cinematic?.topLogoWidthPct9x16 ?? 23
-        : logoCfg?.widthPct16x9 ?? profile.cinematic?.topLogoWidthPct16x9 ?? 12);
+    const { pct } = profileLogoPct(data, scaleOverridePct, effectiveMode);
     ctx.save();
     ctx.globalAlpha = opacity;
     drawMontasironTopLogo(ctx, width, height, pct);
@@ -220,40 +310,15 @@ export function drawProfileLogo(
     const cached = cache.getImage(url);
     if (!cached || !cached.loaded || cached.error || !cached.el.naturalWidth) return;
 
-    const pct = clamp(
-      scaleOverridePct ??
-        (isPortrait ? logoCfg.widthPct9x16 ?? 24 : logoCfg.widthPct16x9 ?? 14),
-      4,
-      65
-    );
-    const drawW = (width * pct) / 100;
-    const drawH = drawW * (cached.el.naturalHeight / cached.el.naturalWidth);
-    const marginX = logoCfg.marginX ?? (isPortrait ? 56 : 72);
-    const marginY = logoCfg.marginY ?? (isPortrait ? 72 : 48);
-    const pos = logoCfg.position ?? "top-center";
-
-    let x = (width - drawW) / 2;
-    let y = marginY;
-    if (pos === "top-left") {
-      x = marginX;
-      y = marginY;
-    } else if (pos === "top-right") {
-      x = width - marginX - drawW;
-      y = marginY;
-    } else if (pos === "bottom-left") {
-      x = marginX;
-      y = height - marginY - drawH;
-    } else if (pos === "bottom-right") {
-      x = width - marginX - drawW;
-      y = height - marginY - drawH;
-    }
+    const rect = profileLogoRect(data, cache, scaleOverridePct);
+    if (!rect) return;
 
     ctx.save();
     ctx.globalAlpha = opacity;
     ctx.shadowColor = "rgba(0, 0, 0, 0.45)";
     ctx.shadowBlur = 14;
     ctx.shadowOffsetY = 3;
-    ctx.drawImage(cached.el, x, y, drawW, drawH);
+    ctx.drawImage(cached.el, rect.x, rect.y, rect.w, rect.h);
     ctx.restore();
   }
 }
@@ -1949,17 +2014,18 @@ function drawCaptionsLayer(
   activeScene?: SceneItem | null
 ) {
   const { width, height, profile, storyboard } = data;
-  const cap = profile.captions;
+  const baseCap = profile.captions;
   const isPortrait = storyboard.format === "9x16";
 
   if (hidden) return;
 
   const isPinnedPhoto = activeScene?.type === "pinned-photo";
-  const profileStyle = cap.style || "cinematic-center";
-  const style = isPinnedPhoto ? "torn-paper" : profileStyle;
+  const profileStyle = baseCap.style || "cinematic-center";
   const forcedTornPaper = isPinnedPhoto && profileStyle !== "torn-paper";
+  // Style hint used while locating the active beat (the beat itself may override it below)
+  const styleHint = isPinnedPhoto ? "torn-paper" : profileStyle;
 
-  const rawBaseFontSize = isPortrait ? cap.fontSize9x16 || 60 : cap.fontSize16x9 || 42;
+  const rawBaseFontSize = isPortrait ? baseCap.fontSize9x16 || 60 : baseCap.fontSize16x9 || 42;
   const baseFontSize = forcedTornPaper
     ? Math.min(rawBaseFontSize, isPortrait ? 60 : 44)
     : rawBaseFontSize;
@@ -1969,7 +2035,7 @@ function drawCaptionsLayer(
     ? storyboard.captions.find((c) => timeSec >= c.start && timeSec < c.end)
     : undefined;
   let nearSrtBeat: CaptionBeat | undefined = active;
-  if (!nearSrtBeat && captionsEnabled && style === "torn-paper") {
+  if (!nearSrtBeat && captionsEnabled && styleHint === "torn-paper") {
     for (let i = storyboard.captions.length - 1; i >= 0; i--) {
       const c = storyboard.captions[i];
       if (timeSec >= c.end && timeSec < c.end + 0.16) {
@@ -2006,6 +2072,11 @@ function drawCaptionsLayer(
   // On Evidence Polaroid scenes, keep the torn rectangular paper permanently visible at the bottom
   // even during gaps between caption beats or before captions are entered.
   if (!nearBeat && !isPinnedPhoto) return;
+
+  // Profile caption style + this beat's overrides (font, colors, spacing, highlight, ...)
+  const cap: ResolvedCaptionStyle = mergeCaptionStyle(baseCap, nearBeat);
+  const style = isPinnedPhoto ? "torn-paper" : (nearBeat?.style ?? profileStyle);
+  const highlightOn = nearBeat?.highlightEnabled ?? true;
 
   const isFallbackStaticBeat = Boolean(fallbackPolaroidBeat && !nearSrtBeat);
   const fontSize = nearBeat?.fontSizeOverride || baseFontSize;
@@ -2076,7 +2147,7 @@ function drawCaptionsLayer(
       }
     }
 
-    ctx.font = getBodyFont(profile, 700, fontSize);
+    ctx.font = getBodyFont(profile, cap.fontWeight ?? 700, fontSize, cap.fontFamily);
     ctx.textBaseline = "middle";
     // Natural word spacing (tight gold pill extends around the active word without adding huge gaps everywhere)
     const wordGap = Math.round(fontSize * 0.36);
@@ -2169,8 +2240,8 @@ function drawCaptionsLayer(
 
         wl.forEach((w) => {
           const wordCenterX = rtl ? cursorX - w.textW / 2 : cursorX + w.textW / 2;
-          const isCurrent = w.globalIdx === activeWordIdx;
-          const isSpoken = activeWordIdx >= 0 && w.globalIdx < activeWordIdx;
+          const isCurrent = highlightOn && w.globalIdx === activeWordIdx;
+          const isSpoken = highlightOn && activeWordIdx >= 0 && w.globalIdx < activeWordIdx;
 
           if (isCurrent) {
             const wordAge = Math.max(0, timeSec - w.start);
@@ -2190,7 +2261,13 @@ function drawCaptionsLayer(
             ctx.restore();
           }
 
-          ctx.fillStyle = isCurrent ? hlText : isSpoken ? spokenInk : upcomingInk;
+          ctx.fillStyle = !highlightOn
+            ? spokenInk
+            : isCurrent
+              ? hlText
+              : isSpoken
+                ? spokenInk
+                : upcomingInk;
           ctx.textAlign = "center";
           fillTextOnBaseline(ctx, w.word, wordCenterX, baselineY);
           cursorX += rtl ? -(w.textW + wordGap) : w.textW + wordGap;
@@ -2257,7 +2334,7 @@ function drawCaptionsLayer(
     ctx.scale(animScale, animScale);
     ctx.translate(-cx, -cy);
   }
-  ctx.font = getBodyFont(profile, capWeight, fontSize);
+  ctx.font = getBodyFont(profile, capWeight, fontSize, cap.fontFamily);
   if (typeof cap.letterSpacing === "number" && cap.letterSpacing !== 0 && "letterSpacing" in ctx) {
     (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = `${cap.letterSpacing}px`;
   }
@@ -2364,8 +2441,8 @@ function drawCaptionsLayer(
 
       wl.forEach((w) => {
         const wCenterX = rtl ? cursorX - w.textW / 2 : cursorX + w.textW / 2;
-        const isCurrent = w.globalIdx === activeWordIdx;
-        const isSpoken = w.globalIdx < activeWordIdx;
+        const isCurrent = highlightOn && w.globalIdx === activeWordIdx;
+        const isSpoken = highlightOn && w.globalIdx < activeWordIdx;
 
         if (isCurrent && highlightMode === "pill") {
           ctx.save();
@@ -2389,13 +2466,15 @@ function drawCaptionsLayer(
           ctx.restore();
         }
 
-        ctx.fillStyle = isCurrent
-          ? highlightMode === "pill"
-            ? hlInk
-            : cap.highlightText || hlBg
-          : isSpoken
-            ? spokenInk
-            : upcomingInk;
+        ctx.fillStyle = !highlightOn
+          ? spokenInk
+          : isCurrent
+            ? highlightMode === "pill"
+              ? hlInk
+              : cap.highlightText || hlBg
+            : isSpoken
+              ? spokenInk
+              : upcomingInk;
         ctx.textAlign = "center";
         fillTextOnBaseline(ctx, w.word, wCenterX, baselineY);
         cursorX += rtl ? -(w.textW + wordGap) : w.textW + wordGap;
@@ -2433,7 +2512,9 @@ function drawCaptionsLayer(
 
   const startY = cy - ((lines.length - 1) * lineH) / 2;
   const lineBaseOff = getAlphabeticBaselineOffset(ctx, fontSize);
-  const hlWord = (cap.uppercase ? (nearBeat.highlight || "").toUpperCase() : nearBeat.highlight || "").trim();
+  const hlWord = highlightOn
+    ? (cap.uppercase ? (nearBeat.highlight || "").toUpperCase() : nearBeat.highlight || "").trim()
+    : "";
   const explicitStrokeW =
     typeof cap.strokeWidth === "number"
       ? cap.strokeWidth

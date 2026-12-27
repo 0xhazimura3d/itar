@@ -379,11 +379,54 @@ export interface CaptionBeat {
   offsetX?: number;
   offsetY?: number;
   fontSizeOverride?: number;
+  // --- Per-caption style overrides (undefined = inherit profile captions) ---
+  style?: CaptionStyle;
+  fontFamily?: string;
+  fontWeight?: number;
+  /** Main caption text color (profile: pillText) */
+  pillText?: string;
+  /** Caption box / pill background (profile: pillBg) */
+  pillBg?: string;
+  /** Dim color for not-yet-spoken words (profile: upcomingText) */
+  upcomingText?: string;
+  /** Kill switch for word highlight / karaoke pill on this beat only */
+  highlightEnabled?: boolean;
+  highlightMode?: CaptionHighlightMode;
+  highlightBg?: string;
+  highlightText?: string;
+  strokeColor?: string;
+  strokeWidth?: number;
+  lineHeight?: number;
+  letterSpacing?: number;
+  uppercase?: boolean;
+  animation?: CaptionAnimationMode;
 }
 
-export type ThumbnailBgMode = "frame0" | "media" | "solid" | "gradient";
+export type ThumbnailBgMode = "frame0" | "media" | "image" | "solid" | "gradient";
 export type ThumbnailGradientType = "linear" | "radial";
 export type ThumbnailScrimStyle = "uniform" | "bottom-fade" | "center-radial" | "top-bottom";
+/**
+ * Where a single cover element (badge / subtitle / logo) sits.
+ * `block` = default stacked flow inside the text lockup; every other value
+ * pins the element to a 3x3 anchor on the canvas with pixel offsets.
+ */
+export type ThumbnailElementAnchor =
+  | "block"
+  | "top-left"
+  | "top-center"
+  | "top-right"
+  | "center-left"
+  | "center"
+  | "center-right"
+  | "bottom-left"
+  | "bottom-center"
+  | "bottom-right";
+
+export interface ThumbnailElementPlacement {
+  anchor: ThumbnailElementAnchor;
+  offsetX: number;
+  offsetY: number;
+}
 export type ThumbnailLayout =
   | "cinematic"
   | "editorial-box"
@@ -408,6 +451,8 @@ export interface ThumbnailConfig {
   badgeText?: string;
   bgMode?: ThumbnailBgMode;
   bgMediaFile?: string;
+  /** Workspace image file used when bgMode === "image" */
+  bgImageFile?: string;
   bgVideoTimeSec?: number;
   bgColor?: string;
   bgGradientStart?: string;
@@ -457,7 +502,16 @@ export interface ThumbnailConfig {
   titleBoxRadius?: number;
   showLogo?: boolean;
   logoScalePct?: number;
+  /** Pin the brand logo to a canvas anchor instead of its profile position */
+  logoPlacement?: ThumbnailElementPlacement;
+  /** Pin the badge pill to a canvas anchor instead of the stacked lockup */
+  badgePlacement?: ThumbnailElementPlacement;
+  /** Pin the subtitle line to a canvas anchor instead of the stacked lockup */
+  subtitlePlacement?: ThumbnailElementPlacement;
   showFrameBorder?: boolean;
+  /** Optional export pixel size (undefined/0 = native storyboard size) */
+  exportWidth?: number;
+  exportHeight?: number;
   exportedFile?: string;
 }
 

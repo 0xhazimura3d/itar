@@ -23,6 +23,7 @@
     Plus,
     RefreshCw,
     RotateCcw,
+    Ruler,
     Save,
     Search,
     Sparkles,
@@ -41,6 +42,7 @@
     AssetFile,
     ThumbnailAlign,
     ThumbnailBgMode,
+    ThumbnailElementAnchor,
     ThumbnailGradientType,
     ThumbnailHighlightStyle,
     ThumbnailLayout,
@@ -134,6 +136,90 @@
       .filter((f) => !f.name.toLowerCase().endsWith(".svg"))
       .map((f) => ({ value: f.name, label: f.name }))
   ]);
+
+  const IMAGE_FILE_RE = /\.(png|jpe?g|webp|avif|gif|bmp)$/i;
+
+  let thumbImageOptions = $derived<SelectOption[]>([
+    { value: "", label: "— Select image file —" },
+    ...(editor.episode?.visualFiles ?? [])
+      .filter((f) => IMAGE_FILE_RE.test(f.name))
+      .map((f) => ({ value: f.name, label: f.name }))
+  ]);
+
+  const PLACEMENT_ANCHOR_OPTIONS: SelectOption[] = [
+    { value: "block", label: "In text lockup" },
+    { value: "top-left", label: "Top Left" },
+    { value: "top-center", label: "Top Center" },
+    { value: "top-right", label: "Top Right" },
+    { value: "center-left", label: "Center Left" },
+    { value: "center", label: "Center" },
+    { value: "center-right", label: "Center Right" },
+    { value: "bottom-left", label: "Bottom Left" },
+    { value: "bottom-center", label: "Bottom Center" },
+    { value: "bottom-right", label: "Bottom Right" }
+  ];
+
+  const PLACEMENT_ROWS: Array<{
+    key: "badgePlacement" | "subtitlePlacement" | "logoPlacement";
+    label: string;
+  }> = [
+    { key: "badgePlacement", label: "Badge Pill" },
+    { key: "subtitlePlacement", label: "Subtitle / Hook" },
+    { key: "logoPlacement", label: "Brand Logo" }
+  ];
+
+  function placementOptions(key: (typeof PLACEMENT_ROWS)[number]["key"]): SelectOption[] {
+    return PLACEMENT_ANCHOR_OPTIONS.map((o) =>
+      o.value === "block"
+        ? { ...o, label: key === "logoPlacement" ? "Profile default" : "In text lockup" }
+        : o
+    );
+  }
+
+  const THUMB_SIZE_OPTIONS: SelectOption[] = [
+    { value: "", label: "Native (project format)" },
+    { value: "1280x720", label: "YouTube Thumb · 1280×720" },
+    { value: "1920x1080", label: "Full HD 16:9 · 1920×1080" },
+    { value: "1080x1920", label: "Full HD 9:16 · 1080×1920" },
+    { value: "1080x1080", label: "Square · 1080×1080" },
+    { value: "custom", label: "Custom size…" }
+  ];
+
+  let thumbSizeKey = $derived.by(() => {
+    const w = resolvedThumb?.exportWidth || 0;
+    const h = resolvedThumb?.exportHeight || 0;
+    if (!w || !h) return "";
+    return THUMB_SIZE_OPTIONS.some((o) => o.value === `${w}x${h}`) ? `${w}x${h}` : "custom";
+  });
+
+  function setThumbSizeKey(key: string) {
+    if (!key) {
+      editor.updateThumbnail({ exportWidth: undefined, exportHeight: undefined });
+    } else if (key === "custom") {
+      editor.updateThumbnail({
+        exportWidth: resolvedThumb?.exportWidth || editor.canvasSize.width,
+        exportHeight: resolvedThumb?.exportHeight || editor.canvasSize.height
+      });
+    } else {
+      const [w, h] = key.split("x").map(Number);
+      editor.updateThumbnail({ exportWidth: w, exportHeight: h });
+    }
+  }
+
+  function setPlacement(
+    key: "badgePlacement" | "subtitlePlacement" | "logoPlacement",
+    patch: { anchor?: string; offsetX?: number; offsetY?: number }
+  ) {
+    if (!resolvedThumb) return;
+    const curr = resolvedThumb[key];
+    editor.updateThumbnail({
+      [key]: {
+        anchor: (patch.anchor ?? curr.anchor) as ThumbnailElementAnchor,
+        offsetX: patch.offsetX ?? curr.offsetX,
+        offsetY: patch.offsetY ?? curr.offsetY
+      }
+    });
+  }
 
   let resolvedThumb = $derived.by(() => {
     if (!editor.storyboard) return null;
@@ -966,6 +1052,17 @@
 
           <button
             type="button"
+            class="p-1.5 rounded-md border transition cursor-pointer shrink-0 {editor.showThumbnailGuides
+              ? 'bg-amber-400/20 border-amber-400/50 text-amber-200'
+              : 'bg-white/5 border-white/10 text-zinc-400 hover:bg-white/12'}"
+            onclick={() => (editor.showThumbnailGuides = !editor.showThumbnailGuides)}
+            title="Toggle title-safe & platform UI guides (preview only, never exported)"
+          >
+            <Ruler class="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            type="button"
             class="p-1.5 rounded-md bg-white/5 hover:bg-white/12 border border-white/10 text-zinc-400 hover:text-white transition cursor-pointer shrink-0"
             onclick={() => editor.resetThumbnail()}
             title="Reset thumbnail styling to defaults"
@@ -984,6 +1081,57 @@
           />
         </label>
       </div>
+
+      <!-- Export Size -->
+      <section class="space-y-2 pt-2 border-t border-white/8">
+        <div class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Export</div>
+
+        <div class="space-y-1">
+          <span class="text-[11px] text-zinc-400 block">Output Size</span>
+          <Select
+            size="xs"
+            value={thumbSizeKey}
+            options={THUMB_SIZE_OPTIONS}
+            onchange={setThumbSizeKey}
+          />
+        </div>
+
+        {#if thumbSizeKey === "custom"}
+          <div class="grid grid-cols-2 gap-2">
+            <NumberInput
+              label="Width"
+              unit="px"
+              min={16}
+              max={7680}
+              step={2}
+              value={thumb.exportWidth || editor.canvasSize.width}
+              onchange={(v) => editor.updateThumbnail({ exportWidth: v }, false)}
+            />
+            <NumberInput
+              label="Height"
+              unit="px"
+              min={16}
+              max={7680}
+              step={2}
+              value={thumb.exportHeight || editor.canvasSize.height}
+              onchange={(v) => editor.updateThumbnail({ exportHeight: v }, false)}
+            />
+          </div>
+        {/if}
+
+        <div class="flex items-center justify-between text-[10px] text-zinc-500">
+          <span>Safe-area & platform guides</span>
+          <button
+            type="button"
+            class="px-1.5 py-0.5 rounded border cursor-pointer transition {editor.showThumbnailGuides
+              ? 'bg-amber-400/20 border-amber-400/50 text-amber-200'
+              : 'bg-white/5 border-white/10 text-zinc-400 hover:text-zinc-200'}"
+            onclick={() => (editor.showThumbnailGuides = !editor.showThumbnailGuides)}
+          >
+            {editor.showThumbnailGuides ? "On" : "Off"}
+          </button>
+        </div>
+      </section>
 
       <!-- Text & Content -->
       <section class="space-y-2 pt-2 border-t border-white/8">
@@ -1183,14 +1331,63 @@
         </div>
       </section>
 
+      <!-- Independent element placement -->
+      <section class="space-y-2.5 pt-2 border-t border-white/8">
+        <div class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">
+          Element Placement
+        </div>
+        <p class="text-[10px] text-zinc-500 leading-snug">
+          Pin any element to a canvas anchor instead of the stacked text lockup.
+        </p>
+
+        {#each PLACEMENT_ROWS as row (row.key)}
+          {@const placement = thumb[row.key]}
+          <div class="p-2 rounded-md bg-black/25 border border-white/8 space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[11px] text-zinc-300 shrink-0">{row.label}</span>
+              <Select
+                size="xs"
+                class="w-36 shrink-0"
+                value={placement.anchor}
+                options={placementOptions(row.key)}
+                onchange={(v) => setPlacement(row.key, { anchor: v })}
+              />
+            </div>
+            {#if placement.anchor !== "block"}
+              <div class="grid grid-cols-2 gap-2">
+                <NumberInput
+                  label="Offset X"
+                  unit="px"
+                  min={-900}
+                  max={900}
+                  step={5}
+                  value={Math.round(placement.offsetX)}
+                  onchange={(v) => setPlacement(row.key, { offsetX: v })}
+                />
+                <NumberInput
+                  label="Offset Y"
+                  unit="px"
+                  min={-900}
+                  max={900}
+                  step={5}
+                  value={Math.round(placement.offsetY)}
+                  onchange={(v) => setPlacement(row.key, { offsetY: v })}
+                />
+              </div>
+            {/if}
+          </div>
+        {/each}
+      </section>
+
       <!-- Background, Gradient & Color Grading -->
       <section class="space-y-2.5 pt-2 border-t border-white/8">
         <div class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Background &amp; Grading</div>
 
-        <div class="grid grid-cols-4 bg-[#151821] border border-white/12 rounded-md p-0.5 text-[10px]">
+        <div class="grid grid-cols-5 bg-[#151821] border border-white/12 rounded-md p-0.5 text-[10px]">
           {#each ([
             { id: "frame0", label: "Frame 0" },
             { id: "media", label: "Media" },
+            { id: "image", label: "Image" },
             { id: "gradient", label: "Gradient" },
             { id: "solid", label: "Solid" }
           ] as const) as opt}
@@ -1206,16 +1403,25 @@
           {/each}
         </div>
 
-        {#if thumb.bgMode === "media"}
+        {#if thumb.bgMode === "media" || thumb.bgMode === "image"}
           <div class="space-y-2 p-2 rounded-md bg-black/25 border border-white/8">
-            <Select
-              size="xs"
-              value={thumb.bgMediaFile}
-              options={thumbMediaOptions}
-              onchange={(v) => editor.updateThumbnail({ bgMediaFile: v })}
-            />
+            {#if thumb.bgMode === "image"}
+              <Select
+                size="xs"
+                value={thumb.bgImageFile}
+                options={thumbImageOptions}
+                onchange={(v) => editor.updateThumbnail({ bgImageFile: v })}
+              />
+            {:else}
+              <Select
+                size="xs"
+                value={thumb.bgMediaFile}
+                options={thumbMediaOptions}
+                onchange={(v) => editor.updateThumbnail({ bgMediaFile: v })}
+              />
+            {/if}
 
-            {#if bgIsVideo}
+            {#if thumb.bgMode === "media" && bgIsVideo}
               <label class="space-y-1 block">
                 <div class="flex justify-between text-[10px] text-zinc-400">
                   <span>Video Frame Time</span>
@@ -1556,16 +1762,26 @@
             />
           </div>
           <div class="space-y-1">
-            <span class="text-[11px] text-zinc-400 block">Subtitle Font</span>
-            <FontPicker
+            <span class="text-[11px] text-zinc-400 block">Subtitle Weight</span>
+            <Select
               size="xs"
-              allowEmpty={true}
-              emptyLabel="Match Title"
-              value={thumb.subtitleFontFamily}
-              families={fontFamilies}
-              onchange={(v) => editor.updateThumbnail({ subtitleFontFamily: v })}
+              value={String(thumb.subtitleWeight)}
+              options={THUMB_WEIGHT_OPTIONS}
+              onchange={(v) => editor.updateThumbnail({ subtitleWeight: Number(v) })}
             />
           </div>
+        </div>
+
+        <div class="space-y-1">
+          <span class="text-[11px] text-zinc-400 block">Subtitle Font</span>
+          <FontPicker
+            size="xs"
+            allowEmpty={true}
+            emptyLabel="Match Title"
+            value={thumb.subtitleFontFamily}
+            families={fontFamilies}
+            onchange={(v) => editor.updateThumbnail({ subtitleFontFamily: v })}
+          />
         </div>
 
         <div class="space-y-1">
@@ -1778,6 +1994,26 @@
               value={thumb.highlightTextColor.startsWith("#") ? thumb.highlightTextColor : "#0C0C0B"}
               oninput={(e) =>
                 editor.updateThumbnail({ highlightTextColor: (e.currentTarget as HTMLInputElement).value }, false)}
+              class="w-full h-7 rounded bg-zinc-900 border border-white/15 cursor-pointer"
+            />
+          </label>
+          <label class="space-y-1">
+            <span class="text-[10px] text-zinc-400">Badge Ink</span>
+            <input
+              type="color"
+              value={(thumb.badgeTextColor || "#FAF4E8").startsWith("#") ? thumb.badgeTextColor || "#FAF4E8" : "#FAF4E8"}
+              oninput={(e) =>
+                editor.updateThumbnail({ badgeTextColor: (e.currentTarget as HTMLInputElement).value }, false)}
+              class="w-full h-7 rounded bg-zinc-900 border border-white/15 cursor-pointer"
+            />
+          </label>
+          <label class="space-y-1">
+            <span class="text-[10px] text-zinc-400">Glow Color</span>
+            <input
+              type="color"
+              value={thumb.titleGlowColor.startsWith("#") ? thumb.titleGlowColor : "#F5C518"}
+              oninput={(e) =>
+                editor.updateThumbnail({ titleGlowColor: (e.currentTarget as HTMLInputElement).value }, false)}
               class="w-full h-7 rounded bg-zinc-900 border border-white/15 cursor-pointer"
             />
           </label>

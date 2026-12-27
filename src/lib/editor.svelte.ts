@@ -253,6 +253,7 @@ class EditorStore {
   previewScaleMode = $state<"fit" | "50" | "100">("fit");
   showCoverFrame0 = $state(false);
   previewingThumbnail = $state(false);
+  showThumbnailGuides = $state(false);
   exportThumbnailVersion = $state(0);
 
   // Selection & UI state

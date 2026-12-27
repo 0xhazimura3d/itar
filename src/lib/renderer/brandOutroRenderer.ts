@@ -769,13 +769,7 @@ export function drawMontasironTopLogo(
   height: number,
   wordmarkWidthPct: number
 ) {
-  const pct = clamp(wordmarkWidthPct, 6, 60);
-  const targetWordmarkPx = (width * pct) / 100;
-  const scale = targetWordmarkPx / WORDMARK_SVG_WIDTH;
-  const boxSize = 2048 * scale;
-  const isPortrait = height > width;
-  const offsetX = width / 2 - WORDMARK_SVG_CENTER_X * scale;
-  const offsetY = isPortrait ? 0 : -120 * scale;
+  const { boxSize, offsetX, offsetY } = montasironTopLogoMetrics(width, height, wordmarkWidthPct);
 
   drawMontasironBrandOutro(ctx, width, height, BRAND_OUTRO_DURATION, {
     extendStringsToTop: true,
@@ -783,4 +777,25 @@ export function drawMontasironTopLogo(
     offsetX,
     offsetY
   });
+}
+
+/** Canvas-space box the top logo occupies (used to relocate the logo on covers). */
+export function montasironTopLogoRect(
+  width: number,
+  height: number,
+  wordmarkWidthPct: number
+): { x: number; y: number; w: number; h: number } {
+  const { boxSize, offsetX, offsetY } = montasironTopLogoMetrics(width, height, wordmarkWidthPct);
+  return { x: offsetX, y: offsetY, w: boxSize, h: boxSize };
+}
+
+function montasironTopLogoMetrics(width: number, height: number, wordmarkWidthPct: number) {
+  const pct = clamp(wordmarkWidthPct, 6, 60);
+  const targetWordmarkPx = (width * pct) / 100;
+  const scale = targetWordmarkPx / WORDMARK_SVG_WIDTH;
+  const boxSize = 2048 * scale;
+  const isPortrait = height > width;
+  const offsetX = width / 2 - WORDMARK_SVG_CENTER_X * scale;
+  const offsetY = isPortrait ? 0 : -120 * scale;
+  return { boxSize, offsetX, offsetY };
 }
