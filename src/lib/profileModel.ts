@@ -332,6 +332,8 @@ export function normalizeProfile(rawInput: Partial<BrandProfile> | null | undefi
     pillPaddingX: 32,
     pillPaddingY: 16,
     highlightMode: "color",
+    highlightOpacity: 1,
+    highlightRadius: 10,
     animation: "fade-slide",
     uppercase: false,
     pillBg: "rgba(16, 18, 24, 0.88)",

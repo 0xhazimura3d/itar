@@ -28,6 +28,11 @@
     X
   } from "lucide-svelte";
   import { api } from "../api";
+  import {
+    CAPTION_ANIMATION_OPTIONS,
+    contrastingHighlightInk,
+    isWordHighlightEnabled
+  } from "../captionStyle";
   import { editor } from "../editor.svelte";
   import {
     createProfileFromRecipe,
@@ -186,11 +191,7 @@
     { value: "underline", label: "Accent Underline" }
   ];
 
-  const ANIMATION_OPTIONS: SelectOption[] = [
-    { value: "fade-slide", label: "Fade + Slide Up" },
-    { value: "pop", label: "Elastic Pop" },
-    { value: "none", label: "Static (No Motion)" }
-  ];
+  const ANIMATION_OPTIONS: SelectOption[] = [...CAPTION_ANIMATION_OPTIONS];
 
   const THUMB_LAYOUT_OPTIONS: SelectOption[] = [
     { value: "cinematic", label: "Cinematic Full-Bleed" },
@@ -659,12 +660,44 @@
             ],
       captions: [
         {
-          id: "cap-preview",
+          id: "cap-preview-prev",
           start: 0,
-          end: 10,
+          end: 2,
+          text:
+            snapProfile.locale?.primary === "en"
+              ? "Previous line fades softly above"
+              : "السطر السابق يتلاشى بهدوء للأعلى",
+          words: buildTimedWords(
+            snapProfile.locale?.primary === "en"
+              ? "Previous line fades softly above"
+              : "السطر السابق يتلاشى بهدوء للأعلى",
+            0,
+            2
+          )
+        },
+        {
+          id: "cap-preview",
+          start: 2,
+          end: 7,
           text: capText,
           highlight: sampleHighlightWord.trim(),
-          words: buildTimedWords(capText, 0, 10)
+          words: buildTimedWords(capText, 2, 7)
+        },
+        {
+          id: "cap-preview-next",
+          start: 7,
+          end: 10,
+          text:
+            snapProfile.locale?.primary === "en"
+              ? "Next line rises into focus below"
+              : "السطر التالي يصعد تدريجياً من الأسفل",
+          words: buildTimedWords(
+            snapProfile.locale?.primary === "en"
+              ? "Next line rises into focus below"
+              : "السطر التالي يصعد تدريجياً من الأسفل",
+            7,
+            10
+          )
         }
       ]
     };
@@ -2123,6 +2156,77 @@
                       })}
                   />
                 </label>
+              </div>
+
+              <!-- Spoken Word Highlight Window -->
+              <div class="p-3 rounded-xl bg-[#161923] border border-white/10 space-y-2.5">
+                <label class="flex items-center justify-between gap-2 cursor-pointer">
+                  <span class="text-zinc-200 font-medium">Spoken Word Highlight Window</span>
+                  <input
+                    type="checkbox"
+                    class="accent-amber-400"
+                    checked={isWordHighlightEnabled(draft.captions)}
+                    onchange={(e) => {
+                      const checked = (e.currentTarget as HTMLInputElement).checked;
+                      mutateDraft((p) => {
+                        p.captions.wordHighlightEnabled = checked;
+                        if (checked) {
+                          if (!p.captions.highlightMode || p.captions.highlightMode === "color") {
+                            p.captions.highlightMode = "pill";
+                          }
+                          const bg = p.captions.highlightBg || p.color.accentPrimary || "#F6C927";
+                          p.captions.highlightBg = bg;
+                          if (
+                            !p.captions.highlightText ||
+                            p.captions.highlightText.toLowerCase() === bg.toLowerCase()
+                          ) {
+                            p.captions.highlightText = contrastingHighlightInk(bg);
+                          }
+                        }
+                      });
+                    }}
+                  />
+                </label>
+                {#if isWordHighlightEnabled(draft.captions)}
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                    <label class="space-y-1 block">
+                      <div class="flex justify-between text-[11px] text-zinc-400">
+                        <span>Highlight Bg Opacity</span>
+                        <span class="mono-num">{Math.round((draft.captions.highlightOpacity ?? 1) * 100)}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min="0"
+                        max="1"
+                        step="0.02"
+                        class="w-full accent-amber-400"
+                        value={draft.captions.highlightOpacity ?? 1}
+                        oninput={(e) =>
+                          mutateDraft((p) => {
+                            p.captions.highlightOpacity = Number((e.currentTarget as HTMLInputElement).value);
+                          })}
+                      />
+                    </label>
+                    <label class="space-y-1 block">
+                      <div class="flex justify-between text-[11px] text-zinc-400">
+                        <span>Highlight Corner Radius</span>
+                        <span class="mono-num">{Math.round(draft.captions.highlightRadius ?? 10)}px</span>
+                      </div>
+                      <input
+                        type="range"
+                        min="0"
+                        max="28"
+                        step="1"
+                        class="w-full accent-amber-400"
+                        value={draft.captions.highlightRadius ?? 10}
+                        oninput={(e) =>
+                          mutateDraft((p) => {
+                            p.captions.highlightRadius = Number((e.currentTarget as HTMLInputElement).value);
+                          })}
+                      />
+                    </label>
+                  </div>
+                {/if}
               </div>
 
               <!-- Caption Zone Geometry -->

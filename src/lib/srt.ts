@@ -144,16 +144,28 @@ export function buildTimedWords(text: string, start: number, end: number): Capti
   });
 }
 
+export interface SrtToCaptionsOptions {
+  /** When true, keeps each original SRT cue and its timestamps intact without word-count splitting or gap bridging. */
+  preserveOriginalSplitting?: boolean;
+}
+
 /**
- * Splits raw SRT entries into kinetic CaptionBeats honoring `maxWordsPerBeat`.
+ * Converts raw SRT entries into CaptionBeats.
+ * By default splits long cues by `maxWordsPerBeat` and bridges brief pauses (<= 0.6s);
+ * set `options.preserveOriginalSplitting = true` to keep original SRT cues 1:1.
  */
-export function srtToCaptions(entries: RawSrtEntry[], maxWordsPerBeat = 5): CaptionBeat[] {
+export function srtToCaptions(
+  entries: RawSrtEntry[],
+  maxWordsPerBeat = 5,
+  options?: SrtToCaptionsOptions
+): CaptionBeat[] {
   const beats: CaptionBeat[] = [];
+  const preserveOriginal = Boolean(options?.preserveOriginalSplitting);
   const limit = Math.max(2, maxWordsPerBeat);
 
   for (const entry of entries) {
     const words = entry.text.split(/\s+/).filter(Boolean);
-    if (words.length <= limit) {
+    if (preserveOriginal || words.length <= limit) {
       beats.push({
         id: `cap-${String(beats.length + 1).padStart(3, "0")}`,
         start: entry.start,
@@ -185,10 +197,12 @@ export function srtToCaptions(entries: RawSrtEntry[], maxWordsPerBeat = 5): Capt
   // Bridge brief natural breath pauses (<= 0.6s) between consecutive beats by extending
   // each beat's display end to the next beat's start while keeping word timestamps untouched
   // so spoken highlights stay locked to audio without blank flashes on the caption track.
-  for (let i = 0; i < beats.length - 1; i++) {
-    const gap = beats[i + 1].start - beats[i].end;
-    if (gap > 0 && gap <= 0.6) {
-      beats[i].end = beats[i + 1].start;
+  if (!preserveOriginal) {
+    for (let i = 0; i < beats.length - 1; i++) {
+      const gap = beats[i + 1].start - beats[i].end;
+      if (gap > 0 && gap <= 0.6) {
+        beats[i].end = beats[i + 1].start;
+      }
     }
   }
 

@@ -19,9 +19,9 @@ use updater::{check_for_updates, current_app_version, open_https_url, UpdateChec
 use workspace::{
     create_episode, default_workspace_path, delete_brand_profile, delete_episode,
     delete_export_file, duplicate_episode, import_file_into_episode, import_workspace_asset,
-    list_all_exports, list_episode_exports, load_episode, record_episode_export,
-    save_brand_profile, save_dropped_bytes, save_storyboard, scan_workspace, AssetFile,
-    LoadedEpisode, ProjectExportsGroup, WorkspaceOverview,
+    list_all_exports, list_episode_exports, list_videos_in_folder, load_episode,
+    record_episode_export, save_brand_profile, save_dropped_bytes, save_storyboard,
+    scan_workspace, AssetFile, LoadedEpisode, ProjectExportsGroup, WorkspaceOverview,
 };
 
 struct AppState {
@@ -360,6 +360,13 @@ async fn cmd_import_workspace_asset(
 ) -> Result<AssetFile, String> {
     let root = state.workspace_root.read().await.clone();
     import_workspace_asset(&root, &category, &source_path)
+}
+
+#[tauri::command]
+async fn cmd_list_videos_in_folder(folder_path: String) -> Result<Vec<AssetFile>, String> {
+    tokio::task::spawn_blocking(move || list_videos_in_folder(&folder_path))
+        .await
+        .map_err(|e| format!("Failed scanning folder: {e}"))?
 }
 
 #[tauri::command]
@@ -709,6 +716,7 @@ pub fn run() {
             cmd_open_folder,
             cmd_import_media_file,
             cmd_import_workspace_asset,
+            cmd_list_videos_in_folder,
             cmd_save_dropped_file,
             cmd_read_text_file,
             cmd_probe_media,

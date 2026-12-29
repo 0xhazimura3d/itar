@@ -1,5 +1,5 @@
 import { buildTimedWords } from "../srt";
-import { mergeCaptionStyle, type ResolvedCaptionStyle } from "../captionStyle";
+import { isWordHighlightEnabled, mergeCaptionStyle, type ResolvedCaptionStyle } from "../captionStyle";
 import type {
   BrandLogoConfig,
   BrandLogoMode,
@@ -88,6 +88,13 @@ function easeOutCubic(t: number): number {
 function easeInOutCubic(t: number): number {
   const c = clamp(t, 0, 1);
   return c < 0.5 ? 4 * c * c * c : 1 - Math.pow(-2 * c + 2, 3) / 2;
+}
+
+function easeOutBack(t: number): number {
+  const c = clamp(t, 0, 1);
+  const c1 = 1.70158;
+  const c3 = c1 + 1;
+  return 1 + c3 * Math.pow(c - 1, 3) + c1 * Math.pow(c - 1, 2);
 }
 
 // Reusable offscreen compositing buffers for smooth scene transitions (zero per-frame allocations)
@@ -2006,6 +2013,438 @@ function drawEditorialCardScene(
   ctx.restore();
 }
 
+function resolveTimedBeatWords(beat: CaptionBeat, rawText: string) {
+  const tokens = rawText.trim().split(/\s+/).filter(Boolean);
+  const existing = beat.words;
+  if (
+    existing &&
+    existing.length === tokens.length &&
+    existing.length > 0 &&
+    Number.isFinite(existing[0].start) &&
+    Number.isFinite(existing[existing.length - 1].end) &&
+    existing[existing.length - 1].end > existing[0].start
+  ) {
+    return existing.map((w, i) => ({ ...w, word: tokens[i] }));
+  }
+  return buildTimedWords(rawText, beat.start, beat.end);
+}
+
+/**
+ * Rolling vertical caption queue (Prev fading above · Main highlighted center · Next fading below).
+ * Works across all caption styles, RTL/LTR, and respects Word Highlight Window settings.
+ */
+function drawLyricsQueueCaptions(
+  ctx: CanvasRenderingContext2D,
+  data: RenderContextData,
+  timeSec: number,
+  isPortrait: boolean,
+  forcedTornPaper: boolean,
+  isPinnedPhoto: boolean,
+  baseFontSize: number
+) {
+  const { storyboard, profile, width, height } = data;
+  const baseCap = profile.captions;
+  const captions = storyboard.captions;
+  if (!captions.length) return;
+
+  const activeIdx = captions.findIndex((c) => timeSec >= c.start && timeSec < c.end);
+  const animateBeat = data.isPlaying || data.isExport;
+
+  // Handle brief gaps or intro lead-in without flashing blank
+  let gapPrevIdx = -1;
+  let gapNextIdx = -1;
+  let gapFade = 1;
+  if (activeIdx === -1) {
+    if (timeSec < captions[0].start) {
+      const leadIn = captions[0].start - timeSec;
+      if (leadIn > 1.2) return;
+      gapNextIdx = 0;
+      gapFade = easeOutCubic(clamp(1 - leadIn / 1.2, 0, 1));
+    } else {
+      for (let i = 0; i < captions.length - 1; i++) {
+        if (timeSec >= captions[i].end && timeSec < captions[i + 1].start) {
+          const gapDur = captions[i + 1].start - captions[i].end;
+          if (gapDur > 2.5) return;
+          gapPrevIdx = i;
+          gapNextIdx = i + 1;
+          const intoGap = timeSec - captions[i].end;
+          const beforeNext = captions[i + 1].start - timeSec;
+          gapFade =
+            gapDur > 1.5
+              ? clamp(Math.min(1, Math.max(0.45, 1 - intoGap * 0.25 + (beforeNext < 0.6 ? 0.4 : 0))), 0.35, 1)
+              : 1;
+          break;
+        }
+      }
+      if (gapPrevIdx === -1 && gapNextIdx === -1) return;
+    }
+  }
+
+  const refBeat =
+    activeIdx >= 0 ? captions[activeIdx] : captions[gapNextIdx >= 0 ? gapNextIdx : gapPrevIdx];
+  const cap: ResolvedCaptionStyle = mergeCaptionStyle(baseCap, refBeat);
+  const profileStyle = baseCap.style || "cinematic-center";
+  const style = isPinnedPhoto ? "torn-paper" : (refBeat?.style ?? profileStyle);
+  const isPaper = style === "torn-paper";
+
+  const fontSize = refBeat?.fontSizeOverride || baseFontSize;
+  const offsetX = refBeat?.offsetX || 0;
+  const offsetY = refBeat?.offsetY || 0;
+  const capWeight = clamp(cap.fontWeight ?? 700, 300, 900);
+
+  const defaultQueueZone = isPortrait
+    ? isPaper
+      ? { top: 1320, left: 44, width: 992, height: 430 }
+      : { top: 620, left: 72, width: 936, height: 680 }
+    : isPaper
+      ? { top: height - 310, left: 160, width: width - 320, height: 260 }
+      : { top: 320, left: 180, width: width - 360, height: 440 };
+  const zone = (isPortrait ? cap.zone9x16 : cap.zone16x9) || defaultQueueZone;
+
+  const cx = zone.left + zone.width / 2 + offsetX;
+  const cy = zone.top + zone.height / 2 + offsetY;
+  const maxW = Math.max(240, zone.width - (isPaper ? 116 : 64));
+  const defaultLineH = style === "cinematic-center" ? 1.4 : 1.32;
+  const lineH = fontSize * clamp(cap.lineHeight ?? defaultLineH, 0.95, 1.9);
+
+  const pillRadius = clamp(cap.pillRadius ?? 12, 0, 48);
+  const pillPadX = clamp(cap.pillPaddingX ?? 34, 8, 96);
+  const pillPadY = clamp(cap.pillPaddingY ?? 16, 6, 64);
+  const shadowBlur = clamp(
+    cap.shadowBlur ?? (style === "cinematic-center" ? 22 : style === "minimal-shadow" ? 16 : 10),
+    0,
+    60
+  );
+  const shadowOpacity = clamp(cap.shadowOpacity ?? 0.82, 0, 1);
+
+  const profileWordHighlightOn = isWordHighlightEnabled({
+    style,
+    wordHighlightEnabled: cap.wordHighlightEnabled
+  });
+  const highlightOn = refBeat?.highlightEnabled !== false && profileWordHighlightOn;
+  const hlOpacity = clamp(cap.highlightOpacity ?? 1, 0, 1);
+  const hlRadius = clamp(cap.highlightRadius ?? 10, 0, 28);
+  const effectiveHlMode = cap.highlightMode ?? (highlightOn ? "pill" : "color");
+  const explicitStrokeW =
+    typeof cap.strokeWidth === "number"
+      ? cap.strokeWidth
+      : style === "bold-stroke"
+        ? Math.max(4, Math.round(fontSize * 0.09))
+        : 0;
+
+  const episodeRtl = isEpisodeRtl(storyboard);
+  const rtl = isRtlText(refBeat.text, episodeRtl);
+
+  const pillBgStr = (cap.pillBg || "").trim().toLowerCase();
+  const hasDarkPillBg =
+    pillBgStr.startsWith("rgba(20") ||
+    pillBgStr.startsWith("rgba(1") ||
+    pillBgStr.startsWith("rgba(0") ||
+    pillBgStr.startsWith("#0") ||
+    pillBgStr.startsWith("#1") ||
+    pillBgStr.startsWith("#2");
+  const usePaperPalette = isPaper && (forcedTornPaper || (isPinnedPhoto && hasDarkPillBg));
+
+  const mainInk = isPaper
+    ? usePaperPalette
+      ? "#111111"
+      : cap.pillText || profile.color.inkOnLight || "#111111"
+    : cap.pillText || "#FAF4E8";
+  const upcomingInk = isPaper
+    ? usePaperPalette
+      ? "#837C71"
+      : cap.upcomingText || "#837C71"
+    : cap.upcomingText || "rgba(250, 244, 232, 0.56)";
+  const hlBg = cap.highlightBg || profile.color.accentPrimary || "#F6C927";
+  const hlInk =
+    cap.highlightText && cap.highlightText.toLowerCase() !== hlBg.toLowerCase()
+      ? cap.highlightText
+      : parseHexLuminance(hlBg) > 0.55
+        ? "#111111"
+        : "#FAF4E8";
+
+  ctx.save();
+  ctx.direction = rtl ? "rtl" : "ltr";
+  ctx.font = getBodyFont(profile, capWeight, fontSize, cap.fontFamily);
+  if (typeof cap.letterSpacing === "number" && cap.letterSpacing !== 0 && "letterSpacing" in ctx) {
+    (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = `${cap.letterSpacing}px`;
+  }
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+
+  const wordGap = Math.max(ctx.measureText(" ").width, Math.round(fontSize * 0.3));
+  const wordPadX = Math.round(fontSize * 0.22);
+  const wordPillH = Math.round(fontSize * 1.24);
+  const lineBaseOff = getAlphabeticBaselineOffset(ctx, fontSize);
+
+  type QWord = { word: string; start: number; end: number; globalIdx: number; textW: number };
+  const layoutBeat = (beat: CaptionBeat | undefined) => {
+    if (!beat) return null;
+    const raw = cap.uppercase ? beat.text.toUpperCase() : beat.text;
+    const words = resolveTimedBeatWords(beat, raw);
+    const wordLines: QWord[][] = [];
+    let curLine: QWord[] = [];
+    let curW = 0;
+    words.forEach((w, idx) => {
+      const textW = ctx.measureText(w.word).width;
+      const item: QWord = { ...w, globalIdx: idx, textW };
+      const needed = (curLine.length > 0 ? wordGap : 0) + textW;
+      if (curLine.length > 0 && curW + needed > maxW) {
+        wordLines.push(curLine);
+        curLine = [item];
+        curW = textW;
+      } else {
+        curLine.push(item);
+        curW += needed;
+      }
+    });
+    if (curLine.length) wordLines.push(curLine);
+    const widest = Math.max(
+      120,
+      ...wordLines.map((wl) => wl.reduce((s, w) => s + w.textW, 0) + wordGap * Math.max(0, wl.length - 1))
+    );
+    const blockH = Math.max(lineH, wordLines.length * lineH);
+    return { beat, raw, words, wordLines, widest, blockH };
+  };
+
+  const prev2Layout = activeIdx >= 2 ? layoutBeat(captions[activeIdx - 2]) : null;
+  const prevLayout =
+    activeIdx >= 1
+      ? layoutBeat(captions[activeIdx - 1])
+      : gapPrevIdx >= 0
+        ? layoutBeat(captions[gapPrevIdx])
+        : null;
+  const mainLayout = activeIdx >= 0 ? layoutBeat(captions[activeIdx]) : null;
+  const nextLayout =
+    activeIdx >= 0 && activeIdx + 1 < captions.length
+      ? layoutBeat(captions[activeIdx + 1])
+      : gapNextIdx >= 0
+        ? layoutBeat(captions[gapNextIdx])
+        : null;
+
+  const boxExtraY = style === "editorial-pill" || style === "karaoke-box" ? pillPadY : 0;
+  const slotGap = Math.round(fontSize * 0.52) + boxExtraY;
+  const mainH = mainLayout?.blockH ?? lineH;
+  const prevH = (prevLayout?.blockH ?? lineH) * 0.8;
+  const nextH = (nextLayout?.blockH ?? lineH) * 0.82;
+  const prev2H = (prev2Layout?.blockH ?? lineH) * 0.72;
+
+  const prevTargetY = -(mainH / 2 + slotGap + prevH / 2);
+  const nextTargetY = mainH / 2 + slotGap + nextH / 2;
+  const prev2TargetY = prevTargetY - (prevH / 2 + slotGap * 0.8 + prev2H / 2);
+  const nextEnterY = nextTargetY + nextH + slotGap * 0.8;
+
+  if (isPaper) {
+    const paperBg = usePaperPalette
+      ? profile.color.paperCard || "#F4EEDC"
+      : cap.pillBg || profile.color.paperCard || "#F4EEDC";
+    const totalH =
+      mainH +
+      (prevLayout ? prevH + slotGap : 0) +
+      (nextLayout ? nextH + slotGap : 0);
+    const padY = isPortrait ? 58 : 42;
+    const stripW = zone.width;
+    const stripH = Math.max(isPortrait ? 310 : 210, totalH + padY * 2);
+    const paperSeed = isPinnedPhoto
+      ? 4.25
+      : (refBeat.id || "paper").split("").reduce((a, ch) => a + ch.charCodeAt(0), 0) * 0.17 + 1.5;
+    ctx.save();
+    ctx.translate(cx, cy);
+    drawTornRectangularPaper(ctx, stripW, stripH, paperBg, paperSeed);
+    ctx.restore();
+  }
+
+  const drawSlot = (
+    layout: NonNullable<ReturnType<typeof layoutBeat>>,
+    relY: number,
+    scale: number,
+    alpha: number,
+    isMain: boolean
+  ) => {
+    if (alpha <= 0.01) return;
+    const slotCy = cy + relY;
+    const slotRtl = isRtlText(layout.beat.text, episodeRtl);
+
+    ctx.save();
+    ctx.globalAlpha *= clamp(alpha, 0, 1);
+    ctx.direction = slotRtl ? "rtl" : "ltr";
+    ctx.translate(cx, slotCy);
+    ctx.scale(scale, scale);
+
+    if (isMain && (style === "karaoke-box" || style === "editorial-pill")) {
+      const boxW = Math.min(zone.width, layout.widest + pillPadX * 2);
+      const boxH = layout.wordLines.length * lineH + pillPadY * 2;
+      ctx.save();
+      ctx.fillStyle =
+        cap.pillBg && cap.pillBg !== "transparent"
+          ? cap.pillBg
+          : style === "karaoke-box"
+            ? "rgba(12, 13, 18, 0.84)"
+            : "rgba(20, 20, 19, 0.88)";
+      ctx.shadowColor = `rgba(0, 0, 0, ${(shadowOpacity * 0.6).toFixed(2)})`;
+      ctx.shadowBlur = Math.max(16, shadowBlur);
+      drawRoundedRect(ctx, -boxW / 2, -boxH / 2, boxW, boxH, pillRadius);
+      ctx.fill();
+      if (style === "editorial-pill") {
+        ctx.shadowColor = "transparent";
+        ctx.fillStyle = hlBg;
+        const barX = slotRtl ? boxW / 2 - 7 : -boxW / 2;
+        ctx.fillRect(barX, -boxH / 2 + 4, 7, boxH - 8);
+      }
+      ctx.restore();
+    }
+
+    let activeWordIdx = -1;
+    if (isMain && layout.words.length > 0 && timeSec >= layout.beat.start - 0.001) {
+      activeWordIdx = 0;
+      for (let i = 0; i < layout.words.length; i++) {
+        if (timeSec >= layout.words[i].start) activeWordIdx = i;
+        else break;
+      }
+    }
+
+    const manualHl =
+      isMain && layout.beat.highlightEnabled !== false
+        ? (cap.uppercase ? (layout.beat.highlight || "").toUpperCase() : layout.beat.highlight || "").trim()
+        : "";
+    const dimUpcoming = isMain && highlightOn && (isPaper || style === "karaoke-box");
+    const startY = -((layout.wordLines.length - 1) * lineH) / 2;
+
+    layout.wordLines.forEach((wl, li) => {
+      const totalW = wl.reduce((s, w) => s + w.textW, 0) + wordGap * Math.max(0, wl.length - 1);
+      let curX = slotRtl ? totalW / 2 : -totalW / 2;
+      const ly = startY + li * lineH;
+      const baselineY = ly + lineBaseOff;
+
+      wl.forEach((w) => {
+        const wCenterX = slotRtl ? curX - w.textW / 2 : curX + w.textW / 2;
+        const isCurrent = isMain && highlightOn && w.globalIdx === activeWordIdx;
+        const isManual = Boolean(manualHl && w.word.includes(manualHl));
+        const isHl = isCurrent || isManual;
+        const isSpoken = isMain && highlightOn && activeWordIdx >= 0 && w.globalIdx < activeWordIdx;
+
+        if (isHl && effectiveHlMode === "pill" && hlOpacity > 0.005) {
+          const wordAge = isCurrent ? Math.max(0, timeSec - w.start) : 1;
+          const popP = animateBeat && isCurrent ? easeOutCubic(clamp(wordAge / 0.065, 0, 1)) : 1;
+          const popScale = lerp(0.94, 1, popP);
+          const pillW = w.textW + wordPadX * 2;
+          ctx.save();
+          ctx.globalAlpha *= hlOpacity;
+          ctx.translate(wCenterX, ly);
+          ctx.scale(popScale, popScale);
+          ctx.shadowColor = "rgba(0, 0, 0, 0.25)";
+          ctx.shadowBlur = 10;
+          ctx.shadowOffsetY = 2;
+          ctx.fillStyle = hlBg;
+          drawRoundedRect(ctx, -pillW / 2, -wordPillH / 2, pillW, wordPillH, hlRadius);
+          ctx.fill();
+          ctx.restore();
+        } else if (isHl && effectiveHlMode === "underline" && hlOpacity > 0.005) {
+          ctx.save();
+          ctx.globalAlpha *= hlOpacity;
+          ctx.shadowColor = "transparent";
+          ctx.fillStyle = hlBg;
+          const barH = Math.max(4, Math.round(fontSize * 0.1));
+          drawRoundedRect(ctx, wCenterX - w.textW / 2, ly + fontSize * 0.44, w.textW, barH, barH / 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        const useShadow = !isPaper && !(isHl && effectiveHlMode === "pill") && shadowOpacity > 0.01;
+        ctx.shadowColor = useShadow ? `rgba(0, 0, 0, ${shadowOpacity.toFixed(2)})` : "transparent";
+        ctx.shadowBlur = useShadow ? (isMain ? shadowBlur : Math.min(12, shadowBlur)) : 0;
+        ctx.shadowOffsetY = useShadow ? (style === "minimal-shadow" ? 4 : 3) : 0;
+        ctx.textAlign = "center";
+
+        if (!isPaper && explicitStrokeW > 0 && !(isHl && effectiveHlMode === "pill")) {
+          ctx.lineJoin = "round";
+          ctx.lineWidth = (isMain ? explicitStrokeW : explicitStrokeW * 0.85) * 2;
+          ctx.strokeStyle = cap.strokeColor || "#141413";
+          strokeTextOnBaseline(ctx, w.word, wCenterX, baselineY);
+        }
+
+        ctx.fillStyle = isHl
+          ? effectiveHlMode === "pill"
+            ? hlInk
+            : cap.highlightText || hlBg
+          : dimUpcoming
+            ? isSpoken
+              ? mainInk
+              : upcomingInk
+            : mainInk;
+        fillTextOnBaseline(ctx, w.word, wCenterX, baselineY);
+        curX += slotRtl ? -(w.textW + wordGap) : w.textW + wordGap;
+      });
+    });
+
+    ctx.restore();
+  };
+
+  if (activeIdx >= 0 && mainLayout) {
+    const localSec = Math.max(0, timeSec - mainLayout.beat.start);
+    const queueP = animateBeat ? easeOutCubic(clamp(localSec / 0.28, 0, 1)) : 1;
+
+    if (prev2Layout && queueP < 0.999) {
+      drawSlot(
+        prev2Layout,
+        lerp(prevTargetY, prev2TargetY, queueP),
+        lerp(0.8, 0.7, queueP),
+        0.34 * (1 - queueP),
+        false
+      );
+    }
+    if (prevLayout) {
+      drawSlot(
+        prevLayout,
+        lerp(0, prevTargetY, queueP),
+        lerp(1.0, 0.8, queueP),
+        lerp(0.95, 0.34, queueP),
+        false
+      );
+    }
+    if (nextLayout) {
+      drawSlot(
+        nextLayout,
+        lerp(nextEnterY, nextTargetY, queueP),
+        lerp(0.72, 0.82, queueP),
+        lerp(0, 0.38, queueP),
+        false
+      );
+    }
+    drawSlot(
+      mainLayout,
+      lerp(nextTargetY, 0, queueP),
+      lerp(0.84, 1.0, queueP),
+      lerp(0.45, 1.0, queueP),
+      true
+    );
+  } else {
+    // Gap or lead-in state: hold prev and/or next faded cleanly without flashing
+    if (prevLayout) {
+      drawSlot(prevLayout, prevTargetY, 0.8, 0.32 * gapFade, false);
+    }
+    if (nextLayout) {
+      drawSlot(nextLayout, nextTargetY, 0.82, 0.38 * gapFade, false);
+    }
+  }
+
+  if (
+    activeIdx >= 0 &&
+    data.showSelectionGuides &&
+    !data.isExport &&
+    data.selectedCaptionId === captions[activeIdx].id
+  ) {
+    ctx.shadowColor = "transparent";
+    ctx.strokeStyle = "#f5c518";
+    ctx.lineWidth = 3;
+    ctx.setLineDash([10, 6]);
+    ctx.strokeRect(zone.left + offsetX, zone.top + offsetY, zone.width, zone.height);
+    ctx.setLineDash([]);
+  }
+
+  ctx.restore();
+}
+
 function drawCaptionsLayer(
   ctx: CanvasRenderingContext2D,
   data: RenderContextData,
@@ -2069,6 +2508,24 @@ function drawCaptionsLayer(
   }
 
   const nearBeat = nearSrtBeat || fallbackPolaroidBeat;
+  const resolvedAnimHint = nearBeat?.animation ?? baseCap.animation ?? "fade-slide";
+  if (
+    resolvedAnimHint === "lyrics-queue" &&
+    captionsEnabled &&
+    (!fallbackPolaroidBeat || nearSrtBeat)
+  ) {
+    drawLyricsQueueCaptions(
+      ctx,
+      data,
+      timeSec,
+      isPortrait,
+      forcedTornPaper,
+      isPinnedPhoto,
+      baseFontSize
+    );
+    return;
+  }
+
   // On Evidence Polaroid scenes, keep the torn rectangular paper permanently visible at the bottom
   // even during gaps between caption beats or before captions are entered.
   if (!nearBeat && !isPinnedPhoto) return;
@@ -2076,7 +2533,14 @@ function drawCaptionsLayer(
   // Profile caption style + this beat's overrides (font, colors, spacing, highlight, ...)
   const cap: ResolvedCaptionStyle = mergeCaptionStyle(baseCap, nearBeat);
   const style = isPinnedPhoto ? "torn-paper" : (nearBeat?.style ?? profileStyle);
-  const highlightOn = nearBeat?.highlightEnabled ?? true;
+  const animMode = cap.animation ?? "fade-slide";
+  const profileWordHighlightOn = isWordHighlightEnabled({
+    style,
+    wordHighlightEnabled: cap.wordHighlightEnabled
+  });
+  const highlightOn = nearBeat?.highlightEnabled ?? profileWordHighlightOn;
+  const hlOpacity = clamp(cap.highlightOpacity ?? 1, 0, 1);
+  const hlRadius = clamp(cap.highlightRadius ?? 10, 0, 28);
 
   const isFallbackStaticBeat = Boolean(fallbackPolaroidBeat && !nearSrtBeat);
   const fontSize = nearBeat?.fontSizeOverride || baseFontSize;
@@ -2086,11 +2550,45 @@ function drawCaptionsLayer(
   const localSec = nearBeat ? Math.max(0, timeSec - nearBeat.start) : 1;
   const remSec = nearBeat ? nearBeat.end - timeSec : 1;
   const animateBeat = data.isPlaying || data.isExport;
-  const enterP = nearBeat && animateBeat ? easeOutCubic(clamp(localSec / 0.1, 0, 1)) : 1;
-  const exitP = active && animateBeat && style !== "torn-paper" ? clamp(remSec / 0.09, 0, 1) : 1;
-  const textAlpha = style === "torn-paper"
-    ? lerp(0.45, 1, enterP)
-    : Math.min(animateBeat ? lerp(0.15, 1, enterP) : 1, exitP);
+  const enterP = nearBeat && animateBeat ? easeOutCubic(clamp(localSec / 0.14, 0, 1)) : 1;
+  const exitP =
+    active && animateBeat && style !== "torn-paper" && animMode !== "none"
+      ? clamp(remSec / 0.1, 0, 1)
+      : 1;
+  const blurEnterP = nearBeat && animateBeat ? easeOutCubic(clamp(localSec / 0.24, 0, 1)) : 1;
+  const blurExitP = active && animateBeat ? clamp(remSec / 0.14, 0, 1) : 1;
+  const animBlurPx =
+    animMode === "blur-reveal" && animateBeat
+      ? (1 - blurEnterP) * 12 + (1 - blurExitP) * 6
+      : 0;
+  const textAlpha =
+    animMode === "none"
+      ? 1
+      : animMode === "blur-reveal"
+        ? animateBeat
+          ? Math.min(blurEnterP, blurExitP)
+          : 1
+        : animMode === "typewriter"
+          ? animateBeat
+            ? exitP
+            : 1
+          : style === "torn-paper"
+            ? lerp(0.45, 1, enterP)
+            : Math.min(animateBeat ? lerp(0.15, 1, enterP) : 1, exitP);
+
+  const isTypewriter = animMode === "typewriter";
+  const isSlideUpMask = animMode === "slide-up-mask";
+  const maskRevealP = isSlideUpMask && animateBeat ? easeOutCubic(clamp(localSec / 0.22, 0, 1)) : 1;
+  const showTypewriterWords = (wordStart: number): { visible: boolean; alpha: number; dy: number } => {
+    if (!isTypewriter) return { visible: true, alpha: 1, dy: 0 };
+    // When paused right at beat start (e.g. clicking a beat in SRT tab), show the full beat cleanly
+    if (!animateBeat && nearBeat && timeSec <= nearBeat.start + 0.02) {
+      return { visible: true, alpha: 1, dy: 0 };
+    }
+    if (timeSec < wordStart - 0.005) return { visible: false, alpha: 0, dy: 0 };
+    const p = animateBeat ? easeOutCubic(clamp((timeSec - wordStart) / 0.09, 0, 1)) : 1;
+    return { visible: true, alpha: p, dy: (1 - p) * 10 };
+  };
 
   ctx.save();
   // Keep torn paper solid on Evidence Polaroid scenes; animate text alpha cleanly inside it
@@ -2203,12 +2701,14 @@ function drawCaptionsLayer(
     const upcomingInk = usePaperPalette
       ? "#837C71"
       : cap.upcomingText || "#837C71";
-    const hlBg = usePaperPalette
-      ? "#F6C927"
-      : cap.highlightBg || "#F6C927";
-    const hlText = usePaperPalette
-      ? "#111111"
-      : cap.highlightText || "#111111";
+    const hlBg = cap.highlightBg || "#F6C927";
+    const hlText =
+      cap.highlightText && cap.highlightText.toLowerCase() !== hlBg.toLowerCase()
+        ? cap.highlightText
+        : parseHexLuminance(hlBg) > 0.55
+          ? "#111111"
+          : "#FAF4E8";
+    const tornHlMode = cap.highlightMode ?? "pill";
 
     const paperSeed = isPinnedPhoto
       ? 4.25
@@ -2243,20 +2743,29 @@ function drawCaptionsLayer(
           const isCurrent = highlightOn && w.globalIdx === activeWordIdx;
           const isSpoken = highlightOn && activeWordIdx >= 0 && w.globalIdx < activeWordIdx;
 
-          if (isCurrent) {
+          if (isCurrent && tornHlMode === "pill" && hlOpacity > 0.005) {
             const wordAge = Math.max(0, timeSec - w.start);
             const popP = animateBeat ? easeOutCubic(clamp(wordAge / 0.065, 0, 1)) : 1;
             const popScale = lerp(0.94, 1, popP);
             const pillW = w.textW + pillPadX * 2;
 
             ctx.save();
+            ctx.globalAlpha *= hlOpacity;
             ctx.translate(wordCenterX, ly);
             ctx.scale(popScale, popScale);
-            ctx.shadowColor = "rgba(246, 201, 39, 0.32)";
+            ctx.shadowColor = "rgba(0, 0, 0, 0.22)";
             ctx.shadowBlur = 10;
             ctx.shadowOffsetY = 2;
             ctx.fillStyle = hlBg;
-            drawRoundedRect(ctx, -pillW / 2, -pillH / 2, pillW, pillH, 10);
+            drawRoundedRect(ctx, -pillW / 2, -pillH / 2, pillW, pillH, hlRadius);
+            ctx.fill();
+            ctx.restore();
+          } else if (isCurrent && tornHlMode === "underline" && hlOpacity > 0.005) {
+            ctx.save();
+            ctx.globalAlpha *= hlOpacity;
+            ctx.fillStyle = hlBg;
+            const barH = Math.max(4, Math.round(fontSize * 0.1));
+            drawRoundedRect(ctx, wordCenterX - w.textW / 2, ly + fontSize * 0.44, w.textW, barH, barH / 2);
             ctx.fill();
             ctx.restore();
           }
@@ -2264,7 +2773,9 @@ function drawCaptionsLayer(
           ctx.fillStyle = !highlightOn
             ? spokenInk
             : isCurrent
-              ? hlText
+              ? tornHlMode === "pill"
+                ? hlText
+                : cap.highlightText || hlBg
               : isSpoken
                 ? spokenInk
                 : upcomingInk;
@@ -2318,9 +2829,16 @@ function drawCaptionsLayer(
         ? { top: 340, left: 180, width: width - 360, height: 400 }
         : { top: height - 240, left: 192, width: width - 384, height: 140 });
 
-  const animMode = cap.animation ?? "fade-slide";
   const animOffsetY = animMode === "fade-slide" ? (1 - enterP) * 14 : 0;
-  const animScale = animMode === "pop" ? lerp(0.88, 1, enterP) : 1;
+  const bounceP = animMode === "scale-bounce" && animateBeat ? easeOutBack(clamp(localSec / 0.24, 0, 1)) : 1;
+  const animScale =
+    animMode === "pop"
+      ? lerp(0.88, 1, enterP)
+      : animMode === "scale-bounce"
+        ? lerp(0.72, 1, bounceP)
+        : animMode === "blur-reveal" && animateBeat
+          ? lerp(1.06, 1, blurEnterP)
+          : 1;
 
   const cx = zone.left + zone.width / 2 + offsetX;
   const cy = zone.top + zone.height / 2 + offsetY + animOffsetY;
@@ -2329,6 +2847,9 @@ function drawCaptionsLayer(
   const rawText = cap.uppercase ? nearBeat.text.toUpperCase() : nearBeat.text;
 
   ctx.save();
+  if (animBlurPx > 0.2 && "filter" in ctx) {
+    ctx.filter = `blur(${animBlurPx.toFixed(1)}px)`;
+  }
   if (Math.abs(animScale - 1) > 0.001) {
     ctx.translate(cx, cy);
     ctx.scale(animScale, animScale);
@@ -2440,12 +2961,22 @@ function drawCaptionsLayer(
       const baselineY = ly + karaokeBaseOff;
 
       wl.forEach((w) => {
+        const tw = showTypewriterWords(w.start);
+        if (!tw.visible) {
+          cursorX += rtl ? -(w.textW + wordGap) : w.textW + wordGap;
+          return;
+        }
         const wCenterX = rtl ? cursorX - w.textW / 2 : cursorX + w.textW / 2;
         const isCurrent = highlightOn && w.globalIdx === activeWordIdx;
         const isSpoken = highlightOn && w.globalIdx < activeWordIdx;
 
-        if (isCurrent && highlightMode === "pill") {
+        ctx.save();
+        if (tw.alpha < 0.999) ctx.globalAlpha *= tw.alpha;
+        if (tw.dy !== 0) ctx.translate(0, tw.dy);
+
+        if (isCurrent && highlightMode === "pill" && hlOpacity > 0.005) {
           ctx.save();
+          ctx.globalAlpha *= hlOpacity;
           ctx.fillStyle = hlBg;
           drawRoundedRect(
             ctx,
@@ -2453,12 +2984,13 @@ function drawCaptionsLayer(
             ly - wordPillH / 2,
             w.textW + wordPadX * 2,
             wordPillH,
-            Math.min(12, pillRadius)
+            hlRadius
           );
           ctx.fill();
           ctx.restore();
-        } else if (isCurrent && highlightMode === "underline") {
+        } else if (isCurrent && highlightMode === "underline" && hlOpacity > 0.005) {
           ctx.save();
+          ctx.globalAlpha *= hlOpacity;
           ctx.fillStyle = hlBg;
           const barH = Math.max(4, Math.round(fontSize * 0.1));
           drawRoundedRect(ctx, wCenterX - w.textW / 2, ly + fontSize * 0.44, w.textW, barH, barH / 2);
@@ -2477,8 +3009,182 @@ function drawCaptionsLayer(
               : upcomingInk;
         ctx.textAlign = "center";
         fillTextOnBaseline(ctx, w.word, wCenterX, baselineY);
+        ctx.restore();
         cursorX += rtl ? -(w.textW + wordGap) : w.textW + wordGap;
       });
+    });
+
+    if (data.showSelectionGuides && !data.isExport && data.selectedCaptionId === nearBeat.id) {
+      ctx.shadowColor = "transparent";
+      ctx.strokeStyle = "#f5c518";
+      ctx.lineWidth = 3;
+      ctx.setLineDash([10, 6]);
+      ctx.strokeRect(zone.left + offsetX, zone.top + offsetY, zone.width, zone.height);
+      ctx.setLineDash([]);
+    }
+    ctx.restore();
+    ctx.restore();
+    return;
+  }
+
+  const spokenHighlightOn = nearBeat.highlightEnabled !== false && profileWordHighlightOn;
+  const effectiveHlMode = cap.highlightMode ?? (spokenHighlightOn ? "pill" : "color");
+  const hlWord =
+    nearBeat.highlightEnabled !== false
+      ? (cap.uppercase ? (nearBeat.highlight || "").toUpperCase() : nearBeat.highlight || "").trim()
+      : "";
+  const explicitStrokeW =
+    typeof cap.strokeWidth === "number"
+      ? cap.strokeWidth
+      : style === "bold-stroke"
+        ? Math.max(4, Math.round(fontSize * 0.09))
+        : 0;
+
+  if (spokenHighlightOn || isTypewriter) {
+    const words = resolveTimedBeatWords(nearBeat, rawText);
+
+    let activeWordIdx = -1;
+    if (words.length > 0 && timeSec >= nearBeat.start - 0.001) {
+      activeWordIdx = 0;
+      for (let i = 0; i < words.length; i++) {
+        if (timeSec >= words[i].start) activeWordIdx = i;
+        else break;
+      }
+    }
+
+    const wordGap = Math.max(ctx.measureText(" ").width, Math.round(fontSize * 0.28));
+    const wordPadX = Math.round(fontSize * 0.22);
+    const wordPillH = Math.round(fontSize * 1.24);
+    type SWord = { word: string; start: number; end: number; globalIdx: number; textW: number };
+    const wordLines: SWord[][] = [];
+    let curLine: SWord[] = [];
+    let curW = 0;
+    words.forEach((w, idx) => {
+      const textW = ctx.measureText(w.word).width;
+      const item: SWord = { ...w, globalIdx: idx, textW };
+      const needed = (curLine.length > 0 ? wordGap : 0) + textW;
+      if (curLine.length > 0 && curW + needed > maxW) {
+        wordLines.push(curLine);
+        curLine = [item];
+        curW = textW;
+      } else {
+        curLine.push(item);
+        curW += needed;
+      }
+    });
+    if (curLine.length) wordLines.push(curLine);
+
+    if (style === "editorial-pill") {
+      const widest = Math.max(
+        120,
+        ...wordLines.map(
+          (wl) => wl.reduce((s, w) => s + w.textW, 0) + wordGap * Math.max(0, wl.length - 1)
+        )
+      );
+      const boxW = Math.min(zone.width, widest + pillPadX * 2);
+      const boxH = wordLines.length * lineH + pillPadY * 2;
+      ctx.fillStyle = cap.pillBg || "rgba(20, 20, 19, 0.88)";
+      ctx.shadowColor = `rgba(0, 0, 0, ${(shadowOpacity * 0.6).toFixed(2)})`;
+      ctx.shadowBlur = Math.max(16, shadowBlur);
+      drawRoundedRect(ctx, cx - boxW / 2, cy - boxH / 2, boxW, boxH, pillRadius);
+      ctx.fill();
+      ctx.shadowColor = "transparent";
+      ctx.fillStyle = cap.highlightBg || "#F5C518";
+      const barX = rtl ? cx + boxW / 2 - 7 : cx - boxW / 2;
+      ctx.fillRect(barX, cy - boxH / 2 + 4, 7, boxH - 8);
+    }
+
+    const startY = cy - ((wordLines.length - 1) * lineH) / 2;
+    const lineBaseOff = getAlphabeticBaselineOffset(ctx, fontSize);
+    const hlBg = cap.highlightBg || profile.color.accentPrimary || "#F5C518";
+    const hlInk =
+      cap.highlightText && cap.highlightText.toLowerCase() !== hlBg.toLowerCase()
+        ? cap.highlightText
+        : parseHexLuminance(hlBg) > 0.55
+          ? "#111111"
+          : "#FAF4E8";
+
+    wordLines.forEach((wl, li) => {
+      const totalW = wl.reduce((s, w) => s + w.textW, 0) + wordGap * Math.max(0, wl.length - 1);
+      let curX = rtl ? cx + totalW / 2 : cx - totalW / 2;
+      const ly = startY + li * lineH;
+      const baselineY = ly + lineBaseOff;
+
+      ctx.save();
+      if (isSlideUpMask && maskRevealP < 0.999) {
+        ctx.beginPath();
+        ctx.rect(zone.left - 80, ly - lineH * 0.65, zone.width + 160, lineH * 1.3);
+        ctx.clip();
+        ctx.translate(0, (1 - maskRevealP) * lineH * 0.95);
+      }
+
+      wl.forEach((w) => {
+        const tw = showTypewriterWords(w.start);
+        if (!tw.visible) {
+          curX += rtl ? -(w.textW + wordGap) : w.textW + wordGap;
+          return;
+        }
+        const wordCenterX = rtl ? curX - w.textW / 2 : curX + w.textW / 2;
+        const isCurrent = spokenHighlightOn && w.globalIdx === activeWordIdx;
+        const isManualHl = Boolean(hlWord && w.word.includes(hlWord));
+        const isHl = isCurrent || isManualHl;
+
+        ctx.save();
+        if (tw.alpha < 0.999) ctx.globalAlpha *= tw.alpha;
+        if (tw.dy !== 0) ctx.translate(0, tw.dy);
+
+        if (isHl && effectiveHlMode === "pill" && hlOpacity > 0.005) {
+          const wordAge = isCurrent ? Math.max(0, timeSec - w.start) : 1;
+          const popP = animateBeat && isCurrent ? easeOutCubic(clamp(wordAge / 0.065, 0, 1)) : 1;
+          const popScale = lerp(0.94, 1, popP);
+          const pillW = w.textW + wordPadX * 2;
+
+          ctx.save();
+          ctx.globalAlpha *= hlOpacity;
+          ctx.translate(wordCenterX, ly);
+          ctx.scale(popScale, popScale);
+          ctx.shadowColor = "rgba(0, 0, 0, 0.28)";
+          ctx.shadowBlur = 10;
+          ctx.shadowOffsetY = 2;
+          ctx.fillStyle = hlBg;
+          drawRoundedRect(ctx, -pillW / 2, -wordPillH / 2, pillW, wordPillH, hlRadius);
+          ctx.fill();
+          ctx.restore();
+        } else if (isHl && effectiveHlMode === "underline" && hlOpacity > 0.005) {
+          ctx.save();
+          ctx.globalAlpha *= hlOpacity;
+          ctx.shadowColor = "transparent";
+          ctx.fillStyle = hlBg;
+          const barH = Math.max(4, Math.round(fontSize * 0.1));
+          drawRoundedRect(ctx, wordCenterX - w.textW / 2, ly + fontSize * 0.44, w.textW, barH, barH / 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        ctx.shadowColor =
+          !(isHl && effectiveHlMode === "pill") && shadowOpacity > 0.01
+            ? `rgba(0, 0, 0, ${shadowOpacity.toFixed(2)})`
+            : "transparent";
+        ctx.shadowBlur = !(isHl && effectiveHlMode === "pill") ? shadowBlur : 0;
+        ctx.shadowOffsetY = style === "minimal-shadow" ? 4 : 3;
+        ctx.textAlign = "center";
+
+        if (explicitStrokeW > 0 && !(isHl && effectiveHlMode === "pill")) {
+          ctx.lineJoin = "round";
+          ctx.lineWidth = explicitStrokeW * 2;
+          ctx.strokeStyle = cap.strokeColor || "#141413";
+          strokeTextOnBaseline(ctx, w.word, wordCenterX, baselineY);
+        }
+        ctx.fillStyle = isHl
+          ? effectiveHlMode === "pill"
+            ? hlInk
+            : cap.highlightText || hlBg
+          : cap.pillText || "#FAF4E8";
+        fillTextOnBaseline(ctx, w.word, wordCenterX, baselineY);
+        ctx.restore();
+        curX += rtl ? -(w.textW + wordGap) : w.textW + wordGap;
+      });
+      ctx.restore();
     });
 
     if (data.showSelectionGuides && !data.isExport && data.selectedCaptionId === nearBeat.id) {
@@ -2512,15 +3218,6 @@ function drawCaptionsLayer(
 
   const startY = cy - ((lines.length - 1) * lineH) / 2;
   const lineBaseOff = getAlphabeticBaselineOffset(ctx, fontSize);
-  const hlWord = highlightOn
-    ? (cap.uppercase ? (nearBeat.highlight || "").toUpperCase() : nearBeat.highlight || "").trim()
-    : "";
-  const explicitStrokeW =
-    typeof cap.strokeWidth === "number"
-      ? cap.strokeWidth
-      : style === "bold-stroke"
-        ? Math.max(4, Math.round(fontSize * 0.09))
-        : 0;
 
   lines.forEach((ln, idx) => {
     const ly = startY + idx * lineH;
@@ -2557,17 +3254,19 @@ function drawCaptionsLayer(
         const isHl = word.includes(hlWord);
         const wordCenterX = rtl ? curX - pw / 2 : curX + pw / 2;
 
-        if (isHl && highlightMode === "pill") {
+        if (isHl && highlightMode === "pill" && hlOpacity > 0.005) {
           ctx.save();
+          ctx.globalAlpha *= hlOpacity;
           ctx.shadowColor = "transparent";
           ctx.fillStyle = hlBg;
           const padX = Math.round(fontSize * 0.18);
           const ph = Math.round(fontSize * 1.18);
-          drawRoundedRect(ctx, wordCenterX - pw / 2 - padX, ly - ph / 2, pw + padX * 2, ph, 10);
+          drawRoundedRect(ctx, wordCenterX - pw / 2 - padX, ly - ph / 2, pw + padX * 2, ph, hlRadius);
           ctx.fill();
           ctx.restore();
-        } else if (isHl && highlightMode === "underline") {
+        } else if (isHl && highlightMode === "underline" && hlOpacity > 0.005) {
           ctx.save();
+          ctx.globalAlpha *= hlOpacity;
           ctx.shadowColor = "transparent";
           ctx.fillStyle = hlBg;
           const barH = Math.max(4, Math.round(fontSize * 0.1));
@@ -2594,11 +3293,19 @@ function drawCaptionsLayer(
       ctx.textAlign = "center";
     };
 
+    ctx.save();
+    if (isSlideUpMask && maskRevealP < 0.999) {
+      ctx.beginPath();
+      ctx.rect(zone.left - 80, ly - lineH * 0.65, zone.width + 160, lineH * 1.3);
+      ctx.clip();
+      ctx.translate(0, (1 - maskRevealP) * lineH * 0.95);
+    }
     ctx.shadowColor =
       shadowOpacity > 0.01 ? `rgba(0, 0, 0, ${shadowOpacity.toFixed(2)})` : "transparent";
     ctx.shadowBlur = shadowBlur;
     ctx.shadowOffsetY = style === "minimal-shadow" ? 4 : 3;
     drawWordLine(Boolean(hlWord && ln.includes(hlWord)));
+    ctx.restore();
   });
 
   // Selection highlight guide on caption box when selected in preview

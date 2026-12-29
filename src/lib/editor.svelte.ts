@@ -1,3 +1,4 @@
+import { open } from "@tauri-apps/plugin-dialog";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { check as checkNativeUpdater, type Update } from "@tauri-apps/plugin-updater";
 import { api, joinPath, mediaUrl, pathBasename, setMediaServerToken } from "./api";
@@ -44,6 +45,7 @@ const RECENT_STORAGE_KEY = "itar:recent-opened-v1";
 const WORKSPACE_STORAGE_KEY = "itar:last-workspace-v1";
 const SKIPPED_UPDATE_KEY = "itar:skipped-update-v1";
 const LAST_SCENE_TYPE_KEY = "itar:last-scene-type-v1";
+const PRESERVE_SRT_SPLITTING_KEY = "itar:preserve-srt-splitting-v1";
 
 const VALID_SCENE_TYPES = new Set<SceneType>([
   "media-slot",
@@ -74,6 +76,24 @@ function saveLastSceneType(type: SceneType) {
   if (typeof window === "undefined") return;
   try {
     window.localStorage.setItem(LAST_SCENE_TYPE_KEY, type);
+  } catch {
+    // ignore
+  }
+}
+
+function loadPreserveSrtSplitting(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(PRESERVE_SRT_SPLITTING_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function savePreserveSrtSplitting(preserve: boolean) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(PRESERVE_SRT_SPLITTING_KEY, preserve ? "1" : "0");
   } catch {
     // ignore
   }
@@ -263,6 +283,7 @@ class EditorStore {
   activeLeftTab = $state<"media" | "captions" | "thumbnail" | "brand" | "exports">("media");
   loading = $state(false);
   saving = $state(false);
+  fillingRandomVideos = $state(false);
   dirty = $state(false);
   brandDirty = $state(false);
   statusMessage = $state("Ready");
@@ -833,6 +854,7 @@ class EditorStore {
       sb.settings = {
         showSafeZones: rawSettings.showSafeZones ?? false,
         enableCaptions: rawSettings.enableCaptions ?? true,
+        preserveSrtSplitting: rawSettings.preserveSrtSplitting ?? false,
         enableBgm: rawSettings.enableBgm ?? true,
         enableSfx: rawSettings.enableSfx ?? false,
         bgmFile: rawSettings.bgmFile ?? "",
@@ -963,25 +985,30 @@ class EditorStore {
       );
       const ws = this.applyWorkspaceOverview(await api.getWorkspaceOverview());
       await this.openEpisode(newId);
-      // Inherit profile audio defaults on brand-new projects
+      // Inherit profile audio defaults & saved SRT preference on brand-new projects
       const prof = ws.profiles.find((p) => p.id === resolvedProfileId);
-      if (prof?.audio && this.storyboard) {
-        const audioPatch: Partial<Storyboard["settings"]> = {};
-        if (prof.audio.defaultBgm && this.resolveBgmPath(prof.audio.defaultBgm)) {
-          audioPatch.bgmFile = prof.audio.defaultBgm;
-          audioPatch.enableBgm = true;
+      if (this.storyboard) {
+        const initPatch: Partial<Storyboard["settings"]> = {};
+        if (loadPreserveSrtSplitting()) {
+          initPatch.preserveSrtSplitting = true;
         }
-        if (typeof prof.audio.bgmUnderVoVolume === "number") {
-          audioPatch.bgmVolume = prof.audio.bgmUnderVoVolume;
+        if (prof?.audio) {
+          if (prof.audio.defaultBgm && this.resolveBgmPath(prof.audio.defaultBgm)) {
+            initPatch.bgmFile = prof.audio.defaultBgm;
+            initPatch.enableBgm = true;
+          }
+          if (typeof prof.audio.bgmUnderVoVolume === "number") {
+            initPatch.bgmVolume = prof.audio.bgmUnderVoVolume;
+          }
+          if (typeof prof.audio.enableSfx === "boolean") {
+            initPatch.enableSfx = prof.audio.enableSfx;
+          }
+          if (typeof prof.audio.sfxVolume === "number") {
+            initPatch.sfxVolume = prof.audio.sfxVolume;
+          }
         }
-        if (typeof prof.audio.enableSfx === "boolean") {
-          audioPatch.enableSfx = prof.audio.enableSfx;
-        }
-        if (typeof prof.audio.sfxVolume === "number") {
-          audioPatch.sfxVolume = prof.audio.sfxVolume;
-        }
-        if (Object.keys(audioPatch).length > 0) {
-          this.storyboard.settings = { ...this.storyboard.settings, ...audioPatch };
+        if (Object.keys(initPatch).length > 0) {
+          this.storyboard.settings = { ...this.storyboard.settings, ...initPatch };
           await this.saveNow();
         }
       }
@@ -1667,7 +1694,10 @@ class EditorStore {
     this.pushHistory();
     const raw = parseSrt(srtText);
     const maxWords = this.activeProfile.captions?.maxWordsPerBeat ?? 5;
-    const captions = srtToCaptions(raw, maxWords);
+    const preserveOriginal = Boolean(this.storyboard.settings.preserveSrtSplitting);
+    const captions = srtToCaptions(raw, maxWords, {
+      preserveOriginalSplitting: preserveOriginal
+    });
     this.storyboard.captions = captions;
     if (captions.length > 0 && !this.storyboard.settings.enableCaptions) {
       this.storyboard.settings = { ...this.storyboard.settings, enableCaptions: true };
@@ -1686,7 +1716,35 @@ class EditorStore {
       this.selectedSceneId = scenes[0]?.id ?? null;
     }
     this.markDirty();
-    this.statusMessage = `Bootstrapped ${captions.length} captions${rebuildScenes ? " + scenes" : ""}`;
+    const modeLabel = preserveOriginal ? " (original SRT splitting)" : "";
+    this.statusMessage = `Bootstrapped ${captions.length} captions${rebuildScenes ? " + scenes" : ""}${modeLabel}`;
+  }
+
+  setPreserveSrtSplitting(preserve: boolean) {
+    savePreserveSrtSplitting(preserve);
+    if (!this.storyboard) return;
+    this.pushHistory();
+    this.storyboard.settings = {
+      ...this.storyboard.settings,
+      preserveSrtSplitting: preserve
+    };
+    if (this.episode?.activeSrtText) {
+      const raw = parseSrt(this.episode.activeSrtText);
+      const maxWords = this.activeProfile.captions?.maxWordsPerBeat ?? 5;
+      const captions = srtToCaptions(raw, maxWords, {
+        preserveOriginalSplitting: preserve
+      });
+      this.storyboard.captions = captions;
+      this.selectedCaptionId = null;
+      this.statusMessage = preserve
+        ? `Kept original SRT splitting (${captions.length} cues)`
+        : `Auto-split SRT captions (≤${maxWords} words/beat → ${captions.length} beats)`;
+    } else {
+      this.statusMessage = preserve
+        ? "Enabled original SRT splitting for next import"
+        : "Enabled auto-splitting SRT captions by max words per beat";
+    }
+    this.markDirty();
   }
 
   /**
@@ -1971,6 +2029,240 @@ class EditorStore {
       this.assignMediaToScene(assignToSceneId, lastAsset.name);
     }
     this.statusMessage = `Imported ${paths.length} visual file(s)`;
+  }
+
+  async pickAndFillRandomVideos(): Promise<number> {
+    if (!this.episode?.activeAudioPath || this.fillingRandomVideos) return 0;
+    try {
+      const res = await open({
+        directory: true,
+        multiple: false,
+        title: "Select Folder of Generic Videos (nature, road, weather...)"
+      });
+      if (typeof res === "string" && res) {
+        return await this.fillTimelineWithRandomVideos(res);
+      }
+      return 0;
+    } catch (e) {
+      this.errorMessage = `Failed selecting folder: ${e}`;
+      return 0;
+    }
+  }
+
+  async fillTimelineWithRandomVideos(folderPath: string): Promise<number> {
+    if (!this.episode || !this.storyboard) return 0;
+    const episodeId = this.episode.episodeId;
+    const audioPath = this.episode.activeAudioPath;
+    if (!audioPath) {
+      this.statusMessage = "Select an audio track before filling with random videos";
+      return 0;
+    }
+    if (this.fillingRandomVideos) return 0;
+
+    const isStale = () =>
+      !this.episode || !this.storyboard || this.episode.episodeId !== episodeId;
+
+    this.fillingRandomVideos = true;
+    this.errorMessage = null;
+    try {
+      this.statusMessage = "Scanning folder for videos...";
+      const allVideos = await api.listVideosInFolder(folderPath);
+      if (isStale()) return 0;
+      if (allVideos.length === 0) {
+        this.errorMessage = "No supported video files found in the selected folder.";
+        return 0;
+      }
+
+      let targetDuration = this.waveform?.duration ?? 0;
+      if (targetDuration <= 0.1) {
+        const audioProbe = await api.probeMedia(audioPath);
+        if (isStale()) return 0;
+        targetDuration = audioProbe.duration || 0;
+      }
+      if (targetDuration <= 0.1) {
+        this.errorMessage = "Could not determine the duration of the selected audio track.";
+        return 0;
+      }
+
+      if (this.storyboard.scenes.length > 0) {
+        const count = this.storyboard.scenes.length;
+        const ok = window.confirm(
+          `Replace the ${count} existing scene${count === 1 ? "" : "s"} with random videos matching the audio track (${roundMs(targetDuration).toFixed(2)}s)?`
+        );
+        if (!ok || isStale()) {
+          if (!isStale()) this.statusMessage = "Cancelled random video fill";
+          return 0;
+        }
+      }
+
+      const shuffle = <T,>(items: T[]): T[] => {
+        const copy = [...items];
+        for (let i = copy.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [copy[i], copy[j]] = [copy[j], copy[i]];
+        }
+        return copy;
+      };
+
+      const existingByKey = new Map<string, AssetFile>();
+      for (const f of this.episode.visualFiles) {
+        if (f.kind === "video") {
+          existingByKey.set(`${f.name.toLowerCase()}::${f.sizeBytes}`, f);
+        }
+      }
+      const importedBySrcPath = new Map<string, AssetFile>();
+      const probeBySrcPath = new Map<string, MediaProbe>();
+      const newProbes: Record<string, MediaProbe> = {};
+      const failedPaths = new Set<string>();
+
+      let pool = shuffle(allVideos);
+      let lastSrcPath = "";
+      let cursor = 0;
+      const newScenes: SceneItem[] = [];
+      const defaultSurface = this.activeProfile.background?.defaultSurface || "carbon";
+      const defaultTransition = this.activeProfile.motion?.defaultTransition || "crossfade";
+      const defaultTransitionDuration = this.activeProfile.motion?.defaultTransitionDuration ?? 0.35;
+      const captions = this.storyboard.captions ?? [];
+      const batchTag = Date.now().toString(36).slice(-4);
+
+      while (cursor < targetDuration - 0.05) {
+        if (isStale()) return 0;
+        const usable = allVideos.filter((v) => !failedPaths.has(v.path));
+        if (usable.length === 0) {
+          if (newScenes.length === 0) {
+            this.errorMessage = "None of the videos in that folder could be read by FFprobe.";
+            return 0;
+          }
+          break;
+        }
+
+        if (pool.length === 0) {
+          pool = shuffle(usable);
+          if (pool.length > 1 && pool[0].path === lastSrcPath) {
+            [pool[0], pool[1]] = [pool[1], pool[0]];
+          }
+        }
+
+        const candidate = pool.shift()!;
+        if (failedPaths.has(candidate.path)) continue;
+
+        let probe = probeBySrcPath.get(candidate.path);
+        if (!probe) {
+          try {
+            probe = await api.probeMedia(candidate.path);
+            if (isStale()) return 0;
+            if (!probe || !probe.isVideo || !probe.duration || probe.duration < 0.2) {
+              failedPaths.add(candidate.path);
+              continue;
+            }
+            probeBySrcPath.set(candidate.path, probe);
+          } catch {
+            if (isStale()) return 0;
+            failedPaths.add(candidate.path);
+            continue;
+          }
+        }
+
+        let imported = importedBySrcPath.get(candidate.path);
+        if (!imported) {
+          const existing = existingByKey.get(
+            `${candidate.name.toLowerCase()}::${candidate.sizeBytes}`
+          );
+          if (existing) {
+            imported = existing;
+          } else {
+            this.statusMessage = `Importing clip ${newScenes.length + 1}: ${candidate.name}...`;
+            imported = await api.importMediaFile(episodeId, candidate.path, "03_ai-visuals");
+            if (isStale()) return 0;
+            existingByKey.set(`${imported.name.toLowerCase()}::${imported.sizeBytes}`, imported);
+          }
+          importedBySrcPath.set(candidate.path, imported);
+        }
+        newProbes[imported.name] = probe;
+
+        const remaining = targetDuration - cursor;
+        const clipDur = roundMs(Math.min(probe.duration, remaining));
+        if (clipDur < 0.05) break;
+
+        const trimStart = 0;
+        const trimEnd = clipDur;
+
+        const start = roundMs(cursor);
+        const end = roundMs(cursor + clipDur);
+        const stem = imported.name.replace(/\.[^.]+$/, "");
+        const overlappingCaps = captions.filter(
+          (c) => c.end > start + 0.02 && c.start < end - 0.02
+        );
+        const cueText = overlappingCaps.map((c) => c.text).join(" ").trim();
+
+        newScenes.push({
+          id: `rand-${batchTag}-${newScenes.length + 1}`,
+          type: "media-slot",
+          start,
+          end,
+          locked: false,
+          surface: defaultSurface,
+          label: stem,
+          cueText,
+          motion: "static",
+          mediaFile: imported.name,
+          sfx: "none",
+          transition: newScenes.length === 0 ? "none" : defaultTransition,
+          transitionDuration: defaultTransitionDuration,
+          props: {
+            trimStart,
+            trimEnd
+          }
+        });
+
+        lastSrcPath = candidate.path;
+        cursor = end;
+      }
+
+      if (newScenes.length === 0 || isStale()) return 0;
+
+      // Snap any sub-50ms remainder cleanly to the exact audio end
+      const finalRemainder = roundMs(targetDuration - cursor);
+      if (finalRemainder > 0 && finalRemainder <= 0.05) {
+        const last = newScenes[newScenes.length - 1];
+        last.end = roundMs(targetDuration);
+        cursor = last.end;
+      }
+
+      const maxCap = captions.reduce((m, c) => Math.max(m, c.end), 0);
+      const nextDuration = roundMs(Math.max(targetDuration, cursor, maxCap));
+
+      this.isPlaying = false;
+      this.pushHistory();
+      this.storyboard.scenes = newScenes;
+      this.storyboard.duration = nextDuration;
+      this.selectedSceneId = newScenes[0].id;
+      this.selectedCaptionId = null;
+      if (this.currentTime > nextDuration) {
+        this.seek(0);
+      }
+
+      if (Object.keys(newProbes).length > 0) {
+        this.mediaProbes = { ...this.mediaProbes, ...newProbes };
+      }
+
+      const refreshed = await api.loadEpisode(episodeId);
+      if (isStale()) return 0;
+      this.episode.visualFiles = refreshed.visualFiles;
+      await this.probeEpisodeVisuals(refreshed.visualFiles);
+      if (isStale()) return 0;
+      this.prepareUsedVideoPreviews();
+      this.markDirty();
+      this.statusMessage = `Filled timeline with ${newScenes.length} random video clip${newScenes.length === 1 ? "" : "s"} (${cursor.toFixed(2)}s)`;
+      return newScenes.length;
+    } catch (e) {
+      if (!isStale()) {
+        this.errorMessage = `Random video fill failed: ${e}`;
+      }
+      return 0;
+    } finally {
+      this.fillingRandomVideos = false;
+    }
   }
 
   async importAudioFile(sourcePath: string) {

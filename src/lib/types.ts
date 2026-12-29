@@ -156,7 +156,15 @@ export type CaptionStyle =
   | "minimal-shadow";
 
 export type CaptionHighlightMode = "color" | "pill" | "underline";
-export type CaptionAnimationMode = "fade-slide" | "pop" | "none";
+export type CaptionAnimationMode =
+  | "fade-slide"
+  | "pop"
+  | "scale-bounce"
+  | "blur-reveal"
+  | "slide-up-mask"
+  | "typewriter"
+  | "lyrics-queue"
+  | "none";
 
 export interface BrandProfile {
   schemaVersion?: number;
@@ -233,7 +241,13 @@ export interface BrandProfile {
     pillRadius?: number;
     pillPaddingX?: number;
     pillPaddingY?: number;
+    /** Enable spoken word-by-word highlight window on any caption style (defaults true on torn-paper & karaoke-box) */
+    wordHighlightEnabled?: boolean;
     highlightMode?: CaptionHighlightMode;
+    /** Opacity of the highlight background window/bar (0..1, default 1) */
+    highlightOpacity?: number;
+    /** Corner radius of the word highlight pill window in px (0..28, default 10) */
+    highlightRadius?: number;
     animation?: CaptionAnimationMode;
     uppercase?: boolean;
     pillBg: string;
@@ -526,6 +540,7 @@ export interface EpisodeMeta {
 export interface EpisodeSettings {
   showSafeZones: boolean;
   enableCaptions: boolean;
+  preserveSrtSplitting?: boolean;
   enableBgm: boolean;
   enableSfx: boolean;
   bgmFile: string;

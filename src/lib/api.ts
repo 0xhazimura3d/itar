@@ -155,6 +155,9 @@ export const api = {
       sourcePath
     }),
 
+  listVideosInFolder: (folderPath: string) =>
+    invoke<AssetFile[]>("cmd_list_videos_in_folder", { folderPath }),
+
   saveDroppedFile: (
     episodeId: string,
     subdir: "01_script-srt" | "02_audio" | "03_ai-visuals",

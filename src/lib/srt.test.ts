@@ -51,6 +51,34 @@ describe("SRT & Millisecond Timecode Utils", () => {
     expect(beats[beats.length - 1].end).toBe(6.5);
   });
 
+  test("preserves original SRT cue splitting and gaps when preserveOriginalSplitting is enabled", () => {
+    const sample = `1
+00:00:00,000 --> 00:00:03,000
+الله سبحانه وتعالى حينما حكى ما يفعله الأحبار والرهبان
+
+2
+00:00:03,400 --> 00:00:06,500
+لأنهم استُحفظوا كتاب الله فحرفوه`;
+
+    const raw = parseSrt(sample);
+    expect(raw.length).toBe(2);
+
+    // Default behavior splits long cues and bridges 0.4s gap
+    const autoSplit = srtToCaptions(raw, 4);
+    expect(autoSplit.length).toBeGreaterThan(2);
+    expect(autoSplit[autoSplit.length - 2].end).toBe(autoSplit[autoSplit.length - 1].start);
+
+    // Preserved behavior keeps 1:1 cues and original 0.4s gap intact
+    const preserved = srtToCaptions(raw, 4, { preserveOriginalSplitting: true });
+    expect(preserved.length).toBe(2);
+    expect(preserved[0].start).toBe(0);
+    expect(preserved[0].end).toBe(3);
+    expect(preserved[0].text).toBe(raw[0].text);
+    expect(preserved[1].start).toBe(3.4);
+    expect(preserved[1].end).toBe(6.5);
+    expect(preserved[0].words?.length).toBe(9);
+  });
+
   test("preserves locked scenes when re-bootstrapping from captions", () => {
     const captions = srtToCaptions(
       parseSrt(`1\n00:00:00,000 --> 00:00:04,000\nسطر أول للتجربة\n\n2\n00:00:04,000 --> 00:00:08,000\nسطر ثاني للتجربة`),

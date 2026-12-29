@@ -1684,6 +1684,70 @@ pub fn import_workspace_asset(
     })
 }
 
+const MAX_SCAN_DEPTH: usize = 32;
+const MAX_SCAN_VIDEOS: usize = 10_000;
+
+fn collect_videos_recursive(
+    dir: &Path,
+    visited: &mut HashSet<PathBuf>,
+    out: &mut Vec<AssetFile>,
+    depth: usize,
+) {
+    if depth > MAX_SCAN_DEPTH || out.len() >= MAX_SCAN_VIDEOS {
+        return;
+    }
+    let canon = fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    if !visited.insert(canon) {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if out.len() >= MAX_SCAN_VIDEOS {
+            break;
+        }
+        let path = entry.path();
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if name.starts_with('.') {
+            continue;
+        }
+        if path.is_dir() {
+            collect_videos_recursive(&path, visited, out, depth + 1);
+        } else if path.is_file() && classify_file(&path) == Some("video") {
+            let meta = fs::metadata(&path).ok();
+            let size_bytes = meta.as_ref().map(|m| m.len()).unwrap_or(0);
+            let modified_ms = meta
+                .and_then(|m| m.modified().ok())
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(0);
+            out.push(AssetFile {
+                name: name.to_string(),
+                path: path.to_string_lossy().into_owned(),
+                kind: "video".to_string(),
+                size_bytes,
+                modified_ms,
+                is_external: true,
+            });
+        }
+    }
+}
+
+pub fn list_videos_in_folder(folder_path: &str) -> Result<Vec<AssetFile>, String> {
+    let dir = PathBuf::from(folder_path);
+    if !dir.is_dir() {
+        return Err(format!("Folder does not exist: {folder_path}"));
+    }
+    let mut visited = HashSet::new();
+    let mut videos = Vec::new();
+    collect_videos_recursive(&dir, &mut visited, &mut videos, 0);
+    videos.sort_by(|a, b| a.path.to_lowercase().cmp(&b.path.to_lowercase()));
+    Ok(videos)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1693,6 +1757,46 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("create temp dir");
         dir
+    }
+
+    #[test]
+    fn test_list_videos_in_folder_recursive() {
+        let root = make_temp_dir("list_videos");
+        fs::create_dir_all(root.join("nature")).unwrap();
+        fs::create_dir_all(root.join("weather")).unwrap();
+        fs::write(root.join("road.mp4"), b"v1").unwrap();
+        fs::write(root.join("nature/forest.MOV"), b"v2").unwrap();
+        fs::write(root.join("weather/rain.webm"), b"v3").unwrap();
+        fs::write(root.join("ignore.jpg"), b"img").unwrap();
+        fs::write(root.join(".hidden.mp4"), b"hid").unwrap();
+        fs::write(root.join("notes.txt"), b"txt").unwrap();
+
+        let found = list_videos_in_folder(&root.to_string_lossy()).unwrap();
+        let names: Vec<&str> = found.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names.len(), 3);
+        assert!(names.contains(&"road.mp4"));
+        assert!(names.contains(&"forest.MOV"));
+        assert!(names.contains(&"rain.webm"));
+        assert!(found.iter().all(|f| f.kind == "video" && f.is_external));
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_list_videos_in_folder_handles_symlink_cycle() {
+        use std::os::unix::fs::symlink;
+        let root = make_temp_dir("list_videos_symlink");
+        let sub = root.join("nature");
+        fs::create_dir_all(&sub).unwrap();
+        fs::write(sub.join("trees.mp4"), b"v1").unwrap();
+        symlink(&root, sub.join("loop_to_root")).unwrap();
+
+        let found = list_videos_in_folder(&root.to_string_lossy()).unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].name, "trees.mp4");
+
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

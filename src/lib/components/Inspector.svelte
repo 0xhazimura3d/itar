@@ -19,6 +19,7 @@
   import { api } from "../api";
   import { DEFAULT_BGM_VOLUME, hasSceneBgmOverride, resolveSceneBgmVolume } from "../bgm";
   import {
+    CAPTION_ANIMATION_OPTIONS,
     clearCaptionOverrides,
     mergeCaptionStyle,
     type CaptionOverrideKey
@@ -92,9 +93,7 @@
 
   const CAPTION_ANIM_OPTIONS: SelectOption[] = [
     { value: "", label: "Profile Default" },
-    { value: "fade-slide", label: "Fade + Slide" },
-    { value: "pop", label: "Pop" },
-    { value: "none", label: "None" }
+    ...CAPTION_ANIMATION_OPTIONS
   ];
 
   const HIGHLIGHT_OVERRIDE_KEYS: readonly CaptionOverrideKey[] = [

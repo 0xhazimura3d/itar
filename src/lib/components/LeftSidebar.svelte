@@ -26,6 +26,7 @@
     Ruler,
     Save,
     Search,
+    Shuffle,
     Sparkles,
     Square,
     Trash2,
@@ -34,12 +35,19 @@
     X
   } from "lucide-svelte";
   import { api, joinPath, mediaUrl, parentFolderName, pathBasename, videoFrameUrl } from "../api";
+  import {
+    CAPTION_ANIMATION_OPTIONS,
+    contrastingHighlightInk,
+    isWordHighlightEnabled
+  } from "../captionStyle";
   import { editor, parseFontAssetInfo } from "../editor.svelte";
   import { isVideoFilename } from "../renderer/mediaCache";
   import { resolveThumbnailConfig } from "../renderer/thumbnailRenderer";
   import { formatTimecodeMs } from "../srt";
   import type {
     AssetFile,
+    CaptionAnimationMode,
+    CaptionHighlightMode,
     ThumbnailAlign,
     ThumbnailBgMode,
     ThumbnailElementAnchor,
@@ -68,6 +76,14 @@
     { value: "editorial-pill", label: "Editorial Pill" },
     { value: "minimal-shadow", label: "Minimal Shadow" }
   ];
+
+  const CAPTION_HIGHLIGHT_MODE_OPTIONS: SelectOption[] = [
+    { value: "pill", label: "Pill Window" },
+    { value: "underline", label: "Underline Bar" },
+    { value: "color", label: "Text Color" }
+  ];
+
+  const CAPTION_ANIM_SELECT_OPTIONS: SelectOption[] = [...CAPTION_ANIMATION_OPTIONS];
 
   const THUMB_LAYOUT_OPTIONS: SelectOption[] = [
     { value: "cinematic", label: "Cinematic Full-Bleed" },
@@ -658,6 +674,16 @@
               <span>{mastering ? "..." : "-15 LUFS"}</span>
             </button>
           </div>
+
+          <button
+            class="w-full px-2.5 py-1.5 rounded bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/35 text-violet-200 text-[11px] font-medium flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 transition"
+            disabled={editor.fillingRandomVideos}
+            onclick={() => editor.pickAndFillRandomVideos()}
+            title="Pick a folder of generic videos to randomly fill the timeline alongside the audio track"
+          >
+            <Shuffle class="w-3.5 h-3.5" />
+            <span>{editor.fillingRandomVideos ? "Filling timeline..." : "Fill Timeline Randomly from Folder"}</span>
+          </button>
         {/if}
 
         <div class="flex items-center justify-between pt-1">
@@ -951,6 +977,28 @@
             </button>
           {/if}
         </div>
+        {#if editor.storyboard}
+          {@const keepOriginalSrt = Boolean(editor.storyboard.settings.preserveSrtSplitting)}
+          {@const maxWords = editor.activeProfile.captions?.maxWordsPerBeat ?? 5}
+          <label
+            class="flex items-center justify-between gap-2 px-2 py-1.5 rounded bg-black/25 border border-white/8 text-[11px] text-zinc-300 cursor-pointer hover:border-white/15 transition"
+            title="When enabled, keeps each original SRT cue and its exact timestamps without splitting by max words per beat or bridging short gaps. Re-applies immediately if an SRT is loaded."
+          >
+            <span class="flex items-center gap-1.5 min-w-0">
+              <input
+                type="checkbox"
+                class="accent-amber-400 shrink-0"
+                checked={keepOriginalSrt}
+                onchange={(e) => editor.setPreserveSrtSplitting(e.currentTarget.checked)}
+              />
+              <span class="truncate">Keep original SRT splitting</span>
+            </span>
+            <span class="text-[10px] mono-num shrink-0 {keepOriginalSrt ? 'text-amber-300' : 'text-zinc-500'}">
+              {keepOriginalSrt ? "1:1 cues" : `≤${maxWords}w`}
+            </span>
+          </label>
+        {/if}
+
         <div class="flex items-center gap-1.5">
           <button
             class="flex-1 px-2 py-1 rounded bg-white/6 hover:bg-white/12 text-[11px] text-zinc-200 flex items-center justify-center gap-1 cursor-pointer"
@@ -2024,6 +2072,16 @@
   <!-- Tab 4: Live Visual Brand & Template Studio -->
   {:else if editor.activeLeftTab === "brand"}
     {@const prof = editor.activeProfile}
+    {@const wordHlOn = isWordHighlightEnabled(prof.captions)}
+    {@const wordHlMode = prof.captions.highlightMode ?? "pill"}
+    {@const wordHlBg = prof.captions.highlightBg?.startsWith("#")
+      ? prof.captions.highlightBg
+      : prof.color.accentPrimary || "#F6C927"}
+    {@const wordHlText = prof.captions.highlightText?.startsWith("#")
+      ? prof.captions.highlightText
+      : contrastingHighlightInk(wordHlBg)}
+    {@const wordHlOpacity = prof.captions.highlightOpacity ?? 1}
+    {@const wordHlRadius = prof.captions.highlightRadius ?? 10}
     <div class="flex-1 overflow-y-auto p-3 space-y-4 text-xs">
       <div class="space-y-2">
         <div class="flex items-center justify-between gap-2">
@@ -2102,6 +2160,20 @@
         </div>
 
         <div class="space-y-1 block">
+          <span class="text-[11px] text-zinc-400 block">Caption Animation</span>
+          <Select
+            size="xs"
+            value={prof.captions.animation || "fade-slide"}
+            options={CAPTION_ANIM_SELECT_OPTIONS}
+            onchange={(v) => {
+              editor.mutateActiveProfile((p) => {
+                p.captions.animation = v as CaptionAnimationMode;
+              });
+            }}
+          />
+        </div>
+
+        <div class="space-y-1 block">
           <span class="text-[11px] text-zinc-400 block">Caption Font Family</span>
           <FontPicker
             size="xs"
@@ -2155,8 +2227,6 @@
                 const v = (e.currentTarget as HTMLInputElement).value;
                 editor.mutateActiveProfile((p) => {
                   p.color.accentPrimary = v;
-                  p.captions.highlightBg = v;
-                  p.captions.highlightText = v;
                 });
               }}
               class="w-full h-7 rounded bg-zinc-900 border border-white/15 cursor-pointer"
@@ -2190,6 +2260,138 @@
               class="w-full h-7 rounded bg-zinc-900 border border-white/15 cursor-pointer"
             />
           </label>
+        </div>
+
+        <!-- Spoken Word Highlight Window (available in all profiles) -->
+        <div class="p-2.5 rounded-lg bg-black/25 border border-white/8 space-y-2.5">
+          <label
+            class="flex items-center justify-between gap-2 cursor-pointer"
+            title="Highlight each spoken caption word with a customizable window across any profile"
+          >
+            <span class="text-[11px] font-medium text-zinc-200">Word Highlight Window</span>
+            <input
+              type="checkbox"
+              class="accent-amber-400"
+              checked={wordHlOn}
+              onchange={(e) => {
+                const checked = (e.currentTarget as HTMLInputElement).checked;
+                editor.mutateActiveProfile((p) => {
+                  p.captions.wordHighlightEnabled = checked;
+                  if (checked) {
+                    if (!p.captions.highlightMode || p.captions.highlightMode === "color") {
+                      p.captions.highlightMode = "pill";
+                    }
+                    const bg = p.captions.highlightBg || p.color.accentPrimary || "#F6C927";
+                    p.captions.highlightBg = bg;
+                    if (
+                      !p.captions.highlightText ||
+                      p.captions.highlightText.toLowerCase() === bg.toLowerCase()
+                    ) {
+                      p.captions.highlightText = contrastingHighlightInk(bg);
+                    }
+                    if (typeof p.captions.highlightOpacity !== "number") {
+                      p.captions.highlightOpacity = 1;
+                    }
+                  }
+                });
+              }}
+            />
+          </label>
+
+          {#if wordHlOn}
+            <div class="space-y-2 pt-1.5 border-t border-white/6">
+              <div class="space-y-1">
+                <span class="text-[10px] text-zinc-400 block">Highlight Style</span>
+                <Select
+                  size="xs"
+                  value={wordHlMode}
+                  options={CAPTION_HIGHLIGHT_MODE_OPTIONS}
+                  onchange={(v) => {
+                    editor.mutateActiveProfile((p) => {
+                      p.captions.highlightMode = v as CaptionHighlightMode;
+                    });
+                  }}
+                />
+              </div>
+
+              <div class="grid grid-cols-2 gap-2">
+                <label class="space-y-1">
+                  <span class="text-[10px] text-zinc-400">Bg Color</span>
+                  <input
+                    type="color"
+                    value={wordHlBg}
+                    oninput={(e) => {
+                      const v = (e.currentTarget as HTMLInputElement).value;
+                      editor.mutateActiveProfile((p) => {
+                        p.captions.highlightBg = v;
+                      });
+                    }}
+                    class="w-full h-7 rounded bg-zinc-900 border border-white/15 cursor-pointer"
+                  />
+                </label>
+                <label class="space-y-1">
+                  <span class="text-[10px] text-zinc-400">Text Color</span>
+                  <input
+                    type="color"
+                    value={wordHlText}
+                    oninput={(e) => {
+                      const v = (e.currentTarget as HTMLInputElement).value;
+                      editor.mutateActiveProfile((p) => {
+                        p.captions.highlightText = v;
+                      });
+                    }}
+                    class="w-full h-7 rounded bg-zinc-900 border border-white/15 cursor-pointer"
+                  />
+                </label>
+              </div>
+
+              {#if wordHlMode !== "color"}
+                <label class="space-y-1 block">
+                  <div class="flex justify-between text-[10px] text-zinc-400">
+                    <span>Bg Opacity</span>
+                    <span class="mono-num">{Math.round(wordHlOpacity * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0"
+                    max="1"
+                    step="0.02"
+                    value={wordHlOpacity}
+                    oninput={(e) => {
+                      const v = Number((e.currentTarget as HTMLInputElement).value);
+                      editor.mutateActiveProfile((p) => {
+                        p.captions.highlightOpacity = v;
+                      });
+                    }}
+                    class="w-full accent-amber-400"
+                  />
+                </label>
+              {/if}
+
+              {#if wordHlMode === "pill"}
+                <label class="space-y-1 block">
+                  <div class="flex justify-between text-[10px] text-zinc-400">
+                    <span>Corner Radius</span>
+                    <span class="mono-num">{Math.round(wordHlRadius)}px</span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0"
+                    max="28"
+                    step="1"
+                    value={wordHlRadius}
+                    oninput={(e) => {
+                      const v = Number((e.currentTarget as HTMLInputElement).value);
+                      editor.mutateActiveProfile((p) => {
+                        p.captions.highlightRadius = v;
+                      });
+                    }}
+                    class="w-full accent-amber-400"
+                  />
+                </label>
+              {/if}
+            </div>
+          {/if}
         </div>
         <div class="space-y-2 pt-2 border-t border-white/6">
           <div class="flex items-center justify-between">

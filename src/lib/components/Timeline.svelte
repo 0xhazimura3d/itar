@@ -13,6 +13,7 @@
     Music,
     Plus,
     Scissors,
+    Shuffle,
     Trash2,
     Type,
     Unlock,
@@ -730,6 +731,18 @@
         <Type class="w-3.5 h-3.5 text-sky-400" />
         <span>+ Caption</span>
       </button>
+
+      {#if editor.episode?.activeAudioPath}
+        <button
+          class="px-2 py-1 rounded bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/30 text-violet-200 flex items-center gap-1 cursor-pointer disabled:opacity-40 transition"
+          disabled={editor.fillingRandomVideos}
+          onclick={() => editor.pickAndFillRandomVideos()}
+          title="Fill timeline with random videos from a folder matching the audio track"
+        >
+          <Shuffle class="w-3.5 h-3.5 text-violet-300" />
+          <span>{editor.fillingRandomVideos ? "Filling..." : "Random Fill"}</span>
+        </button>
+      {/if}
 
       <span class="text-zinc-700 mx-1">|</span>
 
