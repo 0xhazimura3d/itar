@@ -232,7 +232,7 @@ class EditorStore {
   dependencyBannerDismissed = $state(false);
 
   // Startup & manual update checking (hybrid Tauri signed updater + GitHub Releases fallback)
-  appVersion = $state("0.2.2");
+  appVersion = $state("0.2.3");
   updateInfo = $state<UpdateCheckResult | null>(null);
   nativeUpdate = $state<Update | null>(null);
   checkingUpdates = $state(false);
