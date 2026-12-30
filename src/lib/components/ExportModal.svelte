@@ -725,78 +725,78 @@
 {#if editor.exportModalOpen}
   <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
   <div
-    class="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
+    class="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
     onclick={(e) => {
       if (e.target === e.currentTarget && !editor.exportProgress.running) {
         editor.exportModalOpen = false;
       }
     }}
   >
-    <div class="w-full max-w-lg bg-[#161922] border border-white/15 rounded-xl shadow-2xl overflow-hidden">
-      <div class="px-5 py-3.5 bg-[#11131a] border-b border-white/10 flex items-center justify-between">
+    <div class="w-full max-w-lg bg-[#19191b] border border-[#ededed]/[0.12] rounded-2xl shadow-[0_16px_48px_rgba(0,0,0,0.65)] overflow-hidden">
+      <div class="px-6 py-4 bg-[#141415] border-b border-[#ededed]/[0.08] flex items-center justify-between">
         <div class="flex items-center gap-2">
-          <Download class="w-4 h-4 text-amber-400" />
-          <h2 class="text-sm font-bold text-white">Export MP4 (Fast Pipelined + FFmpeg)</h2>
+          <Download class="w-4 h-4 text-[#a1a1a6]" strokeWidth={1.6} />
+          <h2 class="text-sm font-medium text-[#ededed]">Export MP4</h2>
         </div>
         {#if !editor.exportProgress.running}
           <button
-            class="p-1 rounded hover:bg-white/10 text-zinc-400 hover:text-white cursor-pointer"
+            class="w-7 h-7 flex items-center justify-center rounded-md hover:bg-[#232325] text-[#85858b] hover:text-[#ededed] transition-colors duration-150 cursor-pointer"
             onclick={() => (editor.exportModalOpen = false)}
           >
-            <X class="w-4 h-4" />
+            <X class="w-4 h-4" strokeWidth={1.6} />
           </button>
         {/if}
       </div>
 
-      <div class="p-5 space-y-4 text-xs">
+      <div class="p-6 space-y-5 text-xs">
         <!-- Quality Selector -->
-        <div class="space-y-1.5">
-          <span class="text-zinc-400 block">Render Quality Preset</span>
+        <div class="space-y-2">
+          <span class="text-[#a1a1a6] font-medium block">Quality preset</span>
           <div class="grid grid-cols-3 gap-2">
             {#each [
-              { id: "draft", title: "Draft (Fast)", desc: "50% res · CQ/CRF 26" },
-              { id: "looks", title: "Looks (Balanced)", desc: "100% res · CQ/CRF 21" },
-              { id: "delivery", title: "Delivery (Master)", desc: "100% res · CQ/CRF 17" }
+              { id: "draft", title: "Draft", desc: "50% · CRF 26" },
+              { id: "looks", title: "Balanced", desc: "100% · CRF 21" },
+              { id: "delivery", title: "Delivery", desc: "100% · CRF 17" }
             ] as q}
               <button
                 disabled={editor.exportProgress.running}
-                class="p-2.5 rounded-lg border text-left transition cursor-pointer disabled:opacity-50 {quality === q.id
-                  ? 'bg-amber-400/15 border-amber-400 text-amber-100'
-                  : 'bg-zinc-900 border-white/10 text-zinc-400 hover:border-white/25'}"
+                class="p-3 rounded-xl border text-left transition-colors duration-150 cursor-pointer disabled:opacity-50 {quality === q.id
+                  ? 'bg-[#232325] border-[#f0be2e]/60 text-[#ededed]'
+                  : 'bg-[#141415] border-[#ededed]/[0.08] text-[#a1a1a6] hover:border-[#ededed]/[0.18]'}"
                 onclick={() => selectQuality(q.id as "draft" | "looks" | "delivery")}
               >
-                <div class="font-semibold text-xs">{q.title}</div>
-                <div class="text-[10px] opacity-75 mt-0.5">{q.desc}</div>
+                <div class="font-medium text-xs text-[#ededed]">{q.title}</div>
+                <div class="text-[11px] text-[#85858b] mono-num mt-0.5">{q.desc}</div>
               </button>
             {/each}
           </div>
         </div>
 
         <!-- Hardware Acceleration Toggle -->
-        <div class="px-3 py-2 rounded-lg bg-black/30 border border-white/8 flex items-center justify-between gap-3">
-          <div class="flex items-center gap-2 min-w-0">
+        <div class="px-3 py-2.5 rounded-xl bg-[#141415] border border-[#ededed]/[0.08] flex items-center justify-between gap-3">
+          <div class="flex items-center gap-2.5 min-w-0">
             {#if hwInfo?.available && useHardwareEncoder}
-              <Zap class="w-4 h-4 text-amber-400 shrink-0" />
+              <Zap class="w-4 h-4 text-[#f0be2e] shrink-0" strokeWidth={1.6} />
             {:else}
-              <Cpu class="w-4 h-4 text-zinc-400 shrink-0" />
+              <Cpu class="w-4 h-4 text-[#85858b] shrink-0" strokeWidth={1.6} />
             {/if}
             <div class="min-w-0">
-              <div class="text-zinc-200 font-medium flex items-center gap-1.5">
-                <span>Hardware Acceleration</span>
+              <div class="text-[#ededed] font-medium flex items-center gap-2">
+                <span>Hardware acceleration</span>
                 {#if hwInfo?.available}
-                  <span class="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 text-[10px] mono-num">
+                  <span class="px-1.5 py-0.5 rounded bg-[#19191b] border border-[#ededed]/[0.1] text-[#4cc38a] text-[11px] mono-num">
                     {hwInfo.label}
                   </span>
                 {:else if hwInfo}
-                  <span class="px-1.5 py-0.5 rounded bg-white/6 text-zinc-400 text-[10px] mono-num">
+                  <span class="px-1.5 py-0.5 rounded bg-[#19191b] border border-[#ededed]/[0.08] text-[#85858b] text-[11px] mono-num">
                     CPU libx264
                   </span>
                 {/if}
               </div>
-              <div class="text-[10px] text-zinc-500 truncate">
+              <div class="text-[11px] text-[#85858b] truncate mt-0.5">
                 {hwInfo?.available
-                  ? "GPU H.264 encoding + batch clip decode + pipelined transfer"
-                  : "Batch clip decode + multi-threaded CPU libx264 + pipelined transfer"}
+                  ? "GPU H.264 encoding with pipelined frame transfer"
+                  : "Multi-threaded CPU H.264 encoding"}
               </div>
             </div>
           </div>
@@ -804,7 +804,7 @@
             <input
               type="checkbox"
               disabled={editor.exportProgress.running}
-              class="accent-amber-400 cursor-pointer shrink-0"
+              class="accent-[#f0be2e] cursor-pointer shrink-0"
               checked={useHardwareEncoder}
               onchange={(e) => {
                 useHardwareEncoder = (e.currentTarget as HTMLInputElement).checked;
@@ -816,25 +816,25 @@
 
         <!-- Save Location & Output Filename -->
         <div class="space-y-3">
-          <div class="space-y-1">
+          <div class="space-y-1.5">
             <div class="flex items-center justify-between">
-              <span class="text-zinc-400">Save Location</span>
+              <span class="text-[#a1a1a6] font-medium">Save location</span>
               {#if customOutputDir}
                 <button
                   type="button"
                   disabled={editor.exportProgress.running}
-                  class="text-[11px] text-zinc-400 hover:text-amber-300 flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                  class="text-[11px] text-[#85858b] hover:text-[#ededed] flex items-center gap-1 cursor-pointer disabled:opacity-40 transition-colors duration-150"
                   onclick={resetToProjectFolder}
                   title="Reset to project 07_exports/ folder"
                 >
-                  <RotateCcw class="w-3 h-3" />
-                  <span>Use Project Folder</span>
+                  <RotateCcw class="w-3 h-3" strokeWidth={1.6} />
+                  <span>Use project folder</span>
                 </button>
               {/if}
             </div>
             <div class="flex items-center gap-2">
               <div
-                class="flex-1 min-w-0 bg-zinc-900 border border-white/15 rounded-md px-3 py-2 text-xs text-zinc-200 mono-num truncate"
+                class="flex-1 min-w-0 h-9 flex items-center bg-[#141415] border border-[#ededed]/[0.1] rounded-lg px-3 text-xs text-[#a1a1a6] mono-num truncate"
                 title={effectiveOutputDir}
               >
                 {effectiveOutputDir || "Default project folder"}
@@ -842,46 +842,46 @@
               <button
                 type="button"
                 disabled={editor.exportProgress.running}
-                class="px-3 py-2 rounded-md bg-white/8 hover:bg-white/14 border border-white/12 text-zinc-100 text-xs font-medium flex items-center gap-1.5 shrink-0 cursor-pointer transition disabled:opacity-40"
+                class="h-9 px-3 rounded-lg bg-[#232325] hover:bg-[#2b2b2e] border border-[#ededed]/[0.1] text-[#ededed] text-xs font-medium flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors duration-150 disabled:opacity-40"
                 onclick={pickOutputFolder}
               >
-                <FolderOpen class="w-3.5 h-3.5 text-amber-400" />
-                <span>Browse...</span>
+                <FolderOpen class="w-3.5 h-3.5 text-[#a1a1a6]" strokeWidth={1.6} />
+                <span>Browse</span>
               </button>
             </div>
           </div>
 
-          <div class="space-y-1">
-            <label class="text-zinc-400 block" for="exp-name">Output Filename</label>
+          <div class="space-y-1.5">
+            <label class="text-[#a1a1a6] font-medium block" for="exp-name">Output filename</label>
             <input
               id="exp-name"
               type="text"
               disabled={editor.exportProgress.running}
-              class="w-full bg-zinc-900 border border-white/15 rounded-md px-3 py-2 text-xs text-white mono-num outline-none focus:border-amber-400 disabled:opacity-50"
+              class="w-full h-9 bg-[#141415] border border-[#ededed]/[0.1] rounded-lg px-3 text-xs text-[#ededed] mono-num outline-none focus:border-[#f0be2e]/60 disabled:opacity-50"
               bind:value={customFilename}
             />
           </div>
         </div>
 
         <!-- Summary Specs -->
-        <div class="grid grid-cols-3 gap-2 p-3 rounded-lg bg-black/30 border border-white/8 mono-num text-[11px]">
+        <div class="grid grid-cols-3 gap-3 p-3 rounded-xl bg-[#141415] border border-[#ededed]/[0.08] mono-num text-xs">
           <div>
-            <div class="text-zinc-500 text-[10px]">Resolution</div>
-            <div class="text-zinc-200">
+            <div class="text-[#85858b] text-[11px] font-sans">Resolution</div>
+            <div class="text-[#ededed] mt-0.5">
               {quality === "draft"
                 ? `${Math.round(editor.canvasSize.width / 2)}×${Math.round(editor.canvasSize.height / 2)}`
                 : `${editor.canvasSize.width}×${editor.canvasSize.height}`}
             </div>
           </div>
           <div>
-            <div class="text-zinc-500 text-[10px]">Duration</div>
-            <div class="text-zinc-200">
-              {editor.duration >= 60 ? formatHumanDuration(editor.duration) : `${editor.duration.toFixed(1)}s`} @ {editor.canvasSize.fps}fps
+            <div class="text-[#85858b] text-[11px] font-sans">Duration</div>
+            <div class="text-[#ededed] mt-0.5">
+              {editor.duration >= 60 ? formatHumanDuration(editor.duration) : `${editor.duration.toFixed(1)}s`} · {editor.canvasSize.fps}fps
             </div>
           </div>
           <div>
-            <div class="text-zinc-500 text-[10px]">Audio Mix</div>
-            <div class="text-zinc-200">
+            <div class="text-[#85858b] text-[11px] font-sans">Audio mix</div>
+            <div class="text-[#ededed] mt-0.5">
               {[
                 editor.episode?.activeAudioPath ? "VO" : "",
                 editor.storyboard?.settings.enableBgm && editor.storyboard.settings.bgmFile ? "BGM" : "",
@@ -895,10 +895,10 @@
 
         <!-- Progress UI -->
         {#if editor.exportProgress.running}
-          <div class="space-y-2 p-3 rounded-lg bg-amber-500/10 border border-amber-500/30">
-            <div class="flex items-center justify-between gap-2 text-amber-200">
-              <span class="flex items-center gap-1.5 font-medium truncate">
-                <Loader2 class="w-3.5 h-3.5 animate-spin shrink-0" />
+          <div class="space-y-2 p-3 rounded-xl bg-[#141415] border border-[#f0be2e]/35">
+            <div class="flex items-center justify-between gap-2 text-[#ededed]">
+              <span class="flex items-center gap-2 font-medium truncate">
+                <Loader2 class="w-3.5 h-3.5 animate-spin text-[#f0be2e] shrink-0" />
                 {#if prepStatus}
                   {prepStatus}
                 {:else}
@@ -906,44 +906,43 @@
                 {/if}
               </span>
               {#if prepStatus}
-                <span class="mono-num shrink-0 text-amber-200/80">
+                <span class="mono-num shrink-0 text-[#a1a1a6]">
                   {formatHumanDuration(liveElapsedSec)}
                 </span>
               {:else}
-                <span class="mono-num shrink-0">
-                  {pct}% · {editor.exportProgress.fps} fps · {formatHumanDuration(liveElapsedSec)} · ETA {formatHumanDuration(editor.exportProgress.etaSec)}
+                <span class="mono-num shrink-0 text-[#a1a1a6]">
+                  {pct}% · {editor.exportProgress.fps} fps · ETA {formatHumanDuration(editor.exportProgress.etaSec)}
                 </span>
               {/if}
             </div>
-            <div class="w-full h-2 rounded-full bg-black/50 overflow-hidden">
+            <div class="w-full h-1.5 rounded-full bg-[#ededed]/[0.08] overflow-hidden">
               <div
-                class="h-full bg-amber-400 transition-all duration-150"
+                class="h-full bg-[#f0be2e] transition-[width] duration-150"
                 style:width={`${prepStatus ? 100 : pct}%`}
-                class:animate-pulse={Boolean(prepStatus)}
               ></div>
             </div>
           </div>
         {:else if editor.exportProgress.outputPath}
-          <div class="p-3 rounded-lg bg-emerald-500/15 border border-emerald-500/35 text-emerald-200 flex items-start justify-between gap-3">
-            <div class="flex items-start gap-2 min-w-0">
-              <CheckCircle2 class="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+          <div class="p-3 rounded-xl bg-[#141c17] border border-[#4cc38a]/30 text-[#ededed] flex items-start justify-between gap-3">
+            <div class="flex items-start gap-2.5 min-w-0">
+              <CheckCircle2 class="w-4 h-4 text-[#4cc38a] shrink-0 mt-0.5" strokeWidth={1.6} />
               <div class="min-w-0 space-y-0.5">
-                <div class="font-semibold">
-                  Render Complete ({lastSizeMb ?? "?"} MB{#if lastElapsedSec !== null} in {formatHumanDuration(lastElapsedSec)}{/if})
+                <div class="font-medium">
+                  Render complete ({lastSizeMb ?? "?"} MB{#if lastElapsedSec !== null} in {formatHumanDuration(lastElapsedSec)}{/if})
                 </div>
-                <div class="text-[11px] text-emerald-300/80 break-all mono-num">
+                <div class="text-[11px] text-[#a1a1a6] break-all mono-num">
                   {editor.exportProgress.outputPath}
                 </div>
                 {#if repeatedFramesCount > 0}
-                  <div class="text-[10px] text-emerald-300/70">
-                    Fast-repeated {repeatedFramesCount} unchanged static frames (0 bytes transferred)
+                  <div class="text-[11px] text-[#85858b]">
+                    Reused {repeatedFramesCount} unchanged static frames
                   </div>
                 {/if}
               </div>
             </div>
             <button
               type="button"
-              class="px-2.5 py-1 rounded-md bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-100 text-[11px] font-medium flex items-center gap-1.5 shrink-0 cursor-pointer transition"
+              class="h-7 px-2.5 rounded-md bg-[#232325] hover:bg-[#2b2b2e] border border-[#ededed]/[0.1] text-[#ededed] text-xs font-medium flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors duration-150"
               onclick={() => {
                 if (editor.exportProgress.outputPath) {
                   void api.openFolder(editor.exportProgress.outputPath).catch((e) => {
@@ -952,42 +951,42 @@
                 }
               }}
             >
-              <FolderOpen class="w-3.5 h-3.5" />
-              <span>Open Folder</span>
+              <FolderOpen class="w-3.5 h-3.5 text-[#a1a1a6]" strokeWidth={1.6} />
+              <span>Open folder</span>
             </button>
           </div>
         {:else if editor.exportProgress.error}
-          <div class="p-3 rounded-lg bg-rose-500/15 border border-rose-500/35 text-rose-200 flex items-start gap-2">
-            <XCircle class="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-            <div class="text-[11px] break-words">{editor.exportProgress.error}</div>
+          <div class="p-3 rounded-xl bg-[#1f1516] border border-[#e5484d]/30 text-[#ededed] flex items-start gap-2.5">
+            <XCircle class="w-4 h-4 text-[#e5484d] shrink-0 mt-0.5" strokeWidth={1.6} />
+            <div class="text-[11px] text-[#a1a1a6] break-words">{editor.exportProgress.error}</div>
           </div>
         {/if}
+      </div>
 
-        <!-- Footer Actions -->
-        <div class="flex justify-end gap-2 pt-2">
-          {#if editor.exportProgress.running}
-            <button
-              class="px-4 py-1.5 rounded-md bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-200 font-medium cursor-pointer"
-              onclick={() => (cancelRequested = true)}
-            >
-              Cancel Render
-            </button>
-          {:else}
-            <button
-              class="px-3 py-1.5 rounded-md bg-white/5 hover:bg-white/10 text-zinc-300 cursor-pointer"
-              onclick={() => (editor.exportModalOpen = false)}
-            >
-              Close
-            </button>
-            <button
-              class="px-5 py-1.5 rounded-md bg-amber-400 hover:bg-amber-300 text-zinc-950 font-semibold flex items-center gap-1.5 cursor-pointer shadow"
-              onclick={startRender}
-            >
-              <Download class="w-3.5 h-3.5" />
-              <span>Start Render</span>
-            </button>
-          {/if}
-        </div>
+      <!-- Footer Actions -->
+      <div class="px-6 py-4 bg-[#141415] border-t border-[#ededed]/[0.08] flex justify-end gap-2">
+        {#if editor.exportProgress.running}
+          <button
+            class="h-9 px-4 rounded-lg bg-[#1f1516] hover:bg-[#e5484d]/20 border border-[#e5484d]/35 text-[#e5484d] font-medium text-xs transition-colors duration-150 cursor-pointer"
+            onclick={() => (cancelRequested = true)}
+          >
+            Cancel render
+          </button>
+        {:else}
+          <button
+            class="h-9 px-3.5 rounded-lg bg-[#232325] hover:bg-[#2b2b2e] border border-[#ededed]/[0.08] text-xs text-[#ededed] transition-colors duration-150 cursor-pointer"
+            onclick={() => (editor.exportModalOpen = false)}
+          >
+            Close
+          </button>
+          <button
+            class="h-9 px-4 rounded-lg bg-[#f0be2e] hover:bg-[#f5cd54] text-[#0f0f10] font-semibold text-xs flex items-center gap-1.5 transition-colors duration-150 cursor-pointer"
+            onclick={startRender}
+          >
+            <Download class="w-3.5 h-3.5" strokeWidth={1.8} />
+            <span>Start render</span>
+          </button>
+        {/if}
       </div>
     </div>
   </div>

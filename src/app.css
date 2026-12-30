@@ -18,13 +18,38 @@
 
 :root {
   color-scheme: dark;
-  --bg-app: #0d0e11;
-  --bg-panel: #13151a;
-  --bg-surface: #1a1d24;
-  --bg-hover: #232732;
-  --border-subtle: rgba(255, 255, 255, 0.08);
-  --border-strong: rgba(255, 255, 255, 0.16);
-  --accent: #f5c518;
+  /* Graphite Neutral Ramp */
+  --bg-deep: #0f0f10;
+  --bg-app: #141415;
+  --bg-panel: #141415;
+  --bg-card: #19191b;
+  --bg-surface: #19191b;
+  --bg-raised: #232325;
+  --bg-hover: #2b2b2e;
+
+  /* Hairlines */
+  --border-subtle: rgba(237, 237, 237, 0.08);
+  --border-strong: rgba(237, 237, 237, 0.14);
+
+  /* Text Roles */
+  --text-primary: #ededed;
+  --text-secondary: #a1a1a6;
+  --text-muted: #85858b;
+
+  /* Itar Brass-Gold Accent */
+  --accent: #f0be2e;
+  --accent-hover: #f5cd54;
+  --accent-soft: rgba(240, 190, 46, 0.12);
+  --accent-border: rgba(240, 190, 46, 0.36);
+
+  /* Semantic */
+  --positive: #4cc38a;
+  --negative: #e5484d;
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-fast: 150ms;
+  --dur-med: 200ms;
 }
 
 * {
@@ -39,43 +64,45 @@ body,
   margin: 0;
   padding: 0;
   overflow: hidden;
+  background-color: var(--bg-deep);
+  color: var(--text-primary);
   font-family:
     Inter,
-    "Segoe UI",
     "Itar Arabic UI",
     "Tajawal",
+    "IBM Plex Sans Arabic",
     "Cairo",
     "Almarai",
-    "Amiri",
-    "IBM Plex Sans Arabic",
     system-ui,
     -apple-system,
     BlinkMacSystemFont,
+    "Segoe UI",
     sans-serif;
 }
 
-/* Crisp thin studio scrollbars */
+/* Studio scrollbars on graphite ramp */
 ::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #0f1116;
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #2b303c;
-  border-radius: 4px;
+  background: rgba(237, 237, 237, 0.12);
+  border-radius: 3px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #3d4456;
+  background: rgba(237, 237, 237, 0.22);
 }
 
 .rtl-input {
   direction: rtl;
   unicode-bidi: plaintext;
+  letter-spacing: 0;
   font-feature-settings: "kern" 1, "liga" 1, "calt" 1;
 }
 
@@ -84,13 +111,32 @@ body,
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
-/* Cross-platform range sliders: thumb reaches exact 0%..100% edges cleanly */
+/* Tactile NLE keyboard shortcut keycaps */
+.kbd-cap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: #19191b;
+  border: 1px solid rgba(237, 237, 237, 0.12);
+  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.45);
+  color: #a1a1a6;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Cross-platform range sliders: quiet track, crisp brass thumb */
 input[type="range"] {
   -webkit-appearance: none;
   appearance: none;
   background: transparent;
   cursor: pointer;
-  height: 18px;
+  height: 16px;
   margin: 0;
   padding: 0;
   vertical-align: middle;
@@ -104,53 +150,52 @@ input[type="range"]::-webkit-slider-runnable-track {
   width: 100%;
   height: 4px;
   border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.14);
+  background: rgba(237, 237, 237, 0.14);
   border: 0;
 }
 
 input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 14px;
-  height: 14px;
+  width: 12px;
+  height: 12px;
   border-radius: 9999px;
-  background: #f5c518;
-  border: 2px solid #0d0e11;
-  margin-top: -5px;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
-  transition: transform 100ms ease, background-color 100ms ease;
+  background: #ededed;
+  border: 2px solid #0f0f10;
+  margin-top: -4px;
+  transition: transform 140ms var(--ease-out), background-color 140ms var(--ease-out);
 }
 
 input[type="range"]:hover::-webkit-slider-thumb {
-  transform: scale(1.12);
-  background: #fde047;
+  transform: scale(1.1);
+  background: var(--accent);
 }
 
 input[type="range"]:focus-visible::-webkit-slider-thumb {
-  box-shadow: 0 0 0 3px rgba(245, 197, 24, 0.35);
+  background: var(--accent);
+  box-shadow: 0 0 0 2px rgba(240, 190, 46, 0.35);
 }
 
 input[type="range"]::-moz-range-track {
   width: 100%;
   height: 4px;
   border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.14);
+  background: rgba(237, 237, 237, 0.14);
   border: 0;
 }
 
 input[type="range"]::-moz-range-thumb {
-  width: 14px;
-  height: 14px;
+  width: 12px;
+  height: 12px;
   border-radius: 9999px;
-  background: #f5c518;
-  border: 2px solid #0d0e11;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
-  transition: transform 100ms ease, background-color 100ms ease;
+  background: #ededed;
+  border: 2px solid #0f0f10;
+  transition: transform 140ms var(--ease-out), background-color 140ms var(--ease-out);
 }
 
 input[type="range"]:hover::-moz-range-thumb {
-  transform: scale(1.12);
-  background: #fde047;
+  transform: scale(1.1);
+  background: var(--accent);
 }
 
 /* Hide browser default spin buttons inside custom NumberInput */
@@ -163,4 +208,12 @@ input[type="number"].no-spin::-webkit-outer-spin-button {
 input[type="number"].no-spin {
   -moz-appearance: textfield;
   appearance: textfield;
+}
+
+/* Keyboard focus ring */
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible {
+  outline: 1px solid rgba(240, 190, 46, 0.6);
+  outline-offset: 1px;
 }

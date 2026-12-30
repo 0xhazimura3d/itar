@@ -5,9 +5,9 @@
     Download,
     ExternalLink,
     Loader2,
+    Package,
     RotateCw,
     ShieldCheck,
-    Sparkles,
     X
   } from "lucide-svelte";
   import { api } from "../api";
@@ -87,28 +87,28 @@
 {#if editor.updateModalOpen && info && info.status === "available"}
   <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
   <div
-    class="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
+    class="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
     onclick={(e) => {
       if (e.target === e.currentTarget) close();
     }}
   >
-    <div class="w-full max-w-lg bg-[#141720] border border-white/14 rounded-2xl shadow-2xl overflow-hidden">
+    <div class="w-full max-w-lg bg-[#19191b] border border-[#ededed]/[0.12] rounded-2xl shadow-[0_16px_48px_rgba(0,0,0,0.65)] overflow-hidden">
       <!-- Header -->
-      <div class="px-6 py-4 border-b border-white/8 bg-[#10131a] flex items-center justify-between gap-3">
+      <div class="px-6 py-4 border-b border-[#ededed]/[0.08] bg-[#141415] flex items-center justify-between gap-3">
         <div class="flex items-center gap-3 min-w-0">
-          <div class="w-9 h-9 rounded-xl bg-amber-400/15 border border-amber-400/30 flex items-center justify-center text-amber-300 shrink-0">
-            <ArrowUpCircle class="w-5 h-5" />
+          <div class="w-8 h-8 rounded-lg bg-[#19191b] border border-[#ededed]/[0.1] flex items-center justify-center text-[#f0be2e] shrink-0">
+            <ArrowUpCircle class="w-4 h-4" strokeWidth={1.6} />
           </div>
           <div class="min-w-0">
-            <h2 class="text-sm font-bold text-white truncate">
-              {info.releaseName || `Itar v${info.latestVersion} Available`}
+            <h2 class="text-sm font-medium text-[#ededed] truncate">
+              {info.releaseName || `Itar v${info.latestVersion} available`}
             </h2>
-            <div class="flex items-center gap-2 text-[11px] text-zinc-400">
+            <div class="flex items-center gap-2 text-[11px] text-[#85858b] mt-0.5">
               <span class="mono-num">v{info.currentVersion}</span>
-              <span class="text-amber-400">→</span>
-              <span class="mono-num text-amber-300 font-semibold">v{info.latestVersion}</span>
+              <span>→</span>
+              <span class="mono-num text-[#ededed] font-medium">v{info.latestVersion}</span>
               {#if formatDate(info.publishedAt)}
-                <span class="text-zinc-600">·</span>
+                <span>·</span>
                 <span>{formatDate(info.publishedAt)}</span>
               {/if}
             </div>
@@ -116,32 +116,32 @@
         </div>
         <button
           type="button"
-          class="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/8 transition cursor-pointer disabled:opacity-30"
+          class="w-7 h-7 flex items-center justify-center rounded-md text-[#85858b] hover:text-[#ededed] hover:bg-[#232325] transition-colors duration-150 cursor-pointer disabled:opacity-30"
           disabled={busy}
           onclick={close}
           title="Close (Esc)"
         >
-          <X class="w-4 h-4" />
+          <X class="w-4 h-4" strokeWidth={1.6} />
         </button>
       </div>
 
       <!-- Body -->
       <div class="p-6 space-y-4">
-        <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#0d0f15] border border-white/8 text-xs">
+        <div class="flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg bg-[#141415] border border-[#ededed]/[0.08] text-xs">
           {#if editor.nativeUpdate}
-            <span class="text-emerald-300 flex items-center gap-1.5">
-              <ShieldCheck class="w-3.5 h-3.5 shrink-0" />
-              <span>Signed in-app auto-update ready</span>
+            <span class="text-[#4cc38a] flex items-center gap-1.5">
+              <ShieldCheck class="w-3.5 h-3.5 shrink-0" strokeWidth={1.6} />
+              <span>Signed in-app update ready</span>
             </span>
-            <span class="text-zinc-400 mono-num text-[11px]">
+            <span class="text-[#85858b] mono-num text-[11px]">
               {packageLabel(info.packageKind)}
             </span>
           {:else}
-            <span class="text-zinc-400 flex items-center gap-1.5">
-              <Sparkles class="w-3.5 h-3.5 text-amber-300 shrink-0" />
-              <span>Matched package</span>
+            <span class="text-[#a1a1a6] flex items-center gap-1.5">
+              <Package class="w-3.5 h-3.5 text-[#85858b] shrink-0" strokeWidth={1.6} />
+              <span>Package</span>
             </span>
-            <span class="text-zinc-200 font-medium mono-num truncate max-w-[260px]" title={info.assetName || ""}>
+            <span class="text-[#ededed] font-medium mono-num truncate max-w-[260px]" title={info.assetName || ""}>
               {info.assetName || packageLabel(info.packageKind)}
             </span>
           {/if}
@@ -149,62 +149,62 @@
 
         {#if info.releaseNotes}
           <div class="space-y-1.5">
-            <div class="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-              What’s New
+            <div class="text-xs font-medium text-[#a1a1a6]">
+              Release notes
             </div>
-            <div class="max-h-52 overflow-y-auto rounded-xl bg-[#0d0f15] border border-white/10 p-3.5 text-xs text-zinc-300 leading-relaxed whitespace-pre-wrap">
+            <div class="max-h-52 overflow-y-auto rounded-xl bg-[#141415] border border-[#ededed]/[0.08] p-3.5 text-xs text-[#a1a1a6] leading-relaxed whitespace-pre-wrap">
               {info.releaseNotes}
             </div>
           </div>
         {:else}
-          <p class="text-xs text-zinc-400 leading-relaxed">
+          <p class="text-xs text-[#a1a1a6] leading-relaxed">
             A newer release of إطار — Itar is available on GitHub Releases.
           </p>
         {/if}
 
         <!-- Live Download / Install Progress -->
         {#if busy}
-          <div class="p-3 rounded-xl bg-amber-400/10 border border-amber-400/30 space-y-2">
-            <div class="flex items-center justify-between text-xs text-amber-200">
+          <div class="p-3 rounded-xl bg-[#141415] border border-[#f0be2e]/35 space-y-2">
+            <div class="flex items-center justify-between text-xs text-[#ededed]">
               <span class="flex items-center gap-2 font-medium">
-                <Loader2 class="w-3.5 h-3.5 animate-spin" />
+                <Loader2 class="w-3.5 h-3.5 text-[#f0be2e] animate-spin" />
                 {#if editor.updateInstallState === "downloading"}
-                  Downloading signed update...
+                  Downloading signed update
                 {:else if editor.updateInstallState === "installing"}
-                  Verifying signature & installing...
+                  Verifying signature and installing
                 {:else}
-                  Restarting Itar...
+                  Restarting Itar
                 {/if}
               </span>
               {#if editor.updateInstallState === "downloading" && editor.updateTotalBytes > 0}
-                <span class="mono-num text-[11px]">
+                <span class="mono-num text-[11px] text-[#a1a1a6]">
                   {formatMb(editor.updateDownloadedBytes)} / {formatMb(editor.updateTotalBytes)} ({progressPct}%)
                 </span>
               {/if}
             </div>
-            <div class="w-full h-1.5 rounded-full bg-black/50 overflow-hidden">
+            <div class="w-full h-1.5 rounded-full bg-[#ededed]/[0.08] overflow-hidden">
               <div
-                class="h-full bg-amber-400 transition-all duration-150"
+                class="h-full bg-[#f0be2e] transition-[width] duration-150"
                 style:width={`${editor.updateInstallState === "downloading" ? Math.max(4, progressPct) : 100}%`}
               ></div>
             </div>
           </div>
         {:else if editor.updateInstallState === "error" && editor.updateInstallError}
-          <div class="p-3 rounded-xl bg-rose-500/15 border border-rose-500/35 text-rose-200 text-xs flex items-start gap-2">
-            <AlertCircle class="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+          <div class="p-3 rounded-xl bg-[#1f1516] border border-[#e5484d]/30 text-[#ededed] text-xs flex items-start gap-2.5">
+            <AlertCircle class="w-4 h-4 text-[#e5484d] shrink-0 mt-0.5" strokeWidth={1.6} />
             <div class="min-w-0 space-y-0.5">
-              <div class="font-semibold">In-app update failed</div>
-              <div class="text-[11px] text-rose-300/90 break-words">{editor.updateInstallError}</div>
+              <div class="font-medium">Update failed</div>
+              <div class="text-[11px] text-[#a1a1a6] break-words">{editor.updateInstallError}</div>
             </div>
           </div>
         {/if}
       </div>
 
       <!-- Footer -->
-      <div class="px-6 py-3.5 bg-[#10131a] border-t border-white/8 flex flex-wrap items-center justify-between gap-2">
+      <div class="px-6 py-4 bg-[#141415] border-t border-[#ededed]/[0.08] flex flex-wrap items-center justify-between gap-2">
         <button
           type="button"
-          class="text-[11px] text-zinc-500 hover:text-zinc-300 transition cursor-pointer disabled:opacity-30"
+          class="text-xs text-[#85858b] hover:text-[#ededed] transition-colors duration-150 cursor-pointer disabled:opacity-30"
           disabled={busy}
           onclick={() => editor.skipCurrentUpdate()}
         >
@@ -215,33 +215,33 @@
           {#if info.releaseUrl}
             <button
               type="button"
-              class="px-3 py-2 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-zinc-300 flex items-center gap-1.5 transition cursor-pointer disabled:opacity-40"
+              class="h-9 px-3 rounded-lg bg-[#232325] hover:bg-[#2b2b2e] border border-[#ededed]/[0.08] text-xs text-[#ededed] flex items-center gap-1.5 transition-colors duration-150 cursor-pointer disabled:opacity-40"
               disabled={busy}
               onclick={() => openUrl(info.releaseUrl)}
             >
-              <ExternalLink class="w-3.5 h-3.5" />
-              <span>Release Page</span>
+              <ExternalLink class="w-3.5 h-3.5 text-[#a1a1a6]" strokeWidth={1.6} />
+              <span>Release page</span>
             </button>
           {/if}
 
           {#if editor.nativeUpdate}
             <button
               type="button"
-              class="px-4 py-2 rounded-lg bg-amber-400 hover:bg-amber-300 text-zinc-950 font-semibold text-xs flex items-center gap-1.5 shadow-lg shadow-amber-500/15 transition cursor-pointer disabled:opacity-40"
+              class="h-9 px-4 rounded-lg bg-[#f0be2e] hover:bg-[#f5cd54] text-[#0f0f10] font-semibold text-xs flex items-center gap-1.5 transition-colors duration-150 cursor-pointer disabled:opacity-40"
               disabled={busy}
               onclick={() => void editor.installNativeUpdate()}
             >
-              <RotateCw class="w-3.5 h-3.5 {busy ? 'animate-spin' : ''}" />
-              <span>{busy ? "Updating..." : "Install & Restart"}</span>
+              <RotateCw class="w-3.5 h-3.5 {busy ? 'animate-spin' : ''}" strokeWidth={1.8} />
+              <span>{busy ? "Updating" : "Install & restart"}</span>
             </button>
           {:else}
             <button
               type="button"
-              class="px-4 py-2 rounded-lg bg-amber-400 hover:bg-amber-300 text-zinc-950 font-semibold text-xs flex items-center gap-1.5 shadow-lg shadow-amber-500/15 transition cursor-pointer"
+              class="h-9 px-4 rounded-lg bg-[#f0be2e] hover:bg-[#f5cd54] text-[#0f0f10] font-semibold text-xs flex items-center gap-1.5 transition-colors duration-150 cursor-pointer"
               onclick={() => openUrl(info.downloadUrl || info.releaseUrl)}
             >
-              <Download class="w-3.5 h-3.5" />
-              <span>Download Update</span>
+              <Download class="w-3.5 h-3.5" strokeWidth={1.8} />
+              <span>Download update</span>
             </button>
           {/if}
         </div>

@@ -119,30 +119,30 @@
   }
 
   let heightClass = $derived(
-    size === "xs" ? "h-7 text-xs" : size === "md" ? "h-9 text-xs" : "h-8 text-xs"
+    size === "xs" ? "h-7 text-xs rounded-md" : size === "md" ? "h-9 text-xs rounded-lg" : "h-8 text-xs rounded-lg"
   );
   let btnPad = $derived(size === "xs" ? "w-6" : "w-7");
 </script>
 
 <div class="space-y-1 {extraClass}">
   {#if label}
-    <label class="text-[11px] text-zinc-400 block truncate" for={id}>{label}</label>
+    <label class="text-[11px] text-[#a1a1a6] block truncate" for={id}>{label}</label>
   {/if}
   <div
-    class="flex items-stretch bg-[#151821] border rounded-md overflow-hidden transition {heightClass} {focused
-      ? 'border-amber-400/80 ring-1 ring-amber-400/25 bg-[#191d28]'
-      : 'border-white/12 hover:border-white/22'} {disabled ? 'opacity-45 pointer-events-none' : ''}"
-    title={title || (label ? `${label} (Shift+Arrow for 10×)` : "Type a number or use arrows (Shift for 10×)")}
+    class="flex items-stretch bg-[#19191b] border overflow-hidden transition-colors duration-150 {heightClass} {focused
+      ? 'border-[#f0be2e]/60 bg-[#232325]'
+      : 'border-[#ededed]/[0.1] hover:border-[#ededed]/[0.16]'} {disabled ? 'opacity-45 pointer-events-none' : ''}"
+    title={title || (label ? `${label} (Shift+Arrow for 10x)` : "Type a number or use arrows (Shift for 10x)")}
   >
     <button
       type="button"
       tabindex="-1"
       {disabled}
-      class="{btnPad} shrink-0 flex items-center justify-center text-zinc-400 hover:text-amber-300 hover:bg-white/6 border-r border-white/8 transition cursor-pointer"
+      class="{btnPad} shrink-0 flex items-center justify-center text-[#85858b] hover:text-[#ededed] hover:bg-[#232325] border-r border-[#ededed]/[0.08] transition-colors duration-150 cursor-pointer"
       onclick={(e) => stepBy(-1, e.shiftKey ? 10 : 1)}
       aria-label="Decrease value"
     >
-      <Minus class="w-3 h-3" />
+      <Minus class="w-3 h-3" strokeWidth={1.6} />
     </button>
 
     <div class="flex-1 min-w-0 flex items-center px-1.5 gap-1">
@@ -156,10 +156,10 @@
         oninput={onInput}
         onblur={onBlur}
         onkeydown={onKeyDown}
-        class="w-full min-w-0 bg-transparent text-zinc-100 mono-num text-center outline-none no-spin"
+        class="w-full min-w-0 bg-transparent text-[#ededed] mono-num text-center outline-none no-spin"
       />
       {#if unit}
-        <span class="text-[10px] text-zinc-500 mono-num shrink-0 select-none">{unit}</span>
+        <span class="text-[11px] text-[#85858b] mono-num shrink-0 select-none">{unit}</span>
       {/if}
     </div>
 
@@ -167,11 +167,11 @@
       type="button"
       tabindex="-1"
       {disabled}
-      class="{btnPad} shrink-0 flex items-center justify-center text-zinc-400 hover:text-amber-300 hover:bg-white/6 border-l border-white/8 transition cursor-pointer"
+      class="{btnPad} shrink-0 flex items-center justify-center text-[#85858b] hover:text-[#ededed] hover:bg-[#232325] border-l border-[#ededed]/[0.08] transition-colors duration-150 cursor-pointer"
       onclick={(e) => stepBy(1, e.shiftKey ? 10 : 1)}
       aria-label="Increase value"
     >
-      <Plus class="w-3 h-3" />
+      <Plus class="w-3 h-3" strokeWidth={1.6} />
     </button>
   </div>
 </div>

@@ -187,8 +187,8 @@
 </script>
 
 <div
-  class="w-screen h-screen flex flex-col bg-[#0d0e11] text-zinc-100 overflow-hidden {windowChrome.isTauri && !windowChrome.isMaximized
-    ? 'ring-1 ring-inset ring-white/12'
+  class="w-screen h-screen flex flex-col bg-[#0f0f10] text-[#ededed] overflow-hidden {windowChrome.isTauri && !windowChrome.isMaximized
+    ? 'ring-1 ring-inset ring-[#ededed]/[0.1]'
     : ''}"
 >
   <WindowResizeHandles />
@@ -213,7 +213,7 @@
     <!-- Resizable Horizontal Splitter -->
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div
-      class="h-1.5 bg-[#0a0b0e] hover:bg-amber-400/50 cursor-ns-resize transition-colors shrink-0 border-t border-white/8"
+      class="h-1 bg-[#0f0f10] hover:bg-[#f0be2e]/60 cursor-ns-resize transition-colors duration-150 shrink-0 border-t border-[#ededed]/[0.08]"
       onpointerdown={startTimelineResize}
       title="Drag to resize timeline height"
     ></div>
@@ -224,21 +224,21 @@
     </div>
 
     <!-- Studio Status Footer -->
-    <footer class="h-6 px-3 bg-[#0a0c10] border-t border-white/8 flex items-center justify-between text-[11px] text-zinc-500 shrink-0 select-none">
-      <div class="flex items-center gap-3 truncate">
-        <span class="text-zinc-300">{editor.statusMessage}</span>
+    <footer class="h-7 px-3 bg-[#0f0f10] border-t border-[#ededed]/[0.08] flex items-center justify-between text-[11px] text-[#85858b] shrink-0 select-none">
+      <div class="flex items-center gap-2 truncate">
+        <span class="text-[#a1a1a6] truncate">{editor.statusMessage}</span>
         {#if editor.loading}
-          <span class="text-amber-400">Loading...</span>
+          <span class="text-[#f0be2e] shrink-0">Loading</span>
         {/if}
       </div>
-      <div class="hidden md:flex items-center gap-3 text-[10px] mono-num">
-        <span>Space: Play</span>
-        <span>←/→: Frame (Alt: 1ms)</span>
-        <span>A: Add Scene</span>
-        <span>S: Split</span>
-        <span>M: Merge</span>
-        <span>N: Snap</span>
-        <span>Ctrl+S: Save</span>
+      <div class="hidden lg:flex items-center gap-3 text-[11px] text-[#85858b]">
+        <span class="flex items-center gap-1"><kbd class="kbd-cap">Space</kbd> Play</span>
+        <span class="flex items-center gap-1"><kbd class="kbd-cap">←</kbd><kbd class="kbd-cap">→</kbd> Frame</span>
+        <span class="flex items-center gap-1"><kbd class="kbd-cap">A</kbd> Scene</span>
+        <span class="flex items-center gap-1"><kbd class="kbd-cap">S</kbd> Split</span>
+        <span class="flex items-center gap-1"><kbd class="kbd-cap">M</kbd> Merge</span>
+        <span class="flex items-center gap-1"><kbd class="kbd-cap">N</kbd> Snap</span>
+        <span class="flex items-center gap-1"><kbd class="kbd-cap">Ctrl+S</kbd> Save</span>
       </div>
     </footer>
 

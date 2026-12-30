@@ -15,12 +15,12 @@
 
 {#if windowChrome.isTauri}
   <div
-    class="flex items-stretch h-full shrink-0 border-l border-white/10 ml-1 {className}"
+    class="flex items-stretch h-full shrink-0 border-l border-[#ededed]/[0.08] ml-1 {className}"
     data-no-drag
   >
     <button
       type="button"
-      class="w-10 h-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 active:bg-white/15 transition-colors cursor-pointer"
+      class="w-10 h-full flex items-center justify-center text-[#85858b] hover:text-[#ededed] hover:bg-[#ededed]/[0.08] active:bg-[#ededed]/[0.12] transition-colors duration-150 cursor-pointer"
       onclick={() => minimizeWindow()}
       title="Minimize"
       aria-label="Minimize window"
@@ -32,7 +32,7 @@
 
     <button
       type="button"
-      class="w-10 h-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 active:bg-white/15 transition-colors cursor-pointer"
+      class="w-10 h-full flex items-center justify-center text-[#85858b] hover:text-[#ededed] hover:bg-[#ededed]/[0.08] active:bg-[#ededed]/[0.12] transition-colors duration-150 cursor-pointer"
       onclick={() => toggleMaximizeWindow()}
       title={windowChrome.isMaximized ? "Restore down" : "Maximize"}
       aria-label={windowChrome.isMaximized ? "Restore window" : "Maximize window"}
@@ -51,7 +51,7 @@
 
     <button
       type="button"
-      class="w-11 h-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-rose-600 active:bg-rose-700 transition-colors cursor-pointer"
+      class="w-11 h-full flex items-center justify-center text-[#85858b] hover:text-[#ededed] hover:bg-[#e5484d] active:bg-[#c9383d] transition-colors duration-150 cursor-pointer"
       onclick={() => closeWindow()}
       title="Close"
       aria-label="Close window"

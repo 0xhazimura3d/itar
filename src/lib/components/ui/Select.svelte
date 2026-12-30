@@ -28,7 +28,7 @@
     value = $bindable(""),
     options,
     onchange,
-    placeholder = "Select...",
+    placeholder = "Select",
     prefix = "",
     size = "sm",
     align = "left",
@@ -65,11 +65,11 @@
     left = Math.max(8, Math.min(window.innerWidth - width - 8, left));
 
     if (openUpward) {
-      const bottom = window.innerHeight - rect.top + 6;
+      const bottom = window.innerHeight - rect.top + 4;
       const maxH = Math.max(120, Math.min(260, spaceAbove - 8));
       menuStyle = `left:${Math.round(left)}px;bottom:${Math.round(bottom)}px;width:${Math.round(width)}px;max-height:${Math.round(maxH)}px;`;
     } else {
-      const top = rect.bottom + 6;
+      const top = rect.bottom + 4;
       const maxH = Math.max(120, Math.min(260, spaceBelow - 8));
       menuStyle = `left:${Math.round(left)}px;top:${Math.round(top)}px;width:${Math.round(width)}px;max-height:${Math.round(maxH)}px;`;
     }
@@ -160,10 +160,10 @@
 
   let sizeClasses = $derived(
     size === "xs"
-      ? "px-2 py-1 text-xs rounded-md gap-1.5"
+      ? "h-7 px-2 text-xs rounded-md gap-1.5"
       : size === "md"
-        ? "px-3 py-2 text-xs rounded-lg gap-2"
-        : "px-2.5 py-1.5 text-xs rounded-lg gap-2"
+        ? "h-9 px-3 text-xs rounded-lg gap-2"
+        : "h-8 px-2.5 text-xs rounded-lg gap-2"
   );
 </script>
 
@@ -177,17 +177,17 @@
   aria-expanded={open}
   {disabled}
   title={title || selectedOption?.label || placeholder}
-  class="inline-flex items-center justify-between bg-[#151821] hover:bg-[#1a1e29] border text-zinc-100 outline-none transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed {fullWidth
+  class="inline-flex items-center justify-between bg-[#19191b] hover:bg-[#232325] border text-[#ededed] outline-none transition-colors duration-150 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed {fullWidth
     ? 'w-full'
     : 'w-auto'} {sizeClasses} {open
-    ? 'border-amber-400/80 ring-1 ring-amber-400/25 bg-[#1a1e29]'
-    : 'border-white/12 hover:border-white/20 focus-visible:border-amber-400/80'} {extraClass}"
+    ? 'border-[#f0be2e]/60 bg-[#232325]'
+    : 'border-[#ededed]/[0.1] hover:border-[#ededed]/[0.16]'} {extraClass}"
   onclick={toggleMenu}
   onkeydown={onTriggerKeyDown}
 >
   <span class="flex items-center gap-1.5 min-w-0 truncate">
     {#if prefix}
-      <span class="text-zinc-500 shrink-0">{prefix}</span>
+      <span class="text-[#85858b] shrink-0">{prefix}</span>
     {/if}
     {#if selectedOption?.dotColor}
       <span
@@ -195,14 +195,15 @@
         style:background-color={selectedOption.dotColor}
       ></span>
     {/if}
-    <span class="truncate {selectedOption ? 'text-zinc-100' : 'text-zinc-500'}">
+    <span class="truncate {selectedOption ? 'text-[#ededed]' : 'text-[#85858b]'}">
       {selectedOption ? selectedOption.label : placeholder}
     </span>
   </span>
   <ChevronDown
-    class="w-3.5 h-3.5 text-zinc-400 shrink-0 transition-transform duration-150 {open
-      ? 'rotate-180 text-amber-300'
+    class="w-3.5 h-3.5 text-[#85858b] shrink-0 transition-transform duration-150 {open
+      ? 'rotate-180 text-[#ededed]'
       : ''}"
+    strokeWidth={1.6}
   />
 </button>
 
@@ -212,7 +213,7 @@
     id={listboxId}
     role="listbox"
     style={menuStyle}
-    class="fixed z-[90] bg-[#161923] border border-white/14 rounded-xl shadow-2xl shadow-black/75 p-1 overflow-y-auto select-none"
+    class="fixed z-[90] bg-[#19191b] border border-[#ededed]/[0.12] rounded-xl shadow-[0_12px_32px_rgba(0,0,0,0.55)] p-1 overflow-y-auto select-none"
   >
     {#each options as opt, idx (opt.value)}
       {@const isSelected = opt.value === value}
@@ -221,11 +222,11 @@
         type="button"
         role="option"
         aria-selected={isSelected}
-        class="w-full px-2.5 py-1.5 rounded-lg text-left text-xs flex items-center justify-between gap-2 transition cursor-pointer {isSelected
-          ? 'bg-amber-400/14 text-amber-200 font-medium'
+        class="w-full h-8 px-2.5 rounded-lg text-left text-xs flex items-center justify-between gap-2 transition-colors duration-150 cursor-pointer {isSelected
+          ? 'bg-[#232325] text-[#ededed] font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]'
           : isActive
-            ? 'bg-white/10 text-white'
-            : 'text-zinc-300 hover:bg-white/8 hover:text-white'}"
+            ? 'bg-[#232325]/70 text-[#ededed]'
+            : 'text-[#a1a1a6] hover:bg-[#232325]/70 hover:text-[#ededed]'}"
         onmouseenter={() => (activeIndex = idx)}
         onclick={() => selectOption(opt)}
       >
@@ -238,11 +239,11 @@
           {/if}
           <span class="truncate">{opt.label}</span>
           {#if opt.hint}
-            <span class="text-[10px] text-zinc-500 mono-num shrink-0">{opt.hint}</span>
+            <span class="text-[11px] text-[#85858b] mono-num shrink-0">{opt.hint}</span>
           {/if}
         </span>
         {#if isSelected}
-          <Check class="w-3.5 h-3.5 text-amber-300 shrink-0" />
+          <Check class="w-3.5 h-3.5 text-[#f0be2e] shrink-0" strokeWidth={1.8} />
         {/if}
       </button>
     {/each}

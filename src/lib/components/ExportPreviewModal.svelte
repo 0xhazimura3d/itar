@@ -120,28 +120,28 @@
 {#if modal.open && activeFile}
   <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
   <div
-    class="fixed inset-0 z-[70] bg-black/85 backdrop-blur-sm flex items-center justify-center p-4"
+    class="fixed inset-0 z-[70] bg-black/80 flex items-center justify-center p-4"
     onclick={(e) => {
       if (e.target === e.currentTarget) editor.closeExportPreview();
     }}
   >
-    <div class="w-full max-w-4xl max-h-[92vh] bg-[#13161f] border border-white/14 rounded-2xl shadow-2xl flex flex-col overflow-hidden">
+    <div class="w-full max-w-4xl max-h-[92vh] bg-[#19191b] border border-[#ededed]/[0.12] rounded-2xl shadow-[0_16px_48px_rgba(0,0,0,0.7)] flex flex-col overflow-hidden">
       <!-- Header -->
-      <div class="px-5 py-3 bg-[#0f1118] border-b border-white/10 flex items-center justify-between gap-3 shrink-0">
-        <div class="flex items-center gap-2.5 min-w-0">
-          <div class="w-8 h-8 rounded-lg bg-amber-400/12 border border-amber-400/30 flex items-center justify-center text-amber-300 shrink-0">
+      <div class="px-6 py-3.5 bg-[#141415] border-b border-[#ededed]/[0.08] flex items-center justify-between gap-3 shrink-0">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="w-8 h-8 rounded-lg bg-[#19191b] border border-[#ededed]/[0.08] flex items-center justify-center text-[#a1a1a6] shrink-0">
             {#if activeFile.kind === "video"}
-              <Film class="w-4 h-4" />
+              <Film class="w-4 h-4" strokeWidth={1.6} />
             {:else}
-              <ImageIcon class="w-4 h-4" />
+              <ImageIcon class="w-4 h-4" strokeWidth={1.6} />
             {/if}
           </div>
           <div class="min-w-0">
-            <div class="text-xs font-semibold text-white truncate mono-num" title={activeFile.name}>
+            <div class="text-xs font-medium text-[#ededed] truncate mono-num" title={activeFile.name}>
               {activeFile.name}
             </div>
-            <div class="text-[11px] text-zinc-400 flex items-center gap-2 truncate">
-              <span class="truncate" dir="auto">{modal.episodeTitle || modal.episodeId}</span>
+            <div class="text-[11px] text-[#85858b] flex items-center gap-2 truncate mt-0.5">
+              <span class="truncate text-[#a1a1a6]" dir="auto">{modal.episodeTitle || modal.episodeId}</span>
               <span>·</span>
               <span class="mono-num">{formatBytes(activeFile.sizeBytes)}</span>
               {#if probe}
@@ -159,39 +159,39 @@
 
         <div class="flex items-center gap-1.5 shrink-0">
           {#if modal.files.length > 1}
-            <span class="text-[11px] text-zinc-500 mono-num mr-1">
+            <span class="text-[11px] text-[#85858b] mono-num mr-1">
               {modal.index + 1} / {modal.files.length}
             </span>
             <button
               type="button"
-              class="p-1.5 rounded-lg bg-white/6 hover:bg-white/12 text-zinc-200 cursor-pointer"
+              class="w-7 h-7 flex items-center justify-center rounded-md bg-[#19191b] hover:bg-[#232325] border border-[#ededed]/[0.08] text-[#ededed] transition-colors duration-150 cursor-pointer"
               onclick={() => step(-1)}
               title="Previous export (←)"
             >
-              <ChevronLeft class="w-4 h-4" />
+              <ChevronLeft class="w-4 h-4" strokeWidth={1.6} />
             </button>
             <button
               type="button"
-              class="p-1.5 rounded-lg bg-white/6 hover:bg-white/12 text-zinc-200 cursor-pointer"
+              class="w-7 h-7 flex items-center justify-center rounded-md bg-[#19191b] hover:bg-[#232325] border border-[#ededed]/[0.08] text-[#ededed] transition-colors duration-150 cursor-pointer"
               onclick={() => step(1)}
               title="Next export (→)"
             >
-              <ChevronRight class="w-4 h-4" />
+              <ChevronRight class="w-4 h-4" strokeWidth={1.6} />
             </button>
           {/if}
           <button
             type="button"
-            class="p-1.5 rounded-lg hover:bg-white/10 text-zinc-400 hover:text-white cursor-pointer ml-1"
+            class="w-7 h-7 flex items-center justify-center rounded-md hover:bg-[#232325] text-[#85858b] hover:text-[#ededed] transition-colors duration-150 cursor-pointer ml-1"
             onclick={() => editor.closeExportPreview()}
             title="Close (Esc)"
           >
-            <X class="w-4 h-4" />
+            <X class="w-4 h-4" strokeWidth={1.6} />
           </button>
         </div>
       </div>
 
       <!-- Media Stage -->
-      <div class="flex-1 min-h-0 bg-[#08090c] flex items-center justify-center p-4 overflow-hidden">
+      <div class="flex-1 min-h-0 bg-[#0f0f10] flex items-center justify-center p-4 overflow-hidden">
         {#if activeFile.kind === "video"}
           {#key activeFile.path}
             <!-- svelte-ignore a11y_media_has_caption -->
@@ -200,48 +200,48 @@
               controls
               autoplay
               playsinline
-              class="max-w-full max-h-[68vh] rounded-lg shadow-2xl bg-black outline-none"
+              class="max-w-full max-h-[68vh] rounded-lg bg-black outline-none"
             ></video>
           {/key}
         {:else}
           <img
             src={mediaSrc}
             alt={pathBasename(activeFile.name)}
-            class="max-w-full max-h-[68vh] rounded-lg shadow-2xl object-contain"
+            class="max-w-full max-h-[68vh] rounded-lg object-contain"
           />
         {/if}
       </div>
 
       <!-- Footer Actions -->
-      <div class="px-5 py-3 bg-[#0f1118] border-t border-white/10 flex flex-wrap items-center justify-between gap-2 shrink-0 text-xs">
+      <div class="px-6 py-3.5 bg-[#141415] border-t border-[#ededed]/[0.08] flex flex-wrap items-center justify-between gap-2 shrink-0 text-xs">
         <div class="flex items-center gap-2">
           <button
             type="button"
-            class="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-zinc-950 font-semibold flex items-center gap-1.5 cursor-pointer transition"
+            class="h-8 px-3 rounded-lg bg-[#f0be2e] hover:bg-[#f5cd54] text-[#0f0f10] font-semibold flex items-center gap-1.5 cursor-pointer transition-colors duration-150"
             onclick={() =>
               api.openFileInOs(activeFile.path).catch((e) => (editor.errorMessage = String(e)))}
           >
-            <ExternalLink class="w-3.5 h-3.5" />
-            <span>Open in System Player</span>
+            <ExternalLink class="w-3.5 h-3.5" strokeWidth={1.8} />
+            <span>Open in player</span>
           </button>
 
           <button
             type="button"
-            class="px-3 py-1.5 rounded-lg bg-white/8 hover:bg-white/14 border border-white/12 text-zinc-200 flex items-center gap-1.5 cursor-pointer transition"
+            class="h-8 px-3 rounded-lg bg-[#232325] hover:bg-[#2b2b2e] border border-[#ededed]/[0.1] text-[#ededed] flex items-center gap-1.5 cursor-pointer transition-colors duration-150"
             onclick={() =>
               api.openFolder(activeFile.path).catch((e) => (editor.errorMessage = String(e)))}
           >
-            <FolderOpen class="w-3.5 h-3.5 text-amber-400" />
-            <span>Show in Folder</span>
+            <FolderOpen class="w-3.5 h-3.5 text-[#a1a1a6]" strokeWidth={1.6} />
+            <span>Show in folder</span>
           </button>
         </div>
 
         <div class="flex items-center gap-2">
           {#if confirmDelete}
-            <span class="text-rose-300 text-[11px]">Delete this file permanently?</span>
+            <span class="text-[#e5484d] text-xs">Delete permanently?</span>
             <button
               type="button"
-              class="px-2.5 py-1 rounded-md bg-white/8 hover:bg-white/15 text-zinc-200 cursor-pointer"
+              class="h-8 px-3 rounded-lg bg-[#232325] hover:bg-[#2b2b2e] text-[#ededed] cursor-pointer transition-colors duration-150"
               onclick={() => (confirmDelete = false)}
             >
               Cancel
@@ -249,18 +249,18 @@
             <button
               type="button"
               disabled={deleting}
-              class="px-3 py-1 rounded-md bg-rose-500 hover:bg-rose-400 text-white font-semibold cursor-pointer disabled:opacity-50"
+              class="h-8 px-3 rounded-lg bg-[#e5484d] hover:bg-[#eb5e62] text-white font-medium cursor-pointer disabled:opacity-50 transition-colors duration-150"
               onclick={handleDelete}
             >
-              {deleting ? "Deleting..." : "Confirm Delete"}
+              {deleting ? "Deleting" : "Confirm delete"}
             </button>
           {:else}
             <button
               type="button"
-              class="px-2.5 py-1.5 rounded-lg bg-rose-500/12 hover:bg-rose-500/22 border border-rose-500/30 text-rose-300 flex items-center gap-1.5 cursor-pointer transition"
+              class="h-8 px-3 rounded-lg bg-[#1f1516] hover:bg-[#e5484d]/20 border border-[#e5484d]/30 text-[#e5484d] flex items-center gap-1.5 cursor-pointer transition-colors duration-150"
               onclick={() => (confirmDelete = true)}
             >
-              <Trash2 class="w-3.5 h-3.5" />
+              <Trash2 class="w-3.5 h-3.5" strokeWidth={1.6} />
               <span>Delete</span>
             </button>
           {/if}

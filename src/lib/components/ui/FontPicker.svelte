@@ -20,7 +20,7 @@
     onchange,
     onImport,
     allowEmpty = false,
-    emptyLabel = "Match Title Font",
+    emptyLabel = "Match title font",
     size = "xs",
     disabled = false,
     title = "Choose font family",
@@ -43,18 +43,18 @@
   function computePosition() {
     if (!triggerEl) return;
     const rect = triggerEl.getBoundingClientRect();
-    const desiredW = Math.max(rect.width, 250);
+    const desiredW = Math.max(rect.width, 256);
     const width = Math.min(desiredW, window.innerWidth - 16);
     const left = Math.max(8, Math.min(window.innerWidth - width - 8, rect.left));
     const spaceBelow = window.innerHeight - rect.bottom - 10;
     const spaceAbove = rect.top - 10;
     const openUpward = spaceBelow < 280 && spaceAbove > spaceBelow;
     if (openUpward) {
-      const bottom = window.innerHeight - rect.top + 6;
+      const bottom = window.innerHeight - rect.top + 4;
       const maxH = Math.max(160, Math.min(340, spaceAbove - 8));
       menuStyle = `left:${Math.round(left)}px;bottom:${Math.round(bottom)}px;width:${Math.round(width)}px;max-height:${Math.round(maxH)}px;`;
     } else {
-      const top = rect.bottom + 6;
+      const top = rect.bottom + 4;
       const maxH = Math.max(160, Math.min(340, spaceBelow - 8));
       menuStyle = `left:${Math.round(left)}px;top:${Math.round(top)}px;width:${Math.round(width)}px;max-height:${Math.round(maxH)}px;`;
     }
@@ -101,11 +101,12 @@
 
   let sizeClasses = $derived(
     size === "xs"
-      ? "px-2 py-1 text-xs rounded-md"
+      ? "h-7 px-2 text-xs rounded-md"
       : size === "md"
-        ? "px-3 py-2 text-xs rounded-lg"
-        : "px-2.5 py-1.5 text-xs rounded-lg"
+        ? "h-9 px-3 text-xs rounded-lg"
+        : "h-8 px-2.5 text-xs rounded-lg"
   );
+  let btnSizeClass = $derived(size === "xs" ? "h-7 w-7 rounded-md" : size === "md" ? "h-9 w-9 rounded-lg" : "h-8 w-8 rounded-lg");
 </script>
 
 <div class="flex items-center gap-1.5 {extraClass}">
@@ -114,25 +115,30 @@
     type="button"
     {disabled}
     {title}
-    class="flex-1 min-w-0 inline-flex items-center justify-between gap-2 bg-[#151821] hover:bg-[#1a1e29] border text-zinc-100 outline-none transition cursor-pointer disabled:opacity-45 {sizeClasses} {open
-      ? 'border-amber-400/80 ring-1 ring-amber-400/25'
-      : 'border-white/12 hover:border-white/20'}"
+    class="flex-1 min-w-0 inline-flex items-center justify-between gap-2 bg-[#19191b] hover:bg-[#232325] border text-[#ededed] outline-none transition-colors duration-150 cursor-pointer disabled:opacity-45 {sizeClasses} {open
+      ? 'border-[#f0be2e]/60 bg-[#232325]'
+      : 'border-[#ededed]/[0.1] hover:border-[#ededed]/[0.16]'}"
     onclick={() => (open ? closeMenu() : openMenu())}
   >
     <span class="truncate" style:font-family={value ? `"${value}", sans-serif` : undefined}>
       {value || emptyLabel}
     </span>
-    <ChevronDown class="w-3.5 h-3.5 text-zinc-400 shrink-0 transition-transform {open ? 'rotate-180 text-amber-300' : ''}" />
+    <ChevronDown
+      class="w-3.5 h-3.5 text-[#85858b] shrink-0 transition-transform duration-150 {open
+        ? 'rotate-180 text-[#ededed]'
+        : ''}"
+      strokeWidth={1.6}
+    />
   </button>
 
   {#if onImport}
     <button
       type="button"
-      class="p-1.5 rounded-md bg-white/6 hover:bg-amber-400/20 border border-white/10 text-zinc-300 hover:text-amber-300 transition cursor-pointer shrink-0"
+      class="{btnSizeClass} flex items-center justify-center bg-[#19191b] hover:bg-[#232325] border border-[#ededed]/[0.1] text-[#a1a1a6] hover:text-[#ededed] transition-colors duration-150 cursor-pointer shrink-0"
       onclick={onImport}
-      title="Import custom font (.ttf, .otf, .woff, .woff2)"
+      title="Import font (.ttf, .otf, .woff, .woff2)"
     >
-      <Plus class="w-3.5 h-3.5" />
+      <Plus class="w-3.5 h-3.5" strokeWidth={1.6} />
     </button>
   {/if}
 </div>
@@ -141,16 +147,16 @@
   <div
     bind:this={menuEl}
     style={menuStyle}
-    class="fixed z-[95] bg-[#161923] border border-white/14 rounded-xl shadow-2xl shadow-black/80 flex flex-col overflow-hidden select-none"
+    class="fixed z-[95] bg-[#19191b] border border-[#ededed]/[0.12] rounded-xl shadow-[0_12px_32px_rgba(0,0,0,0.55)] flex flex-col overflow-hidden select-none"
   >
-    <div class="p-1.5 border-b border-white/8 shrink-0">
+    <div class="p-2 border-b border-[#ededed]/[0.08] shrink-0">
       <div class="relative">
-        <Search class="w-3.5 h-3.5 text-zinc-500 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <Search class="w-3.5 h-3.5 text-[#85858b] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" strokeWidth={1.6} />
         <input
           bind:this={searchEl}
           type="text"
-          placeholder="Search Arabic & UI fonts..."
-          class="w-full bg-[#0e1017] border border-white/10 rounded-md pl-7 pr-2 py-1 text-xs text-zinc-100 placeholder:text-zinc-500 outline-none focus:border-amber-400/70"
+          placeholder="Search fonts"
+          class="w-full h-7 bg-[#141415] border border-[#ededed]/[0.1] rounded-md pl-8 pr-2 text-xs text-[#ededed] placeholder:text-[#85858b] outline-none focus:border-[#f0be2e]/60"
           bind:value={search}
         />
       </div>
@@ -160,14 +166,14 @@
       {#if allowEmpty}
         <button
           type="button"
-          class="w-full px-2.5 py-1.5 rounded-lg text-left text-xs flex items-center justify-between gap-2 transition cursor-pointer {!value
-            ? 'bg-amber-400/14 text-amber-200 font-medium'
-            : 'text-zinc-400 hover:bg-white/8 hover:text-white'}"
+          class="w-full h-8 px-2.5 rounded-lg text-left text-xs flex items-center justify-between gap-2 transition-colors duration-150 cursor-pointer {!value
+            ? 'bg-[#232325] text-[#ededed] font-medium'
+            : 'text-[#a1a1a6] hover:bg-[#232325]/70 hover:text-[#ededed]'}"
           onclick={() => pick("")}
         >
           <span>{emptyLabel}</span>
           {#if !value}
-            <Check class="w-3.5 h-3.5 text-amber-300 shrink-0" />
+            <Check class="w-3.5 h-3.5 text-[#f0be2e] shrink-0" strokeWidth={1.8} />
           {/if}
         </button>
       {/if}
@@ -176,28 +182,28 @@
         {@const isSelected = fam === value}
         <button
           type="button"
-          class="w-full px-2.5 py-1.5 rounded-lg text-left transition cursor-pointer flex items-center justify-between gap-2 {isSelected
-            ? 'bg-amber-400/14 text-amber-200'
-            : 'text-zinc-200 hover:bg-white/8 hover:text-white'}"
+          class="w-full px-2.5 py-2 rounded-lg text-left transition-colors duration-150 cursor-pointer flex items-center justify-between gap-2 {isSelected
+            ? 'bg-[#232325] text-[#ededed] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]'
+            : 'text-[#a1a1a6] hover:bg-[#232325]/70 hover:text-[#ededed]'}"
           onclick={() => pick(fam)}
         >
           <div class="min-w-0 flex-1">
-            <div class="text-[11px] font-medium truncate">{fam}</div>
+            <div class="text-xs font-medium truncate text-[#ededed]">{fam}</div>
             <div
-              class="text-sm text-zinc-400 rtl-input text-right truncate leading-snug"
+              class="text-sm text-[#85858b] rtl-input text-right truncate leading-snug mt-0.5"
               style:font-family={`"${fam}", "IBM Plex Sans Arabic", sans-serif`}
             >
               إطار — أبجد هوز
             </div>
           </div>
           {#if isSelected}
-            <Check class="w-3.5 h-3.5 text-amber-300 shrink-0" />
+            <Check class="w-3.5 h-3.5 text-[#f0be2e] shrink-0" strokeWidth={1.8} />
           {/if}
         </button>
       {/each}
 
       {#if filtered.length === 0}
-        <div class="px-3 py-4 text-center text-[11px] text-zinc-500">No fonts matching "{search}"</div>
+        <div class="px-3 py-4 text-center text-xs text-[#85858b]">No fonts matching "{search}"</div>
       {/if}
     </div>
   </div>

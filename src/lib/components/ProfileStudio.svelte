@@ -19,8 +19,8 @@
     Search,
     Shield,
     Smartphone,
-    Sparkles,
     Square,
+    Tag,
     Trash2,
     Type,
     Upload,
@@ -741,92 +741,84 @@
   );
 </script>
 
-<div class="flex-1 min-h-0 flex flex-col bg-[#0d0e11] text-zinc-100 overflow-hidden select-none">
+<div class="flex-1 min-h-0 flex flex-col bg-[#141415] text-[#ededed] overflow-hidden select-none">
   <!-- Studio Header (Integrated Titlebar) -->
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <header
-    class="h-11 pl-3 {windowChrome.isTauri ? 'pr-0' : 'pr-3'} bg-[#11131a] border-b border-white/10 flex items-center justify-between gap-2.5 shrink-0"
+    class="h-12 pl-4 {windowChrome.isTauri ? 'pr-0' : 'pr-4'} bg-[#141415] border-b border-[#ededed]/[0.08] flex items-center justify-between gap-3 shrink-0"
     onmousedown={handleTitlebarMouseDown}
   >
-    <div class="flex items-center gap-2.5 min-w-0">
+    <div class="flex items-center gap-3 min-w-0">
       <button
         type="button"
-        class="px-2 py-1 rounded-md bg-white/6 hover:bg-white/12 border border-white/10 text-xs text-zinc-200 flex items-center gap-1.5 transition cursor-pointer shrink-0"
+        class="h-7 px-2.5 rounded-md bg-[#19191b] hover:bg-[#232325] border border-[#ededed]/[0.08] text-xs text-[#ededed] flex items-center gap-1.5 transition-colors duration-150 cursor-pointer shrink-0"
         onclick={() => editor.closeProfileStudio()}
       >
-        <ArrowLeft class="w-3.5 h-3.5 text-amber-300" />
-        <span>{editor.previousView === "editor" && editor.episode ? "Back to Editor" : "Back to Home"}</span>
+        <ArrowLeft class="w-3.5 h-3.5 text-[#a1a1a6]" strokeWidth={1.6} />
+        <span>{editor.previousView === "editor" && editor.episode ? "Back to editor" : "Back to home"}</span>
       </button>
 
-      <div class="h-4 w-px bg-white/10 shrink-0"></div>
+      <div class="h-4 w-px bg-[#ededed]/[0.08] shrink-0"></div>
 
       <div
         class="flex items-center gap-2 min-w-0"
-        title="Composable channel design system: Stage & Framing · HUD · Typography & Captions · Motion & Outro · Thumbnail · Audio"
+        title="Brand profile studio"
       >
-        <div class="w-6 h-6 rounded-md bg-amber-400/15 border border-amber-400/35 flex items-center justify-center text-amber-300 shrink-0">
-          <Layers class="w-3.5 h-3.5" />
-        </div>
-        <div class="flex items-center gap-1.5 min-w-0">
-          <h1 class="text-xs sm:text-sm font-bold text-white truncate">Brand Profile Studio</h1>
-          {#if draft}
-            <span class="px-1.5 py-0.5 rounded bg-white/6 border border-white/10 text-[10px] mono-num text-zinc-400 hidden sm:inline">
-              {draft.id}.json
-            </span>
-            <span class="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-400/25 text-[10px] mono-num text-sky-300">
-              v2
-            </span>
-          {/if}
-          {#if dirty || isNewDraft}
-            <span class="px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-300 text-[10px] font-semibold">
-              {isNewDraft ? "New Draft" : "Unsaved"}
-            </span>
-          {/if}
-        </div>
+        <h1 class="text-sm font-medium text-[#ededed] truncate">Brand profile studio</h1>
+        {#if draft}
+          <span class="text-xs mono-num text-[#85858b] hidden sm:inline truncate">
+            {draft.id}.json
+          </span>
+        {/if}
+        {#if dirty || isNewDraft}
+          <span class="px-1.5 py-0.5 rounded bg-[#232325] border border-[#f0be2e]/40 text-[#f0be2e] text-[11px] font-medium shrink-0">
+            {isNewDraft ? "New draft" : "Unsaved"}
+          </span>
+        {/if}
       </div>
     </div>
 
     <div class="flex items-center gap-1.5 h-full shrink-0">
       <button
         type="button"
-        class="px-2 py-1 rounded-md bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-zinc-300 flex items-center gap-1.5 transition cursor-pointer"
+        class="h-7 px-2.5 rounded-md bg-[#19191b] hover:bg-[#232325] border border-[#ededed]/[0.08] text-xs text-[#a1a1a6] hover:text-[#ededed] flex items-center gap-1.5 transition-colors duration-150 cursor-pointer"
         onclick={importProfileJson}
-        title="Import profile JSON file"
+        title="Import profile JSON"
       >
-        <Upload class="w-3.5 h-3.5" />
+        <Upload class="w-3.5 h-3.5" strokeWidth={1.6} />
         <span class="hidden lg:inline">Import</span>
       </button>
 
       <button
         type="button"
-        class="px-2 py-1 rounded-md bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-zinc-300 flex items-center gap-1.5 transition cursor-pointer disabled:opacity-40"
+        class="h-7 px-2.5 rounded-md bg-[#19191b] hover:bg-[#232325] border border-[#ededed]/[0.08] text-xs text-[#a1a1a6] hover:text-[#ededed] flex items-center gap-1.5 transition-colors duration-150 cursor-pointer disabled:opacity-40"
         disabled={!draft}
         onclick={exportProfileJson}
-        title="Export profile as v2 JSON"
+        title="Export profile JSON"
       >
-        <Download class="w-3.5 h-3.5" />
+        <Download class="w-3.5 h-3.5" strokeWidth={1.6} />
         <span class="hidden lg:inline">Export</span>
       </button>
 
       <button
         type="button"
-        class="px-2 py-1 rounded-md bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-zinc-300 flex items-center gap-1.5 transition cursor-pointer disabled:opacity-40"
+        class="h-7 px-2.5 rounded-md bg-[#19191b] hover:bg-[#232325] border border-[#ededed]/[0.08] text-xs text-[#a1a1a6] hover:text-[#ededed] flex items-center gap-1.5 transition-colors duration-150 cursor-pointer disabled:opacity-40"
         disabled={!draft}
         onclick={duplicateCurrent}
-        title="Duplicate this profile as a new draft"
+        title="Duplicate profile"
       >
-        <Copy class="w-3.5 h-3.5" />
+        <Copy class="w-3.5 h-3.5" strokeWidth={1.6} />
         <span class="hidden lg:inline">Duplicate</span>
       </button>
 
       {#if dirty && !isNewDraft}
         <button
           type="button"
-          class="px-2 py-1 rounded-md bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-zinc-300 flex items-center gap-1.5 transition cursor-pointer"
+          class="h-7 px-2.5 rounded-md bg-[#19191b] hover:bg-[#232325] border border-[#ededed]/[0.08] text-xs text-[#a1a1a6] hover:text-[#ededed] flex items-center gap-1.5 transition-colors duration-150 cursor-pointer"
           onclick={() => loadProfileIntoDraft(selectedId)}
           title="Discard unsaved changes"
         >
-          <RotateCcw class="w-3.5 h-3.5" />
+          <RotateCcw class="w-3.5 h-3.5" strokeWidth={1.6} />
           <span>Revert</span>
         </button>
       {/if}
@@ -834,23 +826,23 @@
       {#if editor.storyboard && draft}
         <button
           type="button"
-          class="px-2.5 py-1 rounded-md bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 text-xs font-medium flex items-center gap-1.5 transition cursor-pointer"
+          class="h-7 px-2.5 rounded-md bg-[#232325] hover:bg-[#2b2b2e] border border-[#ededed]/[0.12] text-[#ededed] text-xs font-medium flex items-center gap-1.5 transition-colors duration-150 cursor-pointer"
           onclick={applyToCurrentProject}
-          title="Save and apply this profile + audio defaults to the open project"
+          title="Save and apply this profile to the open project"
         >
-          <Check class="w-3.5 h-3.5" />
-          <span>Use on Project</span>
+          <Check class="w-3.5 h-3.5 text-[#4cc38a]" strokeWidth={1.8} />
+          <span>Use on project</span>
         </button>
       {/if}
 
       <button
         type="button"
-        class="px-3 py-1 rounded-md bg-amber-400 hover:bg-amber-300 text-zinc-950 font-semibold text-xs flex items-center gap-1.5 shadow-lg shadow-amber-500/15 transition cursor-pointer disabled:opacity-40"
+        class="h-7 px-3 rounded-md bg-[#f0be2e] hover:bg-[#f5cd54] text-[#0f0f10] font-semibold text-xs flex items-center gap-1.5 transition-colors duration-150 cursor-pointer disabled:opacity-40"
         disabled={!draft || saving}
         onclick={saveCurrent}
       >
-        <Save class="w-3.5 h-3.5" />
-        <span>{saving ? "Saving..." : "Save Profile"}</span>
+        <Save class="w-3.5 h-3.5" strokeWidth={1.8} />
+        <span>{saving ? "Saving" : "Save profile"}</span>
       </button>
 
       <WindowControls />
@@ -862,27 +854,27 @@
   <!-- Main 3-Column Studio Body -->
   <div class="flex-1 min-h-0 flex overflow-hidden">
     <!-- Column 1: Profile Roster -->
-    <aside class="w-60 shrink-0 bg-[#101218] border-r border-white/8 flex flex-col overflow-hidden">
-      <div class="p-3 border-b border-white/8 space-y-2.5 shrink-0">
+    <aside class="w-64 shrink-0 bg-[#0f0f10] border-r border-[#ededed]/[0.08] flex flex-col overflow-hidden">
+      <div class="p-3 border-b border-[#ededed]/[0.08] space-y-2 shrink-0">
         <button
           type="button"
-          class="w-full py-2 px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 font-semibold text-xs flex items-center justify-center gap-1.5 shadow transition cursor-pointer"
+          class="w-full h-8 px-3 rounded-lg bg-[#232325] hover:bg-[#2b2b2e] border border-[#ededed]/[0.1] text-[#ededed] font-medium text-xs flex items-center justify-center gap-1.5 transition-colors duration-150 cursor-pointer"
           onclick={() => {
             newProfileName = "";
             newRecipeId = "cinematic-shorts";
             newModalOpen = true;
           }}
         >
-          <Plus class="w-4 h-4 stroke-[2.5]" />
-          <span>Create New Profile</span>
+          <Plus class="w-3.5 h-3.5 text-[#f0be2e]" strokeWidth={1.8} />
+          <span>New profile</span>
         </button>
 
         <div class="relative">
-          <Search class="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search class="w-3.5 h-3.5 text-[#85858b] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" strokeWidth={1.6} />
           <input
             type="text"
-            placeholder="Filter profiles..."
-            class="w-full bg-[#171a23] border border-white/10 rounded-lg pl-8 pr-2.5 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 outline-none focus:border-amber-400/80"
+            placeholder="Search profiles"
+            class="w-full h-8 bg-[#19191b] border border-[#ededed]/[0.1] rounded-lg pl-8 pr-2.5 text-xs text-[#ededed] placeholder:text-[#85858b] outline-none focus:border-[#f0be2e]/60"
             bind:value={searchQuery}
           />
         </div>
@@ -890,20 +882,20 @@
 
       <div class="flex-1 overflow-y-auto p-2 space-y-1">
         {#if isNewDraft && draft}
-          <div class="p-2.5 rounded-xl bg-amber-400/14 border border-amber-400/50 space-y-1">
+          <div class="p-2.5 rounded-lg bg-[#232325] border border-[#f0be2e]/45 space-y-1">
             <div class="flex items-center justify-between gap-2">
               <div class="flex items-center gap-2 min-w-0">
                 <span
-                  class="w-2.5 h-2.5 rounded-full shrink-0"
+                  class="w-2 h-2 rounded-full shrink-0"
                   style:background-color={draft.color.accentPrimary}
                 ></span>
-                <span class="text-xs font-semibold text-amber-100 truncate">{draft.name || "Untitled Profile"}</span>
+                <span class="text-xs font-medium text-[#ededed] truncate">{draft.name || "Untitled profile"}</span>
               </div>
-              <span class="text-[9px] uppercase px-1.5 py-0.5 rounded bg-amber-400 text-zinc-950 font-bold shrink-0">
+              <span class="text-[10px] px-1.5 py-0.5 rounded bg-[#f0be2e] text-[#0f0f10] font-semibold shrink-0">
                 New
               </span>
             </div>
-            <div class="text-[10px] text-amber-200/70 mono-num truncate">{draft.id}.json</div>
+            <div class="text-[11px] text-[#85858b] mono-num truncate">{draft.id}.json</div>
           </div>
         {/if}
 
@@ -912,21 +904,21 @@
           {@const isActiveOnProject = editor.storyboard?.profileId === prof.id}
           <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
           <div
-            class="group p-2.5 rounded-xl border transition cursor-pointer {isSelected
-              ? 'bg-white/10 border-amber-400/60'
-              : 'bg-transparent border-transparent hover:bg-white/5 hover:border-white/8'}"
+            class="group p-2.5 rounded-lg border transition-colors duration-150 cursor-pointer {isSelected
+              ? 'bg-[#232325] border-[#ededed]/[0.14] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]'
+              : 'bg-transparent border-transparent hover:bg-[#19191b]'}"
             onclick={() => loadProfileIntoDraft(prof.id)}
           >
             <div class="flex items-start justify-between gap-2">
               <div class="flex items-center gap-2 min-w-0">
                 <span
-                  class="w-2.5 h-2.5 rounded-full shrink-0 ring-1 ring-white/20"
-                  style:background-color={prof.color?.accentPrimary || "#f5c518"}
+                  class="w-2 h-2 rounded-full shrink-0"
+                  style:background-color={prof.color?.accentPrimary || "#f0be2e"}
                 ></span>
                 <div class="min-w-0">
-                  <div class="text-xs font-semibold text-zinc-100 truncate">{prof.name}</div>
+                  <div class="text-xs font-medium text-[#ededed] truncate">{prof.name}</div>
                   {#if prof.nameAr}
-                    <div class="text-[11px] text-zinc-400 rtl-input truncate">{prof.nameAr}</div>
+                    <div class="text-[11px] text-[#85858b] rtl-input truncate">{prof.nameAr}</div>
                   {/if}
                 </div>
               </div>
@@ -934,25 +926,25 @@
               {#if profiles.length > 1}
                 <button
                   type="button"
-                  class="p-1 rounded hover:bg-rose-500/20 text-zinc-500 hover:text-rose-300 opacity-0 group-hover:opacity-100 transition cursor-pointer shrink-0"
+                  class="w-6 h-6 flex items-center justify-center rounded hover:bg-[#e5484d]/15 text-[#85858b] hover:text-[#e5484d] opacity-0 group-hover:opacity-100 transition-opacity duration-150 cursor-pointer shrink-0"
                   title="Delete profile"
                   onclick={(e) => {
                     e.stopPropagation();
                     deleteConfirmId = prof.id;
                   }}
                 >
-                  <Trash2 class="w-3.5 h-3.5" />
+                  <Trash2 class="w-3.5 h-3.5" strokeWidth={1.6} />
                 </button>
               {/if}
             </div>
 
-            <div class="mt-2 flex items-center justify-between gap-1.5 text-[10px]">
-              <span class="px-1.5 py-0.5 rounded bg-white/6 text-zinc-400 truncate">
+            <div class="mt-2 flex items-center justify-between gap-2 text-[11px]">
+              <span class="text-[#85858b] mono-num truncate">
                 {prof.framing?.mode || "full-bleed"}
               </span>
               {#if isActiveOnProject}
-                <span class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-400/25 shrink-0">
-                  In Project
+                <span class="px-1.5 py-0.5 rounded bg-[#141415] text-[#4cc38a] border border-[#ededed]/[0.08] text-[10px] shrink-0">
+                  Active
                 </span>
               {/if}
             </div>
@@ -963,42 +955,42 @@
 
     <!-- Column 2: Composable Layer Editor -->
     {#if draft && draft.framing && draft.hud && draft.outro && draft.motion && draft.locale}
-      <div class="flex-1 min-w-0 flex flex-col overflow-hidden bg-[#12141c]">
+      <div class="flex-1 min-w-0 flex flex-col overflow-hidden bg-[#141415]">
         <!-- 7 Composable Layer Tabs -->
-        <div class="px-3 pt-2.5 border-b border-white/8 bg-[#10121a] flex items-center gap-1 overflow-x-auto shrink-0">
+        <div class="px-4 border-b border-[#ededed]/[0.08] bg-[#0f0f10] flex items-center gap-1 overflow-x-auto shrink-0">
           {#each ([
-            { id: "identity", label: "Identity", icon: Sparkles },
-            { id: "stage", label: "Stage & Framing", icon: Frame },
-            { id: "hud", label: "HUD & Logo", icon: Layers },
-            { id: "captions", label: "Type & Captions", icon: Type },
-            { id: "motion", label: "Motion & Outro", icon: Film },
-            { id: "thumbnail", label: "Cover Preset", icon: ImageIcon },
+            { id: "identity", label: "Identity", icon: Tag },
+            { id: "stage", label: "Stage & framing", icon: Frame },
+            { id: "hud", label: "HUD & logo", icon: Layers },
+            { id: "captions", label: "Type & captions", icon: Type },
+            { id: "motion", label: "Motion & outro", icon: Film },
+            { id: "thumbnail", label: "Cover preset", icon: ImageIcon },
             { id: "audio", label: "Audio", icon: Music }
           ] as const) as tab}
             {@const Icon = tab.icon}
             <button
               type="button"
-              class="px-2.5 py-2 text-xs font-medium rounded-t-lg border-b-2 flex items-center gap-1.5 transition cursor-pointer shrink-0 {activeTab === tab.id
-                ? 'border-amber-400 text-amber-300 bg-[#151822]'
-                : 'border-transparent text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.03]'}"
+              class="h-10 px-3 text-xs font-medium border-b-2 flex items-center gap-1.5 transition-colors duration-150 cursor-pointer shrink-0 {activeTab === tab.id
+                ? 'border-[#f0be2e] text-[#ededed]'
+                : 'border-transparent text-[#85858b] hover:text-[#ededed]'}"
               onclick={() => selectTab(tab.id)}
             >
-              <Icon class="w-3.5 h-3.5" />
+              <Icon class="w-3.5 h-3.5 {activeTab === tab.id ? 'text-[#f0be2e]' : ''}" strokeWidth={1.6} />
               <span>{tab.label}</span>
             </button>
           {/each}
         </div>
 
         <!-- Tab Body -->
-        <div class="flex-1 overflow-y-auto p-5 space-y-5 text-xs">
+        <div class="flex-1 overflow-y-auto p-6 space-y-6 text-xs">
           <!-- TAB 1: IDENTITY & LOCALE -->
           {#if activeTab === "identity"}
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
               <label class="space-y-1.5 block">
-                <span class="text-zinc-300 font-medium">Profile Name</span>
+                <span class="text-[#a1a1a6] font-medium">Profile name</span>
                 <input
                   type="text"
-                  class="w-full bg-[#171a23] border border-white/12 rounded-lg px-3 py-2 text-xs text-white outline-none focus:border-amber-400"
+                  class="w-full h-9 bg-[#19191b] border border-[#ededed]/[0.1] rounded-lg px-3 text-xs text-[#ededed] outline-none focus:border-[#f0be2e]/60"
                   value={draft.name}
                   oninput={(e) => {
                     const v = (e.currentTarget as HTMLInputElement).value;
@@ -1011,11 +1003,11 @@
               </label>
 
               <label class="space-y-1.5 block">
-                <span class="text-zinc-300 font-medium">Profile ID (filename)</span>
+                <span class="text-[#a1a1a6] font-medium">Profile ID (filename)</span>
                 <input
                   type="text"
                   disabled={!isNewDraft}
-                  class="w-full bg-[#171a23] border border-white/12 rounded-lg px-3 py-2 text-xs text-zinc-200 mono-num outline-none focus:border-amber-400 disabled:opacity-55"
+                  class="w-full h-9 bg-[#19191b] border border-[#ededed]/[0.1] rounded-lg px-3 text-xs text-[#a1a1a6] mono-num outline-none focus:border-[#f0be2e]/60 disabled:opacity-55"
                   value={draft.id}
                   oninput={(e) =>
                     mutateDraft((p) => {
@@ -1025,11 +1017,11 @@
               </label>
 
               <label class="space-y-1.5 block">
-                <span class="text-zinc-300 font-medium">Arabic Brand Name</span>
+                <span class="text-[#a1a1a6] font-medium">Arabic brand name</span>
                 <input
                   type="text"
                   placeholder="مثال: إطار"
-                  class="w-full bg-[#171a23] border border-white/12 rounded-lg px-3 py-2 text-xs text-white rtl-input outline-none focus:border-amber-400"
+                  class="w-full h-9 bg-[#19191b] border border-[#ededed]/[0.1] rounded-lg px-3 text-xs text-[#ededed] rtl-input outline-none focus:border-[#f0be2e]/60"
                   value={draft.nameAr || ""}
                   oninput={(e) =>
                     mutateDraft((p) => {
@@ -1039,11 +1031,11 @@
               </label>
 
               <label class="space-y-1.5 block">
-                <span class="text-zinc-300 font-medium">Social Handle</span>
+                <span class="text-[#a1a1a6] font-medium">Social handle</span>
                 <input
                   type="text"
                   placeholder="@channel"
-                  class="w-full bg-[#171a23] border border-white/12 rounded-lg px-3 py-2 text-xs text-white mono-num outline-none focus:border-amber-400"
+                  class="w-full h-9 bg-[#19191b] border border-[#ededed]/[0.1] rounded-lg px-3 text-xs text-[#ededed] mono-num outline-none focus:border-[#f0be2e]/60"
                   value={draft.handle || ""}
                   oninput={(e) =>
                     mutateDraft((p) => {
@@ -1053,11 +1045,11 @@
               </label>
 
               <label class="space-y-1.5 block">
-                <span class="text-zinc-300 font-medium">Tagline (Arabic)</span>
+                <span class="text-[#a1a1a6] font-medium">Tagline (Arabic)</span>
                 <input
                   type="text"
-                  placeholder="الشعار الفرعي..."
-                  class="w-full bg-[#171a23] border border-white/12 rounded-lg px-3 py-2 text-xs text-white rtl-input outline-none focus:border-amber-400"
+                  placeholder="الشعار الفرعي"
+                  class="w-full h-9 bg-[#19191b] border border-[#ededed]/[0.1] rounded-lg px-3 text-xs text-[#ededed] rtl-input outline-none focus:border-[#f0be2e]/60"
                   value={draft.taglineAr || ""}
                   oninput={(e) =>
                     mutateDraft((p) => {
@@ -1067,11 +1059,11 @@
               </label>
 
               <label class="space-y-1.5 block">
-                <span class="text-zinc-300 font-medium">Tagline (English)</span>
+                <span class="text-[#a1a1a6] font-medium">Tagline (English)</span>
                 <input
                   type="text"
-                  placeholder="Short channel tagline..."
-                  class="w-full bg-[#171a23] border border-white/12 rounded-lg px-3 py-2 text-xs text-white outline-none focus:border-amber-400"
+                  placeholder="Short channel tagline"
+                  class="w-full h-9 bg-[#19191b] border border-[#ededed]/[0.1] rounded-lg px-3 text-xs text-[#ededed] outline-none focus:border-[#f0be2e]/60"
                   value={draft.tagline || ""}
                   oninput={(e) =>
                     mutateDraft((p) => {
@@ -1082,11 +1074,11 @@
             </div>
 
             <label class="space-y-1.5 block">
-              <span class="text-zinc-300 font-medium">Description / Channel Notes</span>
+              <span class="text-[#a1a1a6] font-medium">Description &amp; notes</span>
               <textarea
                 rows="3"
-                placeholder="Describe this channel's style and usage..."
-                class="w-full bg-[#171a23] border border-white/12 rounded-lg px-3 py-2 text-xs text-white outline-none focus:border-amber-400"
+                placeholder="Describe this channel's style and usage"
+                class="w-full bg-[#19191b] border border-[#ededed]/[0.1] rounded-lg px-3 py-2 text-xs text-[#ededed] outline-none focus:border-[#f0be2e]/60"
                 value={draft.description || ""}
                 oninput={(e) =>
                   mutateDraft((p) => {
@@ -1095,23 +1087,23 @@
               ></textarea>
             </label>
 
-            <section class="space-y-3 pt-3 border-t border-white/8">
-              <div class="text-[11px] uppercase tracking-wider text-zinc-500 font-semibold">
-                Locale &amp; Writing Direction
+            <section class="space-y-3 pt-4 border-t border-[#ededed]/[0.08]">
+              <div class="text-xs font-medium text-[#ededed]">
+                Locale &amp; writing direction
               </div>
-              <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
-                <div class="space-y-1">
-                  <span class="text-[11px] text-zinc-400 block">Primary Language</span>
-                  <div class="grid grid-cols-2 bg-[#0e1017] p-1 rounded-lg border border-white/10">
+              <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div class="space-y-1.5">
+                  <span class="text-[11px] text-[#a1a1a6] block">Primary language</span>
+                  <div class="h-8 grid grid-cols-2 bg-[#19191b] p-0.5 rounded-lg border border-[#ededed]/[0.1]">
                     {#each ([
                       { id: "ar", label: "Arabic (AR)" },
                       { id: "en", label: "English (EN)" }
                     ] as const) as lang}
                       <button
                         type="button"
-                        class="py-1 rounded text-xs cursor-pointer transition {draft.locale.primary === lang.id
-                          ? 'bg-amber-400 text-zinc-950 font-semibold'
-                          : 'text-zinc-400 hover:text-white'}"
+                        class="rounded-md text-xs cursor-pointer transition-colors duration-150 {draft.locale.primary === lang.id
+                          ? 'bg-[#232325] text-[#ededed] font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]'
+                          : 'text-[#85858b] hover:text-[#ededed]'}"
                         onclick={() =>
                           mutateDraft((p) => {
                             p.locale!.primary = lang.id;
@@ -1124,15 +1116,15 @@
                   </div>
                 </div>
 
-                <div class="space-y-1">
-                  <span class="text-[11px] text-zinc-400 block">Progress / Layout Direction</span>
-                  <div class="grid grid-cols-2 bg-[#0e1017] p-1 rounded-lg border border-white/10">
+                <div class="space-y-1.5">
+                  <span class="text-[11px] text-[#a1a1a6] block">Layout direction</span>
+                  <div class="h-8 grid grid-cols-2 bg-[#19191b] p-0.5 rounded-lg border border-[#ededed]/[0.1]">
                     {#each (["rtl", "ltr"] as const) as dir}
                       <button
                         type="button"
-                        class="py-1 rounded text-xs uppercase cursor-pointer transition {draft.locale.direction === dir
-                          ? 'bg-amber-400 text-zinc-950 font-semibold'
-                          : 'text-zinc-400 hover:text-white'}"
+                        class="rounded-md text-xs uppercase cursor-pointer transition-colors duration-150 {draft.locale.direction === dir
+                          ? 'bg-[#232325] text-[#ededed] font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]'
+                          : 'text-[#85858b] hover:text-[#ededed]'}"
                         onclick={() =>
                           mutateDraft((p) => {
                             p.locale!.direction = dir;
@@ -1144,18 +1136,18 @@
                   </div>
                 </div>
 
-                <div class="space-y-1">
-                  <span class="text-[11px] text-zinc-400 block">Numerals</span>
-                  <div class="grid grid-cols-2 bg-[#0e1017] p-1 rounded-lg border border-white/10">
+                <div class="space-y-1.5">
+                  <span class="text-[11px] text-[#a1a1a6] block">Numerals</span>
+                  <div class="h-8 grid grid-cols-2 bg-[#19191b] p-0.5 rounded-lg border border-[#ededed]/[0.1]">
                     {#each ([
                       { id: "western", label: "123" },
                       { id: "arabic-indic", label: "١٢٣" }
                     ] as const) as num}
                       <button
                         type="button"
-                        class="py-1 rounded text-xs cursor-pointer transition {draft.locale.numerals === num.id
-                          ? 'bg-amber-400 text-zinc-950 font-semibold'
-                          : 'text-zinc-400 hover:text-white'}"
+                        class="rounded-md text-xs mono-num cursor-pointer transition-colors duration-150 {draft.locale.numerals === num.id
+                          ? 'bg-[#232325] text-[#ededed] font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]'
+                          : 'text-[#85858b] hover:text-[#ededed]'}"
                         onclick={() =>
                           mutateDraft((p) => {
                             p.locale!.numerals = num.id;
@@ -1172,13 +1164,13 @@
           <!-- TAB 2: STAGE, MEDIA FRAMING & PALETTE -->
           {:else if activeTab === "stage"}
             <section class="space-y-3">
-              <div class="text-[11px] uppercase tracking-wider text-zinc-500 font-semibold">
+              <div class="text-xs font-medium text-[#ededed]">
                 Media Framing Layer (How Footage &amp; Photos Sit on Canvas)
               </div>
 
               <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <div class="space-y-1">
-                  <span class="text-[11px] text-zinc-400 block">Framing Style</span>
+                  <span class="text-[11px] text-[#a1a1a6] block">Framing Style</span>
                   <Select
                     size="sm"
                     value={draft.framing.mode}
@@ -1207,7 +1199,7 @@
                 </div>
 
                 <div class="space-y-1">
-                  <span class="text-[11px] text-zinc-400 block">Readability Scrim</span>
+                  <span class="text-[11px] text-[#a1a1a6] block">Readability Scrim</span>
                   <Select
                     size="sm"
                     value={draft.framing.scrimStyle}
@@ -1313,14 +1305,14 @@
               </div>
 
               {#if draft.framing.mode === "evidence-wall" && draft.framing.wall}
-                <div class="p-3.5 rounded-xl bg-rose-950/20 border border-rose-500/25 space-y-3">
-                  <div class="text-[11px] uppercase tracking-wider text-rose-300 font-semibold">
+                <div class="p-3.5 rounded-xl bg-[#19191b] border border-[#ededed]/[0.08] space-y-3">
+                  <div class="text-xs font-medium text-[#ededed]">
                     Connected Evidence Wall &amp; Red Thread Camera
                   </div>
 
                   <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
                     <div class="space-y-1">
-                      <span class="text-[11px] text-zinc-400 block">Board Surface</span>
+                      <span class="text-[11px] text-[#a1a1a6] block">Board Surface</span>
                       <Select
                         size="sm"
                         value={draft.framing.wall.surface}
@@ -1332,7 +1324,7 @@
                       />
                     </div>
                     <div class="space-y-1">
-                      <span class="text-[11px] text-zinc-400 block">Pin Layout Pattern</span>
+                      <span class="text-[11px] text-[#a1a1a6] block">Pin Layout Pattern</span>
                       <Select
                         size="sm"
                         value={draft.framing.wall.pattern}
@@ -1344,7 +1336,7 @@
                       />
                     </div>
                     <div class="space-y-1">
-                      <span class="text-[11px] text-zinc-400 block">Red Thread Mode</span>
+                      <span class="text-[11px] text-[#a1a1a6] block">Red Thread Mode</span>
                       <Select
                         size="sm"
                         value={draft.framing.wall.threadMode}
@@ -1359,18 +1351,18 @@
 
                   <div class="grid grid-cols-2 md:grid-cols-5 gap-3 items-end">
                     <label class="space-y-1 block">
-                      <span class="text-[11px] text-zinc-400 block">Thread Color</span>
+                      <span class="text-[11px] text-[#a1a1a6] block">Thread Color</span>
                       <div class="flex items-center gap-1.5">
                         <input
                           type="color"
-                          class="w-8 h-8 rounded bg-transparent border border-white/15 cursor-pointer"
+                          class="w-8 h-8 rounded bg-transparent border border-[#ededed]/[0.12] cursor-pointer"
                           value={draft.framing.wall.threadColor}
                           oninput={(e) =>
                             mutateDraft((p) => {
                               p.framing!.wall!.threadColor = (e.currentTarget as HTMLInputElement).value;
                             })}
                         />
-                        <span class="text-[10px] mono-num text-zinc-400">
+                        <span class="text-[11px] mono-num text-[#a1a1a6]">
                           {draft.framing.wall.threadColor}
                         </span>
                       </div>
@@ -1426,11 +1418,11 @@
                     />
                   </div>
 
-                  <div class="flex flex-wrap items-center gap-4 pt-1 text-[11px] text-zinc-300">
+                  <div class="flex flex-wrap items-center gap-4 pt-1 text-[11px] text-[#ededed]">
                     <label class="flex items-center gap-1.5 cursor-pointer">
                       <input
                         type="checkbox"
-                        class="accent-amber-400"
+                        class="accent-[#f0be2e]"
                         checked={draft.framing.wall.showCrossLinks}
                         onchange={(e) =>
                           mutateDraft((p) => {
@@ -1442,7 +1434,7 @@
                     <label class="flex items-center gap-1.5 cursor-pointer">
                       <input
                         type="checkbox"
-                        class="accent-amber-400"
+                        class="accent-[#f0be2e]"
                         checked={draft.framing.wall.showStickyNotes}
                         onchange={(e) =>
                           mutateDraft((p) => {
@@ -1454,7 +1446,7 @@
                     <label class="flex items-center gap-1.5 cursor-pointer">
                       <input
                         type="checkbox"
-                        class="accent-amber-400"
+                        class="accent-[#f0be2e]"
                         checked={draft.framing.wall.showIntroOverview}
                         onchange={(e) =>
                           mutateDraft((p) => {
@@ -1469,14 +1461,14 @@
             </section>
 
             <!-- Backdrop Stage -->
-            <section class="space-y-3 pt-4 border-t border-white/8">
+            <section class="space-y-3 pt-4 border-t border-[#ededed]/[0.08]">
               <div class="flex items-center justify-between">
-                <span class="text-[11px] uppercase tracking-wider text-zinc-500 font-semibold">
+                <span class="text-xs font-medium text-[#ededed]">
                   Backdrop Stage &amp; Textures
                 </span>
                 <button
                   type="button"
-                  class="px-2 py-1 rounded bg-white/6 hover:bg-amber-400/20 border border-white/10 text-[11px] text-zinc-300 hover:text-amber-200 flex items-center gap-1 cursor-pointer"
+                  class="px-2 py-1 rounded bg-[#19191b] hover:bg-[#232325] border border-[#ededed]/[0.1] text-xs text-[#a1a1a6] hover:text-[#ededed] flex items-center gap-1 cursor-pointer"
                   onclick={() => pickWorkspaceAsset("textures")}
                 >
                   <Plus class="w-3 h-3" />
@@ -1486,14 +1478,14 @@
 
               <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
                 <div class="space-y-1">
-                  <span class="text-[11px] text-zinc-400 block">Default Surface</span>
-                  <div class="grid grid-cols-2 bg-[#0e1017] p-0.5 rounded-lg border border-white/10">
+                  <span class="text-[11px] text-[#a1a1a6] block">Default Surface</span>
+                  <div class="grid grid-cols-2 bg-[#141415] p-0.5 rounded-lg border border-[#ededed]/[0.1]">
                     {#each (["carbon", "paper"] as const) as surf}
                       <button
                         type="button"
                         class="py-1 rounded text-xs cursor-pointer transition {draft.background.defaultSurface === surf
-                          ? 'bg-amber-400 text-zinc-950 font-semibold'
-                          : 'text-zinc-400 hover:text-white'}"
+                          ? 'bg-[#232325] text-[#ededed] font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]'
+                          : 'text-[#a1a1a6] hover:text-[#ededed]'}"
                         onclick={() =>
                           mutateDraft((p) => {
                             p.background.defaultSurface = surf;
@@ -1506,7 +1498,7 @@
                 </div>
 
                 <div class="space-y-1">
-                  <span class="text-[11px] text-zinc-400 block">Texture Image</span>
+                  <span class="text-[11px] text-[#a1a1a6] block">Texture Image</span>
                   <Select
                     size="sm"
                     value={draft.background.texture || ""}
@@ -1539,11 +1531,11 @@
                   ["ribbedBoard", "Ribbed Desk"],
                   ["halftoneGrid", "Halftone Grid"]
                 ] as const) as [field, lbl]}
-                  <label class="px-2.5 py-2 rounded-lg bg-[#161923] border border-white/8 flex items-center justify-between cursor-pointer">
-                    <span class="text-[11px] text-zinc-300">{lbl}</span>
+                  <label class="px-2.5 py-2 rounded-lg bg-[#19191b] border border-[#ededed]/[0.08] flex items-center justify-between cursor-pointer">
+                    <span class="text-[11px] text-[#ededed]">{lbl}</span>
                     <input
                       type="checkbox"
-                      class="accent-amber-400"
+                      class="accent-[#f0be2e]"
                       checked={Boolean(draft.background[field])}
                       onchange={(e) =>
                         mutateDraft((p) => {
@@ -1556,8 +1548,8 @@
             </section>
 
             <!-- Semantic Color Palette -->
-            <section class="space-y-3 pt-4 border-t border-white/8">
-              <div class="text-[11px] uppercase tracking-wider text-zinc-500 font-semibold">
+            <section class="space-y-3 pt-4 border-t border-[#ededed]/[0.08]">
+              <div class="text-xs font-medium text-[#ededed]">
                 Semantic Color Palette
               </div>
               <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -1571,14 +1563,14 @@
                   ["inkOnDark", "Ink on Dark"],
                   ["inkOnLight", "Ink on Light"]
                 ] as const) as [key, label]}
-                  <label class="p-2 rounded-lg bg-[#161923] border border-white/8 flex items-center justify-between gap-2 cursor-pointer">
+                  <label class="p-2 rounded-lg bg-[#19191b] border border-[#ededed]/[0.08] flex items-center justify-between gap-2 cursor-pointer">
                     <div class="min-w-0">
-                      <div class="text-[11px] text-zinc-300 truncate">{label}</div>
-                      <div class="text-[10px] text-zinc-500 mono-num">{draft.color[key]}</div>
+                      <div class="text-[11px] text-[#ededed] truncate">{label}</div>
+                      <div class="text-[11px] text-[#85858b] mono-num">{draft.color[key]}</div>
                     </div>
                     <input
                       type="color"
-                      class="w-8 h-7 rounded bg-zinc-900 border border-white/15 cursor-pointer shrink-0"
+                      class="w-8 h-7 rounded bg-[#19191b] border border-[#ededed]/[0.12] cursor-pointer shrink-0"
                       value={draft.color[key].startsWith("#") ? draft.color[key] : "#0C0C0B"}
                       oninput={(e) => {
                         const val = (e.currentTarget as HTMLInputElement).value;
@@ -1595,13 +1587,13 @@
           <!-- TAB 3: PERSISTENT HUD & BRAND LOGO -->
           {:else if activeTab === "hud"}
             <section class="space-y-3">
-              <div class="text-[11px] uppercase tracking-wider text-zinc-500 font-semibold">
+              <div class="text-xs font-medium text-[#ededed]">
                 Persistent Brand Logo Overlay
               </div>
 
               <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <div class="space-y-1">
-                  <span class="text-[11px] text-zinc-400 block">Logo Mode</span>
+                  <span class="text-[11px] text-[#a1a1a6] block">Logo Mode</span>
                   <Select
                     size="sm"
                     value={draft.hud.logo.mode || "none"}
@@ -1615,7 +1607,7 @@
 
                 {#if draft.hud.logo.mode === "custom-image"}
                   <div class="space-y-1">
-                    <span class="text-[11px] text-zinc-400 block">Logo Placement</span>
+                    <span class="text-[11px] text-[#a1a1a6] block">Logo Placement</span>
                     <Select
                       size="sm"
                       value={draft.hud.logo.position || "top-center"}
@@ -1630,12 +1622,12 @@
               </div>
 
               {#if draft.hud.logo.mode === "custom-image"}
-                <div class="p-3 rounded-xl bg-[#161923] border border-white/10 space-y-3">
+                <div class="p-3 rounded-xl bg-[#19191b] border border-[#ededed]/[0.1] space-y-3">
                   <div class="flex items-center justify-between gap-2">
-                    <span class="text-zinc-300 font-medium">Custom Logo (`_brand/logos/`)</span>
+                    <span class="text-[#ededed] font-medium">Custom Logo (`_brand/logos/`)</span>
                     <button
                       type="button"
-                      class="px-3 py-1 rounded-lg bg-amber-400/18 hover:bg-amber-400/28 border border-amber-400/40 text-amber-200 text-xs font-medium flex items-center gap-1.5 cursor-pointer"
+                      class="px-3 py-1 rounded-lg bg-[#232325] hover:bg-[#2b2b2e] border border-[#ededed]/[0.1] text-[#ededed] text-xs font-medium flex items-center gap-1.5 cursor-pointer"
                       onclick={() => pickWorkspaceAsset("logos")}
                     >
                       <Upload class="w-3.5 h-3.5" />
@@ -1643,7 +1635,7 @@
                     </button>
                   </div>
                   <div class="flex items-center gap-3">
-                    <div class="w-14 h-14 rounded-lg bg-[#0b0d12] border border-white/12 flex items-center justify-center overflow-hidden shrink-0">
+                    <div class="w-14 h-14 rounded-lg bg-[#0f0f10] border border-[#ededed]/[0.1] flex items-center justify-center overflow-hidden shrink-0">
                       {#if draft.hud.logo.file && editor.resolveLogoPath(draft.hud.logo.file)}
                         <img
                           src={editor.fileUrl(editor.resolveLogoPath(draft.hud.logo.file))}
@@ -1738,36 +1730,36 @@
             </section>
 
             <!-- Progress Bar HUD -->
-            <section class="space-y-3 pt-4 border-t border-white/8">
+            <section class="space-y-3 pt-4 border-t border-[#ededed]/[0.08]">
               <div class="flex items-center justify-between">
-                <span class="text-[11px] uppercase tracking-wider text-zinc-500 font-semibold">
+                <span class="text-xs font-medium text-[#ededed]">
                   Timeline Progress Bar (RTL-Aware)
                 </span>
                 <label class="flex items-center gap-2 cursor-pointer">
                   <input
                     type="checkbox"
-                    class="accent-amber-400"
+                    class="accent-[#f0be2e]"
                     checked={draft.hud.progressBar.enabled}
                     onchange={(e) =>
                       mutateDraft((p) => {
                         p.hud!.progressBar.enabled = (e.currentTarget as HTMLInputElement).checked;
                       })}
                   />
-                  <span class="text-xs text-zinc-200">Enabled</span>
+                  <span class="text-xs text-[#ededed]">Enabled</span>
                 </label>
               </div>
 
               {#if draft.hud.progressBar.enabled}
                 <div class="grid grid-cols-2 md:grid-cols-4 gap-3 items-end">
                   <div class="space-y-1">
-                    <span class="text-[11px] text-zinc-400 block">Edge</span>
-                    <div class="grid grid-cols-2 bg-[#0e1017] p-0.5 rounded-lg border border-white/10">
+                    <span class="text-[11px] text-[#a1a1a6] block">Edge</span>
+                    <div class="grid grid-cols-2 bg-[#141415] p-0.5 rounded-lg border border-[#ededed]/[0.1]">
                       {#each (["bottom", "top"] as const) as pos}
                         <button
                           type="button"
                           class="py-1 rounded text-xs capitalize cursor-pointer {draft.hud.progressBar.position === pos
-                            ? 'bg-amber-400 text-zinc-950 font-semibold'
-                            : 'text-zinc-400 hover:text-white'}"
+                            ? 'bg-[#232325] text-[#ededed] font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]'
+                            : 'text-[#a1a1a6] hover:text-[#ededed]'}"
                           onclick={() =>
                             mutateDraft((p) => {
                               p.hud!.progressBar.position = pos;
@@ -1803,10 +1795,10 @@
                       })}
                   />
                   <label class="space-y-1">
-                    <span class="text-[10px] text-zinc-400 block">Bar Color</span>
+                    <span class="text-[11px] text-[#a1a1a6] block">Bar Color</span>
                     <input
                       type="color"
-                      class="w-full h-7 rounded bg-zinc-900 border border-white/15 cursor-pointer"
+                      class="w-full h-7 rounded bg-[#19191b] border border-[#ededed]/[0.12] cursor-pointer"
                       value={(draft.hud.progressBar.color || draft.color.accentPrimary).startsWith("#")
                         ? draft.hud.progressBar.color || draft.color.accentPrimary
                         : "#F5C518"}
@@ -1821,33 +1813,33 @@
             </section>
 
             <!-- Corner Channel Tag -->
-            <section class="space-y-3 pt-4 border-t border-white/8">
+            <section class="space-y-3 pt-4 border-t border-[#ededed]/[0.08]">
               <div class="flex items-center justify-between">
-                <span class="text-[11px] uppercase tracking-wider text-zinc-500 font-semibold">
+                <span class="text-xs font-medium text-[#ededed]">
                   Persistent Corner Tag / Series Pill
                 </span>
                 <label class="flex items-center gap-2 cursor-pointer">
                   <input
                     type="checkbox"
-                    class="accent-amber-400"
+                    class="accent-[#f0be2e]"
                     checked={draft.hud.cornerTag.enabled}
                     onchange={(e) =>
                       mutateDraft((p) => {
                         p.hud!.cornerTag.enabled = (e.currentTarget as HTMLInputElement).checked;
                       })}
                   />
-                  <span class="text-xs text-zinc-200">Enabled</span>
+                  <span class="text-xs text-[#ededed]">Enabled</span>
                 </label>
               </div>
 
               {#if draft.hud.cornerTag.enabled}
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
                   <label class="space-y-1 block">
-                    <span class="text-[11px] text-zinc-400">Default Tag Text (blank = part badge / handle)</span>
+                    <span class="text-[11px] text-[#a1a1a6]">Default Tag Text (blank = part badge / handle)</span>
                     <input
                       type="text"
                       placeholder="e.g. تحقيق خاص  or  @itar"
-                      class="w-full bg-[#171a23] border border-white/12 rounded-lg px-2.5 py-1.5 text-xs text-white rtl-input outline-none focus:border-amber-400"
+                      class="w-full bg-[#19191b] border border-[#ededed]/[0.1] rounded-lg px-2.5 py-1.5 text-xs text-[#ededed] rtl-input outline-none focus:border-[#f0be2e]/60"
                       value={draft.hud.cornerTag.text || ""}
                       oninput={(e) =>
                         mutateDraft((p) => {
@@ -1856,7 +1848,7 @@
                     />
                   </label>
                   <div class="space-y-1">
-                    <span class="text-[11px] text-zinc-400 block">Corner Position</span>
+                    <span class="text-[11px] text-[#a1a1a6] block">Corner Position</span>
                     <Select
                       size="sm"
                       value={draft.hud.cornerTag.position}
@@ -1870,14 +1862,14 @@
                 </div>
                 <div class="grid grid-cols-2 gap-3 max-w-sm">
                   <div class="space-y-1">
-                    <span class="text-[11px] text-zinc-400 block">Style</span>
-                    <div class="grid grid-cols-2 bg-[#0e1017] p-0.5 rounded-lg border border-white/10">
+                    <span class="text-[11px] text-[#a1a1a6] block">Style</span>
+                    <div class="grid grid-cols-2 bg-[#141415] p-0.5 rounded-lg border border-[#ededed]/[0.1]">
                       {#each (["pill", "minimal"] as const) as st}
                         <button
                           type="button"
                           class="py-1 rounded text-xs capitalize cursor-pointer {draft.hud.cornerTag.style === st
-                            ? 'bg-amber-400 text-zinc-950 font-semibold'
-                            : 'text-zinc-400 hover:text-white'}"
+                            ? 'bg-[#232325] text-[#ededed] font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]'
+                            : 'text-[#a1a1a6] hover:text-[#ededed]'}"
                           onclick={() =>
                             mutateDraft((p) => {
                               p.hud!.cornerTag.style = st;
@@ -1907,12 +1899,12 @@
           <!-- TAB 4: TYPOGRAPHY & CAPTIONS -->
           {:else if activeTab === "captions"}
             <section class="space-y-3">
-              <div class="text-[11px] uppercase tracking-wider text-zinc-500 font-semibold">
+              <div class="text-xs font-medium text-[#ededed]">
                 Typography Roles ({editor.availableFontFamilies.length} Fonts Loaded)
               </div>
               <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <div class="space-y-1">
-                  <span class="text-[11px] text-zinc-400 block">Display / Headline Font</span>
+                  <span class="text-[11px] text-[#a1a1a6] block">Display / Headline Font</span>
                   <FontPicker
                     size="sm"
                     value={draft.typography.displayAr}
@@ -1925,7 +1917,7 @@
                   />
                 </div>
                 <div class="space-y-1">
-                  <span class="text-[11px] text-zinc-400 block">Caption / Body Font</span>
+                  <span class="text-[11px] text-[#a1a1a6] block">Caption / Body Font</span>
                   <FontPicker
                     size="sm"
                     value={draft.typography.bodyUi}
@@ -1940,13 +1932,13 @@
               </div>
             </section>
 
-            <section class="space-y-3 pt-4 border-t border-white/8">
-              <div class="text-[11px] uppercase tracking-wider text-zinc-500 font-semibold">
+            <section class="space-y-3 pt-4 border-t border-[#ededed]/[0.08]">
+              <div class="text-xs font-medium text-[#ededed]">
                 Caption Engine &amp; Styling
               </div>
               <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
                 <div class="space-y-1">
-                  <span class="text-[11px] text-zinc-400 block">Caption Style</span>
+                  <span class="text-[11px] text-[#a1a1a6] block">Caption Style</span>
                   <Select
                     size="sm"
                     value={draft.captions.style}
@@ -1958,7 +1950,7 @@
                   />
                 </div>
                 <div class="space-y-1">
-                  <span class="text-[11px] text-zinc-400 block">Highlight Mode</span>
+                  <span class="text-[11px] text-[#a1a1a6] block">Highlight Mode</span>
                   <Select
                     size="sm"
                     value={draft.captions.highlightMode || "color"}
@@ -1970,7 +1962,7 @@
                   />
                 </div>
                 <div class="space-y-1">
-                  <span class="text-[11px] text-zinc-400 block">Beat Animation</span>
+                  <span class="text-[11px] text-[#a1a1a6] block">Beat Animation</span>
                   <Select
                     size="sm"
                     value={draft.captions.animation || "fade-slide"}
@@ -2009,7 +2001,7 @@
                     })}
                 />
                 <div class="space-y-1">
-                  <span class="text-[11px] text-zinc-400 block">Font Weight</span>
+                  <span class="text-[11px] text-[#a1a1a6] block">Font Weight</span>
                   <Select
                     size="xs"
                     value={String(draft.captions.fontWeight ?? 700)}
@@ -2083,10 +2075,10 @@
 
               <div class="grid grid-cols-3 md:grid-cols-6 gap-2">
                 <label class="space-y-1">
-                  <span class="text-[10px] text-zinc-400 block">Text</span>
+                  <span class="text-[11px] text-[#a1a1a6] block">Text</span>
                   <input
                     type="color"
-                    class="w-full h-7 rounded bg-zinc-900 border border-white/15 cursor-pointer"
+                    class="w-full h-7 rounded bg-[#19191b] border border-[#ededed]/[0.12] cursor-pointer"
                     value={draft.captions.pillText.startsWith("#") ? draft.captions.pillText : "#FAF4E8"}
                     oninput={(e) =>
                       mutateDraft((p) => {
@@ -2095,10 +2087,10 @@
                   />
                 </label>
                 <label class="space-y-1">
-                  <span class="text-[10px] text-zinc-400 block">Upcoming</span>
+                  <span class="text-[11px] text-[#a1a1a6] block">Upcoming</span>
                   <input
                     type="color"
-                    class="w-full h-7 rounded bg-zinc-900 border border-white/15 cursor-pointer"
+                    class="w-full h-7 rounded bg-[#19191b] border border-[#ededed]/[0.12] cursor-pointer"
                     value={(draft.captions.upcomingText || "#837C71").startsWith("#")
                       ? draft.captions.upcomingText || "#837C71"
                       : "#837C71"}
@@ -2109,10 +2101,10 @@
                   />
                 </label>
                 <label class="space-y-1">
-                  <span class="text-[10px] text-zinc-400 block">Box Bg</span>
+                  <span class="text-[11px] text-[#a1a1a6] block">Box Bg</span>
                   <input
                     type="color"
-                    class="w-full h-7 rounded bg-zinc-900 border border-white/15 cursor-pointer"
+                    class="w-full h-7 rounded bg-[#19191b] border border-[#ededed]/[0.12] cursor-pointer"
                     value={draft.captions.pillBg.startsWith("#") ? draft.captions.pillBg : "#141413"}
                     oninput={(e) =>
                       mutateDraft((p) => {
@@ -2121,10 +2113,10 @@
                   />
                 </label>
                 <label class="space-y-1">
-                  <span class="text-[10px] text-zinc-400 block">Highlight Bg</span>
+                  <span class="text-[11px] text-[#a1a1a6] block">Highlight Bg</span>
                   <input
                     type="color"
-                    class="w-full h-7 rounded bg-zinc-900 border border-white/15 cursor-pointer"
+                    class="w-full h-7 rounded bg-[#19191b] border border-[#ededed]/[0.12] cursor-pointer"
                     value={draft.captions.highlightBg.startsWith("#") ? draft.captions.highlightBg : "#F5C518"}
                     oninput={(e) =>
                       mutateDraft((p) => {
@@ -2133,10 +2125,10 @@
                   />
                 </label>
                 <label class="space-y-1">
-                  <span class="text-[10px] text-zinc-400 block">Highlight Ink</span>
+                  <span class="text-[11px] text-[#a1a1a6] block">Highlight Ink</span>
                   <input
                     type="color"
-                    class="w-full h-7 rounded bg-zinc-900 border border-white/15 cursor-pointer"
+                    class="w-full h-7 rounded bg-[#19191b] border border-[#ededed]/[0.12] cursor-pointer"
                     value={draft.captions.highlightText.startsWith("#") ? draft.captions.highlightText : "#F5C518"}
                     oninput={(e) =>
                       mutateDraft((p) => {
@@ -2145,10 +2137,10 @@
                   />
                 </label>
                 <label class="space-y-1">
-                  <span class="text-[10px] text-zinc-400 block">Stroke</span>
+                  <span class="text-[11px] text-[#a1a1a6] block">Stroke</span>
                   <input
                     type="color"
-                    class="w-full h-7 rounded bg-zinc-900 border border-white/15 cursor-pointer"
+                    class="w-full h-7 rounded bg-[#19191b] border border-[#ededed]/[0.12] cursor-pointer"
                     value={draft.captions.strokeColor.startsWith("#") ? draft.captions.strokeColor : "#0C0C0B"}
                     oninput={(e) =>
                       mutateDraft((p) => {
@@ -2159,12 +2151,12 @@
               </div>
 
               <!-- Spoken Word Highlight Window -->
-              <div class="p-3 rounded-xl bg-[#161923] border border-white/10 space-y-2.5">
+              <div class="p-3 rounded-xl bg-[#19191b] border border-[#ededed]/[0.1] space-y-2.5">
                 <label class="flex items-center justify-between gap-2 cursor-pointer">
-                  <span class="text-zinc-200 font-medium">Spoken Word Highlight Window</span>
+                  <span class="text-[#ededed] font-medium">Spoken Word Highlight Window</span>
                   <input
                     type="checkbox"
-                    class="accent-amber-400"
+                    class="accent-[#f0be2e]"
                     checked={isWordHighlightEnabled(draft.captions)}
                     onchange={(e) => {
                       const checked = (e.currentTarget as HTMLInputElement).checked;
@@ -2190,7 +2182,7 @@
                 {#if isWordHighlightEnabled(draft.captions)}
                   <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                     <label class="space-y-1 block">
-                      <div class="flex justify-between text-[11px] text-zinc-400">
+                      <div class="flex justify-between text-[11px] text-[#a1a1a6]">
                         <span>Highlight Bg Opacity</span>
                         <span class="mono-num">{Math.round((draft.captions.highlightOpacity ?? 1) * 100)}%</span>
                       </div>
@@ -2199,7 +2191,7 @@
                         min="0"
                         max="1"
                         step="0.02"
-                        class="w-full accent-amber-400"
+                        class="w-full accent-[#f0be2e]"
                         value={draft.captions.highlightOpacity ?? 1}
                         oninput={(e) =>
                           mutateDraft((p) => {
@@ -2208,7 +2200,7 @@
                       />
                     </label>
                     <label class="space-y-1 block">
-                      <div class="flex justify-between text-[11px] text-zinc-400">
+                      <div class="flex justify-between text-[11px] text-[#a1a1a6]">
                         <span>Highlight Corner Radius</span>
                         <span class="mono-num">{Math.round(draft.captions.highlightRadius ?? 10)}px</span>
                       </div>
@@ -2217,7 +2209,7 @@
                         min="0"
                         max="28"
                         step="1"
-                        class="w-full accent-amber-400"
+                        class="w-full accent-[#f0be2e]"
                         value={draft.captions.highlightRadius ?? 10}
                         oninput={(e) =>
                           mutateDraft((p) => {
@@ -2230,9 +2222,9 @@
               </div>
 
               <!-- Caption Zone Geometry -->
-              <div class="p-3 rounded-xl bg-[#161923] border border-white/10 space-y-2.5">
+              <div class="p-3 rounded-xl bg-[#19191b] border border-[#ededed]/[0.1] space-y-2.5">
                 <div class="flex flex-wrap items-center justify-between gap-2">
-                  <span class="text-zinc-200 font-medium">Caption Zone ({previewFormat})</span>
+                  <span class="text-[#ededed] font-medium">Caption Zone ({previewFormat})</span>
                   <div class="flex items-center gap-1">
                     {#each ([
                       { id: "top", label: "Top" },
@@ -2242,7 +2234,7 @@
                     ] as const) as pos}
                       <button
                         type="button"
-                        class="px-2 py-0.5 rounded bg-white/6 hover:bg-amber-400/20 hover:text-amber-200 text-[10px] text-zinc-300 cursor-pointer"
+                        class="px-2 py-0.5 rounded bg-white/6 hover:bg-amber-400/20 hover:text-amber-200 text-[11px] text-[#ededed] cursor-pointer"
                         onclick={() => applyZonePreset(pos.id)}
                       >
                         {pos.label}
@@ -2310,12 +2302,12 @@
           <!-- TAB 5: MOTION, PACING, OUTRO & SAFE ZONES -->
           {:else if activeTab === "motion"}
             <section class="space-y-3">
-              <div class="text-[11px] uppercase tracking-wider text-zinc-500 font-semibold">
+              <div class="text-xs font-medium text-[#ededed]">
                 Default Motion &amp; Editorial Pacing
               </div>
               <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <div class="space-y-1">
-                  <span class="text-[11px] text-zinc-400 block">Default Scene Motion</span>
+                  <span class="text-[11px] text-[#a1a1a6] block">Default Scene Motion</span>
                   <Select
                     size="sm"
                     value={draft.motion.defaultMotion}
@@ -2327,7 +2319,7 @@
                   />
                 </div>
                 <div class="space-y-1">
-                  <span class="text-[11px] text-zinc-400 block">Default Scene Transition</span>
+                  <span class="text-[11px] text-[#a1a1a6] block">Default Scene Transition</span>
                   <Select
                     size="sm"
                     value={draft.motion.defaultTransition}
@@ -2367,11 +2359,11 @@
                       p.motion!.targetSceneSec = v;
                     })}
                 />
-                <label class="h-7 px-2.5 rounded-md bg-[#161923] border border-white/10 flex items-center justify-between cursor-pointer">
-                  <span class="text-[11px] text-zinc-300">Alternate Motion</span>
+                <label class="h-7 px-2.5 rounded-md bg-[#19191b] border border-[#ededed]/[0.1] flex items-center justify-between cursor-pointer">
+                  <span class="text-[11px] text-[#ededed]">Alternate Motion</span>
                   <input
                     type="checkbox"
-                    class="accent-amber-400"
+                    class="accent-[#f0be2e]"
                     checked={draft.motion.alternateMotion}
                     onchange={(e) =>
                       mutateDraft((p) => {
@@ -2382,9 +2374,9 @@
               </div>
             </section>
 
-            <section class="space-y-3 pt-4 border-t border-white/8">
+            <section class="space-y-3 pt-4 border-t border-[#ededed]/[0.08]">
               <div class="flex items-center justify-between">
-                <span class="text-[11px] uppercase tracking-wider text-zinc-500 font-semibold">
+                <span class="text-xs font-medium text-[#ededed]">
                   Channel Brand Outro
                 </span>
                 <button
@@ -2398,7 +2390,7 @@
 
               <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <div class="space-y-1">
-                  <span class="text-[11px] text-zinc-400 block">Outro Renderer Mode</span>
+                  <span class="text-[11px] text-[#a1a1a6] block">Outro Renderer Mode</span>
                   <Select
                     size="sm"
                     value={draft.outro.mode}
@@ -2411,11 +2403,11 @@
                 </div>
                 {#if draft.outro.mode === "logo-cta"}
                   <label class="space-y-1 block">
-                    <span class="text-[11px] text-zinc-400">Call-To-Action Text (CTA)</span>
+                    <span class="text-[11px] text-[#a1a1a6]">Call-To-Action Text (CTA)</span>
                     <input
                       type="text"
                       placeholder="مثال: اشترك للمزيد"
-                      class="w-full bg-[#171a23] border border-white/12 rounded-lg px-2.5 py-1.5 text-xs text-white rtl-input outline-none focus:border-amber-400"
+                      class="w-full bg-[#19191b] border border-[#ededed]/[0.1] rounded-lg px-2.5 py-1.5 text-xs text-[#ededed] rtl-input outline-none focus:border-[#f0be2e]/60"
                       value={draft.outro.ctaText || ""}
                       oninput={(e) =>
                         mutateDraft((p) => {
@@ -2468,11 +2460,11 @@
                 </div>
 
                 <div class="grid grid-cols-2 md:grid-cols-4 gap-2">
-                  <label class="px-2.5 py-2 rounded-lg bg-[#161923] border border-white/8 flex items-center justify-between cursor-pointer">
-                    <span class="text-[11px] text-zinc-300">Auto-Append</span>
+                  <label class="px-2.5 py-2 rounded-lg bg-[#19191b] border border-[#ededed]/[0.08] flex items-center justify-between cursor-pointer">
+                    <span class="text-[11px] text-[#ededed]">Auto-Append</span>
                     <input
                       type="checkbox"
-                      class="accent-amber-400"
+                      class="accent-[#f0be2e]"
                       checked={draft.outro.autoAppend}
                       onchange={(e) =>
                         mutateDraft((p) => {
@@ -2480,11 +2472,11 @@
                         })}
                     />
                   </label>
-                  <label class="px-2.5 py-2 rounded-lg bg-[#161923] border border-white/8 flex items-center justify-between cursor-pointer">
-                    <span class="text-[11px] text-zinc-300">Over Video</span>
+                  <label class="px-2.5 py-2 rounded-lg bg-[#19191b] border border-[#ededed]/[0.08] flex items-center justify-between cursor-pointer">
+                    <span class="text-[11px] text-[#ededed]">Over Video</span>
                     <input
                       type="checkbox"
-                      class="accent-amber-400"
+                      class="accent-[#f0be2e]"
                       checked={draft.outro.transparentBg}
                       onchange={(e) =>
                         mutateDraft((p) => {
@@ -2493,11 +2485,11 @@
                     />
                   </label>
                   {#if draft.outro.mode === "logo-cta"}
-                    <label class="px-2.5 py-2 rounded-lg bg-[#161923] border border-white/8 flex items-center justify-between cursor-pointer">
-                      <span class="text-[11px] text-zinc-300">Show Tagline</span>
+                    <label class="px-2.5 py-2 rounded-lg bg-[#19191b] border border-[#ededed]/[0.08] flex items-center justify-between cursor-pointer">
+                      <span class="text-[11px] text-[#ededed]">Show Tagline</span>
                       <input
                         type="checkbox"
-                        class="accent-amber-400"
+                        class="accent-[#f0be2e]"
                         checked={draft.outro.showTagline}
                         onchange={(e) =>
                           mutateDraft((p) => {
@@ -2505,11 +2497,11 @@
                           })}
                       />
                     </label>
-                    <label class="px-2.5 py-2 rounded-lg bg-[#161923] border border-white/8 flex items-center justify-between cursor-pointer">
-                      <span class="text-[11px] text-zinc-300">Show Handle</span>
+                    <label class="px-2.5 py-2 rounded-lg bg-[#19191b] border border-[#ededed]/[0.08] flex items-center justify-between cursor-pointer">
+                      <span class="text-[11px] text-[#ededed]">Show Handle</span>
                       <input
                         type="checkbox"
-                        class="accent-amber-400"
+                        class="accent-[#f0be2e]"
                         checked={draft.outro.showHandle}
                         onchange={(e) =>
                           mutateDraft((p) => {
@@ -2523,8 +2515,8 @@
             </section>
 
             <!-- Safe Zones -->
-            <section class="space-y-3 pt-4 border-t border-white/8">
-              <div class="text-[11px] uppercase tracking-wider text-zinc-500 font-semibold">
+            <section class="space-y-3 pt-4 border-t border-[#ededed]/[0.08]">
+              <div class="text-xs font-medium text-[#ededed]">
                 Safe Zone Margins ({previewFormat})
               </div>
               <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
@@ -2551,10 +2543,10 @@
             <section class="space-y-4">
               <div class="flex items-center justify-between">
                 <div>
-                  <div class="text-[11px] uppercase tracking-wider text-zinc-500 font-semibold">
+                  <div class="text-xs font-medium text-[#ededed]">
                     Channel Default Thumbnail Recipe
                   </div>
-                  <p class="text-[11px] text-zinc-500 mt-0.5">
+                  <p class="text-[11px] text-[#85858b] mt-0.5">
                     Every project using this profile automatically inherits these cover defaults (customizable per episode).
                   </p>
                 </div>
@@ -2562,7 +2554,7 @@
 
               <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <div class="space-y-1">
-                  <span class="text-[11px] text-zinc-400 block">Default Cover Layout</span>
+                  <span class="text-[11px] text-[#a1a1a6] block">Default Cover Layout</span>
                   <Select
                     size="sm"
                     value={td.layout || "cinematic"}
@@ -2574,7 +2566,7 @@
                   />
                 </div>
                 <div class="space-y-1">
-                  <span class="text-[11px] text-zinc-400 block">Default Scrim Style</span>
+                  <span class="text-[11px] text-[#a1a1a6] block">Default Scrim Style</span>
                   <Select
                     size="sm"
                     value={td.scrimStyle || "center-radial"}
@@ -2589,7 +2581,7 @@
 
               <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <div class="space-y-1">
-                  <span class="text-[11px] text-zinc-400 block">Cover Headline Font</span>
+                  <span class="text-[11px] text-[#a1a1a6] block">Cover Headline Font</span>
                   <FontPicker
                     size="sm"
                     value={td.fontFamily || draft.typography.displayAr}
@@ -2602,8 +2594,8 @@
                   />
                 </div>
                 <div class="space-y-1">
-                  <span class="text-[11px] text-zinc-400 block">Word Highlight Style</span>
-                  <div class="grid grid-cols-3 bg-[#0e1017] p-0.5 rounded-lg border border-white/10 text-[11px]">
+                  <span class="text-[11px] text-[#a1a1a6] block">Word Highlight Style</span>
+                  <div class="grid grid-cols-3 bg-[#141415] p-0.5 rounded-lg border border-[#ededed]/[0.1] text-[11px]">
                     {#each ([
                       { id: "text-color", label: "Color" },
                       { id: "marker-pill", label: "Pill" },
@@ -2612,8 +2604,8 @@
                       <button
                         type="button"
                         class="py-1 rounded cursor-pointer {(td.highlightStyle || 'text-color') === hs.id
-                          ? 'bg-amber-400 text-zinc-950 font-semibold'
-                          : 'text-zinc-400 hover:text-white'}"
+                          ? 'bg-[#232325] text-[#ededed] font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]'
+                          : 'text-[#a1a1a6] hover:text-[#ededed]'}"
                         onclick={() =>
                           mutateDraft((p) => {
                             p.thumbnailDefaults = {
@@ -2655,7 +2647,7 @@
                     })}
                 />
                 <div class="space-y-1">
-                  <span class="text-[11px] text-zinc-400 block">Bg Mode</span>
+                  <span class="text-[11px] text-[#a1a1a6] block">Bg Mode</span>
                   <Select
                     size="xs"
                     value={td.bgMode || "frame0"}
@@ -2671,7 +2663,7 @@
                   />
                 </div>
                 <div class="space-y-1">
-                  <span class="text-[11px] text-zinc-400 block">Title Weight</span>
+                  <span class="text-[11px] text-[#a1a1a6] block">Title Weight</span>
                   <Select
                     size="xs"
                     value={String(td.titleWeight ?? 800)}
@@ -2685,12 +2677,12 @@
               </div>
 
               {#if td.bgMode === "gradient"}
-                <div class="grid grid-cols-3 gap-3 p-3 rounded-xl bg-[#161923] border border-white/10 items-end">
+                <div class="grid grid-cols-3 gap-3 p-3 rounded-xl bg-[#19191b] border border-[#ededed]/[0.1] items-end">
                   <label class="space-y-1">
-                    <span class="text-[10px] text-zinc-400 block">Gradient Start</span>
+                    <span class="text-[11px] text-[#a1a1a6] block">Gradient Start</span>
                     <input
                       type="color"
-                      class="w-full h-7 rounded bg-zinc-900 border border-white/15 cursor-pointer"
+                      class="w-full h-7 rounded bg-[#19191b] border border-[#ededed]/[0.12] cursor-pointer"
                       value={td.bgGradientStart || draft.color.carbon}
                       oninput={(e) =>
                         mutateDraft((p) => {
@@ -2702,10 +2694,10 @@
                     />
                   </label>
                   <label class="space-y-1">
-                    <span class="text-[10px] text-zinc-400 block">Gradient End</span>
+                    <span class="text-[11px] text-[#a1a1a6] block">Gradient End</span>
                     <input
                       type="color"
-                      class="w-full h-7 rounded bg-zinc-900 border border-white/15 cursor-pointer"
+                      class="w-full h-7 rounded bg-[#19191b] border border-[#ededed]/[0.12] cursor-pointer"
                       value={td.bgGradientEnd || draft.color.accentSecondary}
                       oninput={(e) =>
                         mutateDraft((p) => {
@@ -2732,11 +2724,11 @@
               {/if}
 
               <div class="grid grid-cols-2 gap-3">
-                <label class="px-3 py-2 rounded-lg bg-[#161923] border border-white/8 flex items-center justify-between cursor-pointer">
-                  <span class="text-zinc-300">Show Brand Logo on Cover</span>
+                <label class="px-3 py-2 rounded-lg bg-[#19191b] border border-[#ededed]/[0.08] flex items-center justify-between cursor-pointer">
+                  <span class="text-[#ededed]">Show Brand Logo on Cover</span>
                   <input
                     type="checkbox"
-                    class="accent-amber-400"
+                    class="accent-[#f0be2e]"
                     checked={td.showLogo ?? draft.hud.logo.mode !== "none"}
                     onchange={(e) =>
                       mutateDraft((p) => {
@@ -2747,11 +2739,11 @@
                       })}
                   />
                 </label>
-                <label class="px-3 py-2 rounded-lg bg-[#161923] border border-white/8 flex items-center justify-between cursor-pointer">
-                  <span class="text-zinc-300">Accent Frame Border</span>
+                <label class="px-3 py-2 rounded-lg bg-[#19191b] border border-[#ededed]/[0.08] flex items-center justify-between cursor-pointer">
+                  <span class="text-[#ededed]">Accent Frame Border</span>
                   <input
                     type="checkbox"
-                    class="accent-amber-400"
+                    class="accent-[#f0be2e]"
                     checked={Boolean(td.showFrameBorder)}
                     onchange={(e) =>
                       mutateDraft((p) => {
@@ -2768,7 +2760,7 @@
           <!-- TAB 7: AUDIO DEFAULTS -->
           {:else if activeTab === "audio"}
             <section class="space-y-4">
-              <div class="text-[11px] uppercase tracking-wider text-zinc-500 font-semibold">
+              <div class="text-xs font-medium text-[#ededed]">
                 Default Background Music ({editor.workspace?.music.length ?? 0} Tracks Available)
               </div>
 
@@ -2786,9 +2778,9 @@
                 <button
                   type="button"
                   disabled={!activeBgmPath}
-                  class="px-3 py-1.5 rounded-lg border text-xs flex items-center gap-1.5 transition cursor-pointer disabled:opacity-35 shrink-0 {isPlayingBgmPreview
+                  class="px-3 py-1.5 rounded-lg border text-xs flex items-center gap-1.5 transition-colors duration-150 cursor-pointer disabled:opacity-35 shrink-0 {isPlayingBgmPreview
                     ? 'bg-amber-400 text-zinc-950 border-amber-300 font-semibold'
-                    : 'bg-white/6 hover:bg-amber-400/20 text-zinc-200 border-white/12'}"
+                    : 'bg-white/6 hover:bg-amber-400/20 text-[#ededed] border-[#ededed]/[0.1]'}"
                   onclick={() =>
                     editor.toggleAudioPreview(activeBgmPath, Math.max(0.35, draft?.audio?.bgmIntroOutroVolume ?? 0.5))}
                 >
@@ -2802,7 +2794,7 @@
                 </button>
                 <button
                   type="button"
-                  class="px-2.5 py-1.5 rounded-lg bg-white/6 hover:bg-amber-400/20 border border-white/12 text-zinc-200 text-xs flex items-center gap-1 cursor-pointer shrink-0"
+                  class="px-2.5 py-1.5 rounded-lg bg-white/6 hover:bg-amber-400/20 border border-[#ededed]/[0.1] text-[#ededed] text-xs flex items-center gap-1 cursor-pointer shrink-0"
                   onclick={() => pickWorkspaceAsset("music")}
                 >
                   <Plus class="w-3.5 h-3.5" />
@@ -2864,15 +2856,15 @@
               </div>
             </section>
 
-            <section class="space-y-4 pt-4 border-t border-white/8">
+            <section class="space-y-4 pt-4 border-t border-[#ededed]/[0.08]">
               <div class="flex items-center justify-between">
-                <span class="text-[11px] uppercase tracking-wider text-zinc-500 font-semibold">
+                <span class="text-xs font-medium text-[#ededed]">
                   Default Transition SFX ({editor.workspace?.sfx.length ?? 0} Clips Available)
                 </span>
                 <label class="flex items-center gap-2 cursor-pointer">
                   <input
                     type="checkbox"
-                    class="accent-amber-400"
+                    class="accent-[#f0be2e]"
                     checked={Boolean(draft.audio?.enableSfx)}
                     onchange={(e) =>
                       mutateDraft((p) => {
@@ -2882,7 +2874,7 @@
                         };
                       })}
                   />
-                  <span class="text-xs text-zinc-200">Enable SFX by default</span>
+                  <span class="text-xs text-[#ededed]">Enable SFX by default</span>
                 </label>
               </div>
 
@@ -2902,7 +2894,7 @@
                 <button
                   type="button"
                   disabled={!editor.resolveSfxPath(currentSfxName || "auto")}
-                  class="px-3 py-1.5 rounded-lg bg-white/6 hover:bg-amber-400/20 border border-white/12 text-zinc-200 text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-35 shrink-0"
+                  class="px-3 py-1.5 rounded-lg bg-white/6 hover:bg-amber-400/20 border border-[#ededed]/[0.1] text-[#ededed] text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-35 shrink-0"
                   onclick={() => editor.previewSfx(currentSfxName || "auto")}
                 >
                   <Volume2 class="w-3.5 h-3.5 text-amber-300" />
@@ -2910,7 +2902,7 @@
                 </button>
                 <button
                   type="button"
-                  class="px-2.5 py-1.5 rounded-lg bg-white/6 hover:bg-amber-400/20 border border-white/12 text-zinc-200 text-xs flex items-center gap-1 cursor-pointer shrink-0"
+                  class="px-2.5 py-1.5 rounded-lg bg-white/6 hover:bg-amber-400/20 border border-[#ededed]/[0.1] text-[#ededed] text-xs flex items-center gap-1 cursor-pointer shrink-0"
                   onclick={() => pickWorkspaceAsset("sfx")}
                 >
                   <Plus class="w-3.5 h-3.5" />
@@ -2939,27 +2931,27 @@
     {/if}
 
     <!-- Column 3: Live Multi-Mode Canvas Preview -->
-    <aside class="w-[340px] xl:w-[410px] shrink-0 bg-[#0b0d12] border-l border-white/10 flex flex-col overflow-hidden">
-      <div class="px-3.5 py-2.5 bg-[#101219] border-b border-white/8 flex items-center justify-between gap-2 shrink-0">
-        <div class="flex items-center bg-[#181b25] rounded-md p-0.5 border border-white/10 text-[11px]">
+    <aside class="w-[340px] xl:w-[408px] shrink-0 bg-[#0f0f10] border-l border-[#ededed]/[0.08] flex flex-col overflow-hidden">
+      <div class="h-10 px-3 bg-[#141415] border-b border-[#ededed]/[0.08] flex items-center justify-between gap-2 shrink-0">
+        <div class="h-7 flex items-center bg-[#19191b] rounded-md p-0.5 border border-[#ededed]/[0.08] text-xs">
           <button
             type="button"
-            class="px-2 py-0.5 rounded flex items-center gap-1 cursor-pointer transition {previewFormat === '9x16'
-              ? 'bg-amber-400 text-zinc-950 font-semibold'
-              : 'text-zinc-400 hover:text-white'}"
+            class="h-6 px-2 rounded flex items-center gap-1 cursor-pointer transition-colors duration-150 mono-num {previewFormat === '9x16'
+              ? 'bg-[#232325] text-[#ededed] font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]'
+              : 'text-[#85858b] hover:text-[#ededed]'}"
             onclick={() => (previewFormat = "9x16")}
           >
-            <Smartphone class="w-3 h-3" />
+            <Smartphone class="w-3 h-3 {previewFormat === '9x16' ? 'text-[#f0be2e]' : ''}" strokeWidth={1.6} />
             <span>9:16</span>
           </button>
           <button
             type="button"
-            class="px-2 py-0.5 rounded flex items-center gap-1 cursor-pointer transition {previewFormat === '16x9'
-              ? 'bg-amber-400 text-zinc-950 font-semibold'
-              : 'text-zinc-400 hover:text-white'}"
+            class="h-6 px-2 rounded flex items-center gap-1 cursor-pointer transition-colors duration-150 mono-num {previewFormat === '16x9'
+              ? 'bg-[#232325] text-[#ededed] font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]'
+              : 'text-[#85858b] hover:text-[#ededed]'}"
             onclick={() => (previewFormat = "16x9")}
           >
-            <Monitor class="w-3 h-3" />
+            <Monitor class="w-3 h-3 {previewFormat === '16x9' ? 'text-[#f0be2e]' : ''}" strokeWidth={1.6} />
             <span>16:9</span>
           </button>
         </div>
@@ -2975,20 +2967,20 @@
 
         <button
           type="button"
-          class="p-1.5 rounded border cursor-pointer transition {previewShowSafeZones
-            ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
-            : 'bg-white/5 text-zinc-400 border-transparent hover:text-white'}"
+          class="w-7 h-7 flex items-center justify-center rounded-md border cursor-pointer transition-colors duration-150 {previewShowSafeZones
+            ? 'bg-[#232325] text-[#f0be2e] border-[#f0be2e]/45'
+            : 'bg-[#19191b] text-[#85858b] border-[#ededed]/[0.08] hover:text-[#ededed]'}"
           onclick={() => (previewShowSafeZones = !previewShowSafeZones)}
-          title="Toggle safe zones overlay"
+          title="Toggle safe zones"
         >
-          <Shield class="w-3.5 h-3.5" />
+          <Shield class="w-3.5 h-3.5" strokeWidth={1.6} />
         </button>
       </div>
 
       <!-- Canvas Stage -->
       <div class="flex-1 min-h-0 flex items-center justify-center p-4 overflow-hidden">
         <div
-          class="relative shadow-2xl shadow-black/80 ring-1 ring-white/12 rounded-lg overflow-hidden bg-black flex items-center justify-center"
+          class="relative shadow-[0_12px_36px_rgba(0,0,0,0.65)] ring-1 ring-[#ededed]/[0.1] rounded-lg overflow-hidden bg-black flex items-center justify-center"
           style:aspect-ratio={previewFormat === "9x16" ? "9 / 16" : "16 / 9"}
           style:height={previewFormat === "9x16" ? "100%" : "auto"}
           style:width={previewFormat === "16x9" ? "100%" : "auto"}
@@ -3000,22 +2992,22 @@
       </div>
 
       <!-- Live Sample Text Controls -->
-      <div class="p-3 bg-[#101219] border-t border-white/8 space-y-2 shrink-0 text-xs">
+      <div class="p-3 bg-[#141415] border-t border-[#ededed]/[0.08] space-y-2.5 shrink-0 text-xs">
         <label class="space-y-1 block">
-          <span class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">
-            Preview Sample Text
+          <span class="text-[11px] font-medium text-[#a1a1a6]">
+            Preview sample text
           </span>
           <input
             type="text"
-            class="w-full bg-[#171a23] border border-white/10 rounded-md px-2.5 py-1.5 text-xs text-white rtl-input outline-none focus:border-amber-400"
+            class="w-full h-8 bg-[#19191b] border border-[#ededed]/[0.1] rounded-md px-2.5 text-xs text-[#ededed] rtl-input outline-none focus:border-[#f0be2e]/60"
             bind:value={sampleCaptionText}
           />
         </label>
         <label class="space-y-1 block">
-          <span class="text-[10px] text-zinc-500">Highlighted Word</span>
+          <span class="text-[11px] text-[#85858b]">Highlighted word</span>
           <input
             type="text"
-            class="w-full bg-[#171a23] border border-white/10 rounded-md px-2.5 py-1 text-xs text-amber-200 rtl-input outline-none focus:border-amber-400"
+            class="w-full h-8 bg-[#19191b] border border-[#ededed]/[0.1] rounded-md px-2.5 text-xs text-[#f0be2e] rtl-input outline-none focus:border-[#f0be2e]/60"
             bind:value={sampleHighlightWord}
           />
         </label>
@@ -3028,43 +3020,43 @@
 {#if newModalOpen}
   <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
   <div
-    class="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
+    class="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
     onclick={(e) => {
       if (e.target === e.currentTarget) newModalOpen = false;
     }}
   >
-    <div class="w-full max-w-lg bg-[#141720] border border-white/14 rounded-2xl shadow-2xl overflow-hidden">
-      <div class="px-5 py-3.5 border-b border-white/8 bg-[#10131a] flex items-center justify-between">
-        <h2 class="text-sm font-bold text-white">Create New Brand Profile</h2>
+    <div class="w-full max-w-lg bg-[#19191b] border border-[#ededed]/[0.12] rounded-2xl shadow-[0_16px_48px_rgba(0,0,0,0.65)] overflow-hidden">
+      <div class="px-6 py-4 border-b border-[#ededed]/[0.08] bg-[#141415] flex items-center justify-between">
+        <h2 class="text-sm font-medium text-[#ededed]">Create brand profile</h2>
         <button
           type="button"
-          class="p-1 rounded hover:bg-white/10 text-zinc-400 hover:text-white cursor-pointer"
+          class="w-7 h-7 flex items-center justify-center rounded-md hover:bg-[#232325] text-[#85858b] hover:text-[#ededed] transition-colors duration-150 cursor-pointer"
           onclick={() => (newModalOpen = false)}
         >
-          <X class="w-4 h-4" />
+          <X class="w-4 h-4" strokeWidth={1.6} />
         </button>
       </div>
-      <div class="p-5 space-y-4 text-xs">
+      <div class="p-6 space-y-4 text-xs">
         <label class="space-y-1.5 block">
-          <span class="text-zinc-300 font-medium">Profile Name</span>
+          <span class="text-[#a1a1a6] font-medium">Profile name</span>
           <input
             type="text"
             placeholder="e.g. Arabic History Shorts"
-            class="w-full bg-[#0d0f15] border border-white/14 rounded-lg px-3 py-2 text-sm text-white outline-none focus:border-amber-400"
+            class="w-full h-9 bg-[#141415] border border-[#ededed]/[0.1] rounded-lg px-3 text-sm text-[#ededed] placeholder:text-[#85858b] outline-none focus:border-[#f0be2e]/60"
             bind:value={newProfileName}
             onkeydown={(e) => e.key === "Enter" && createNewFromModal()}
           />
         </label>
 
         <div class="space-y-2">
-          <span class="text-zinc-300 font-medium block">Start From Composable Recipe</span>
+          <span class="text-[#a1a1a6] font-medium block">Start from recipe</span>
           <div class="space-y-1.5 max-h-72 overflow-y-auto pr-0.5">
             {#each PROFILE_STARTER_RECIPES as recipe (recipe.id)}
               <button
                 type="button"
-                class="w-full p-2.5 rounded-xl border text-left transition cursor-pointer flex items-start gap-2.5 {newRecipeId === recipe.id
-                  ? 'bg-amber-400/12 border-amber-400/75 text-white'
-                  : 'bg-[#0e1017] border-white/10 text-zinc-400 hover:border-white/20'}"
+                class="w-full p-3 rounded-xl border text-left transition-colors duration-150 cursor-pointer flex items-start gap-2.5 {newRecipeId === recipe.id
+                  ? 'bg-[#232325] border-[#f0be2e]/60 text-[#ededed]'
+                  : 'bg-[#141415] border-[#ededed]/[0.08] text-[#a1a1a6] hover:border-[#ededed]/[0.18]'}"
                 onclick={() => (newRecipeId = recipe.id)}
               >
                 <span
@@ -3073,32 +3065,32 @@
                 ></span>
                 <div class="min-w-0 flex-1">
                   <div class="flex items-center justify-between gap-2">
-                    <span class="text-xs font-semibold text-zinc-100">{recipe.label}</span>
-                    <span class="text-[10px] px-1.5 py-0.5 rounded bg-white/6 text-zinc-400 mono-num">
+                    <span class="text-xs font-medium text-[#ededed]">{recipe.label}</span>
+                    <span class="text-[11px] px-1.5 py-0.5 rounded bg-[#19191b] border border-[#ededed]/[0.08] text-[#85858b] mono-num">
                       {recipe.framingMode}
                     </span>
                   </div>
-                  <div class="text-[11px] text-zinc-400 mt-0.5">{recipe.summary}</div>
+                  <div class="text-[11px] text-[#85858b] mt-0.5">{recipe.summary}</div>
                 </div>
               </button>
             {/each}
           </div>
         </div>
       </div>
-      <div class="px-5 py-3 bg-[#10131a] border-t border-white/8 flex justify-end gap-2">
+      <div class="px-6 py-4 bg-[#141415] border-t border-[#ededed]/[0.08] flex justify-end gap-2">
         <button
           type="button"
-          class="px-3.5 py-1.5 rounded-lg bg-white/6 hover:bg-white/12 text-xs text-zinc-300 cursor-pointer"
+          class="h-9 px-3.5 rounded-lg bg-[#232325] hover:bg-[#2b2b2e] border border-[#ededed]/[0.08] text-xs text-[#ededed] transition-colors duration-150 cursor-pointer"
           onclick={() => (newModalOpen = false)}
         >
           Cancel
         </button>
         <button
           type="button"
-          class="px-4 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-zinc-950 font-semibold text-xs cursor-pointer"
+          class="h-9 px-4 rounded-lg bg-[#f0be2e] hover:bg-[#f5cd54] text-[#0f0f10] font-semibold text-xs transition-colors duration-150 cursor-pointer"
           onclick={createNewFromModal}
         >
-          Create Profile
+          Create profile
         </button>
       </div>
     </div>
@@ -3109,29 +3101,29 @@
 {#if deleteConfirmId}
   <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
   <div
-    class="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
+    class="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
     onclick={(e) => {
       if (e.target === e.currentTarget) deleteConfirmId = null;
     }}
   >
-    <div class="w-full max-w-sm bg-[#141720] border border-white/14 rounded-2xl shadow-2xl overflow-hidden">
-      <div class="p-5 space-y-2 text-xs">
-        <h3 class="text-sm font-bold text-white">Delete Brand Profile?</h3>
-        <p class="text-zinc-400 leading-relaxed">
-          Are you sure you want to permanently delete <span class="text-zinc-200 mono-num">{deleteConfirmId}.json</span>?
+    <div class="w-full max-w-sm bg-[#19191b] border border-[#ededed]/[0.12] rounded-2xl shadow-[0_16px_48px_rgba(0,0,0,0.65)] overflow-hidden">
+      <div class="p-6 space-y-2 text-xs">
+        <h3 class="text-sm font-medium text-[#ededed]">Delete brand profile?</h3>
+        <p class="text-[#a1a1a6] leading-relaxed">
+          Permanently delete <span class="text-[#ededed] mono-num">{deleteConfirmId}.json</span>?
         </p>
       </div>
-      <div class="px-5 py-3 bg-[#10131a] border-t border-white/8 flex justify-end gap-2">
+      <div class="px-6 py-4 bg-[#141415] border-t border-[#ededed]/[0.08] flex justify-end gap-2">
         <button
           type="button"
-          class="px-3 py-1.5 rounded-lg bg-white/6 hover:bg-white/12 text-xs text-zinc-300 cursor-pointer"
+          class="h-8 px-3 rounded-lg bg-[#232325] hover:bg-[#2b2b2e] border border-[#ededed]/[0.08] text-xs text-[#ededed] transition-colors duration-150 cursor-pointer"
           onclick={() => (deleteConfirmId = null)}
         >
           Cancel
         </button>
         <button
           type="button"
-          class="px-3.5 py-1.5 rounded-lg bg-rose-500 hover:bg-rose-400 text-white font-semibold text-xs cursor-pointer"
+          class="h-8 px-3.5 rounded-lg bg-[#e5484d] hover:bg-[#eb5e62] text-white font-medium text-xs transition-colors duration-150 cursor-pointer"
           onclick={confirmDeleteProfile}
         >
           Delete

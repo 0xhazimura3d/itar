@@ -801,7 +801,7 @@
   }
 </script>
 
-<div class="flex flex-col h-full bg-[#0b0c0f] select-none overflow-hidden">
+<div class="flex flex-col h-full bg-[#0f0f10] select-none overflow-hidden">
   <!-- Hidden synced audio engines -->
   <audio
     bind:this={voAudioEl}
@@ -822,31 +822,33 @@
   ></audio>
 
   <!-- Stage mini-toolbar -->
-  <div class="flex items-center justify-between px-3 py-1.5 bg-[#12141a] border-b border-white/8 text-xs shrink-0">
-    <div class="flex items-center gap-1.5">
-      <button
-        class="px-2 py-1 rounded flex items-center gap-1 transition cursor-pointer {dragMode === 'media'
-          ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
-          : 'text-zinc-400 hover:bg-white/5 border border-transparent'}"
-        onclick={() => (dragMode = "media")}
-        title="Drag on canvas to pan media, scroll wheel to zoom"
-      >
-        <Move class="w-3.5 h-3.5" />
-        <span>Frame Media</span>
-      </button>
-      <button
-        class="px-2 py-1 rounded flex items-center gap-1 transition cursor-pointer {dragMode === 'caption'
-          ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
-          : 'text-zinc-400 hover:bg-white/5 border border-transparent'}"
-        onclick={() => (dragMode = "caption")}
-        title="Drag on canvas to reposition active caption"
-      >
-        <Type class="w-3.5 h-3.5" />
-        <span>Move Caption</span>
-      </button>
-      <span class="text-zinc-600 mx-1">|</span>
-      <span class="text-zinc-400 mono-num">
-        {editor.canvasSize.width}×{editor.canvasSize.height} @ {editor.canvasSize.fps}fps
+  <div class="h-9 flex items-center justify-between px-3 bg-[#141415] border-b border-[#ededed]/[0.08] text-xs shrink-0">
+    <div class="flex items-center gap-2">
+      <div class="h-7 flex items-center bg-[#19191b] border border-[#ededed]/[0.08] rounded-md p-0.5">
+        <button
+          class="h-6 px-2 rounded flex items-center gap-1.5 transition-colors duration-150 cursor-pointer {dragMode === 'media'
+            ? 'bg-[#232325] text-[#ededed] font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]'
+            : 'text-[#85858b] hover:text-[#ededed]'}"
+          onclick={() => (dragMode = "media")}
+          title="Drag on canvas to pan media, scroll wheel to zoom"
+        >
+          <Move class="w-3.5 h-3.5 {dragMode === 'media' ? 'text-[#f0be2e]' : ''}" strokeWidth={1.6} />
+          <span>Frame media</span>
+        </button>
+        <button
+          class="h-6 px-2 rounded flex items-center gap-1.5 transition-colors duration-150 cursor-pointer {dragMode === 'caption'
+            ? 'bg-[#232325] text-[#ededed] font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]'
+            : 'text-[#85858b] hover:text-[#ededed]'}"
+          onclick={() => (dragMode = "caption")}
+          title="Drag on canvas to reposition active caption"
+        >
+          <Type class="w-3.5 h-3.5 {dragMode === 'caption' ? 'text-[#f0be2e]' : ''}" strokeWidth={1.6} />
+          <span>Move caption</span>
+        </button>
+      </div>
+      <div class="h-3.5 w-px bg-[#ededed]/[0.08]"></div>
+      <span class="text-[#85858b] mono-num text-[11px]">
+        {editor.canvasSize.width}×{editor.canvasSize.height} · {editor.canvasSize.fps}fps
       </span>
     </div>
 
@@ -854,29 +856,29 @@
       {#if editor.storyboard && !editor.storyboard.settings.enableCaptions && editor.storyboard.captions.length > 0}
         <button
           type="button"
-          class="px-2 py-0.5 rounded bg-amber-500/18 hover:bg-amber-500/30 border border-amber-400/45 text-amber-200 text-[11px] flex items-center gap-1 cursor-pointer transition"
+          class="h-7 px-2 rounded-md bg-[#19191b] hover:bg-[#232325] border border-[#f0be2e]/40 text-[#ededed] text-xs flex items-center gap-1.5 cursor-pointer transition-colors duration-150"
           onclick={() => editor.updateSettings({ enableCaptions: true })}
-          title="Captions are currently disabled for this project — click to show them on preview & export"
+          title="Captions are disabled — click to enable"
         >
-          <EyeOff class="w-3 h-3 text-amber-400" />
-          <span>Captions Off</span>
+          <EyeOff class="w-3.5 h-3.5 text-[#f0be2e]" strokeWidth={1.6} />
+          <span>Captions off</span>
         </button>
       {/if}
-      <label class="flex items-center gap-1.5 text-zinc-400 cursor-pointer hover:text-zinc-200">
+      <label class="flex items-center gap-1.5 text-[#a1a1a6] cursor-pointer hover:text-[#ededed] transition-colors duration-150">
         <input
           type="checkbox"
-          class="accent-amber-400"
+          class="accent-[#f0be2e]"
           checked={editor.showCoverFrame0}
           onchange={(e) => editor.setCoverFrame0((e.currentTarget as HTMLInputElement).checked)}
         />
-        <span>Cover Frame 0</span>
+        <span>Cover frame 0</span>
       </label>
       <button
-        class="px-2 py-1 rounded bg-white/5 hover:bg-white/10 text-zinc-300 flex items-center gap-1 cursor-pointer"
+        class="h-7 px-2.5 rounded-md bg-[#19191b] hover:bg-[#232325] border border-[#ededed]/[0.08] text-[#a1a1a6] hover:text-[#ededed] flex items-center gap-1.5 transition-colors duration-150 cursor-pointer"
         onclick={saveSnapshot}
         title="Save current frame as PNG into 07_exports/"
       >
-        <Camera class="w-3.5 h-3.5" />
+        <Camera class="w-3.5 h-3.5" strokeWidth={1.6} />
         <span>Still PNG</span>
       </button>
     </div>
@@ -892,40 +894,40 @@
     aria-label="Video preview canvas"
   >
     {#if editor.previewingThumbnail}
-      <div class="absolute top-3 left-3 z-20 flex flex-wrap items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#10121a]/90 border border-amber-400/45 text-amber-200 text-[11px] backdrop-blur-sm shadow-lg">
-        <span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
-        <span class="font-medium">Thumbnail</span>
-        <span class="text-white/15">|</span>
-        <span class="text-[10px] text-zinc-400">Drag:</span>
+      <div class="absolute top-3 left-3 z-20 flex flex-wrap items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#19191b]/95 border border-[#ededed]/[0.14] text-[#ededed] text-xs shadow-[0_8px_24px_rgba(0,0,0,0.5)]">
+        <span class="w-1.5 h-1.5 rounded-full bg-[#f0be2e]"></span>
+        <span class="font-medium">Cover preview</span>
+        <span class="text-[#ededed]/15">|</span>
+        <span class="text-[11px] text-[#85858b]">Drag</span>
         <button
           type="button"
-          class="px-1.5 py-0.5 rounded text-[10px] cursor-pointer transition {thumbDragTarget === 'text'
-            ? 'bg-amber-400 text-zinc-950 font-semibold'
-            : 'bg-white/6 text-zinc-300 hover:bg-white/12'}"
+          class="h-6 px-2 rounded text-[11px] cursor-pointer transition-colors duration-150 {thumbDragTarget === 'text'
+            ? 'bg-[#232325] text-[#ededed] font-medium border border-[#f0be2e]/45'
+            : 'bg-transparent text-[#a1a1a6] hover:bg-[#232325] hover:text-[#ededed]'}"
           onclick={() => (thumbDragTarget = "text")}
         >
           Title
         </button>
         <button
           type="button"
-          class="px-1.5 py-0.5 rounded text-[10px] cursor-pointer transition {thumbDragTarget === 'bg'
-            ? 'bg-amber-400 text-zinc-950 font-semibold'
-            : 'bg-white/6 text-zinc-300 hover:bg-white/12'}"
+          class="h-6 px-2 rounded text-[11px] cursor-pointer transition-colors duration-150 {thumbDragTarget === 'bg'
+            ? 'bg-[#232325] text-[#ededed] font-medium border border-[#f0be2e]/45'
+            : 'bg-transparent text-[#a1a1a6] hover:bg-[#232325] hover:text-[#ededed]'}"
           onclick={() => (thumbDragTarget = "bg")}
         >
-          Bg Media
+          Background
         </button>
         <button
           type="button"
-          class="px-1.5 py-0.5 rounded bg-white/6 hover:bg-white/14 text-[10px] text-zinc-300 cursor-pointer"
+          class="h-6 px-2 rounded bg-[#232325] hover:bg-[#2b2b2e] text-[11px] text-[#a1a1a6] hover:text-[#ededed] cursor-pointer transition-colors duration-150"
           onclick={() => editor.updateThumbnail({ offsetX: 0, offsetY: 0 })}
           title="Center title position"
         >
-          Reset Pos
+          Reset
         </button>
         <button
           type="button"
-          class="px-1.5 py-0.5 rounded bg-black/45 hover:bg-black/75 text-[10px] text-amber-100 cursor-pointer"
+          class="h-6 px-2 rounded bg-[#232325] hover:bg-[#2b2b2e] text-[11px] text-[#ededed] cursor-pointer transition-colors duration-150"
           onclick={() => (editor.previewingThumbnail = false)}
         >
           Exit
@@ -934,7 +936,7 @@
     {/if}
     {#if editor.storyboard}
         <div
-          class="relative shadow-2xl shadow-black/80 ring-1 ring-white/12 rounded overflow-hidden bg-black flex items-center justify-center"
+          class="relative shadow-[0_12px_36px_rgba(0,0,0,0.65)] ring-1 ring-[#ededed]/[0.1] rounded overflow-hidden bg-black flex items-center justify-center"
           style:aspect-ratio={`${editor.canvasSize.width} / ${editor.canvasSize.height}`}
           style:height={editor.storyboard.format === "9x16" ? "100%" : "auto"}
           style:width={editor.storyboard.format === "16x9" ? "100%" : "auto"}
@@ -955,7 +957,7 @@
             <div class="absolute inset-0 z-10 pointer-events-none overflow-hidden">
               <!-- Title-safe inset -->
               <div
-                class="absolute border border-dashed border-white/45"
+                class="absolute border border-dashed border-white/40"
                 style:inset="5%"
                 title="Title safe area"
               ></div>
@@ -964,64 +966,53 @@
               <div class="absolute top-1/2 left-0 right-0 h-px bg-white/15"></div>
 
               {#if editor.storyboard.format === "9x16"}
-                <!-- Shorts / Reels / TikTok UI zones -->
                 <div
-                  class="absolute left-0 right-0 top-0 h-[7%] bg-sky-400/10 border-b border-sky-300/50"
-                  title="Platform top bar (search / status)"
+                  class="absolute left-0 right-0 top-0 h-[7%] bg-sky-400/10 border-b border-sky-300/45"
+                  title="Platform top bar"
                 ></div>
                 <div
-                  class="absolute left-0 right-0 bottom-0 h-[15%] bg-rose-400/10 border-t border-rose-300/50"
-                  title="Caption & handle area"
+                  class="absolute left-0 right-0 bottom-0 h-[15%] bg-rose-400/10 border-t border-rose-300/45"
+                  title="Caption and handle area"
                 ></div>
                 <div
-                  class="absolute right-0 top-[24%] bottom-[26%] w-[15%] bg-emerald-400/10 border-l border-emerald-300/50"
-                  title="Action rail (like / comment / share)"
+                  class="absolute right-0 top-[24%] bottom-[26%] w-[15%] bg-emerald-400/10 border-l border-emerald-300/45"
+                  title="Action rail"
                 ></div>
-                <span
-                  class="absolute right-1.5 top-[26%] text-[7px] uppercase tracking-wider text-emerald-200/80"
-                  >rail</span
-                >
-                <span
-                  class="absolute left-1.5 bottom-[15.5%] text-[7px] uppercase tracking-wider text-rose-200/80"
-                  >caption</span
-                >
+                <span class="absolute right-1.5 top-[26%] text-[9px] text-emerald-200/80">Rail</span>
+                <span class="absolute left-1.5 bottom-[15.5%] text-[9px] text-rose-200/80">Caption</span>
               {:else}
-                <!-- YouTube player overlay zones -->
                 <div
-                  class="absolute left-0 right-0 bottom-0 h-[16%] bg-sky-400/10 border-t border-sky-300/50"
-                  title="Title / progress overlay"
+                  class="absolute left-0 right-0 bottom-0 h-[16%] bg-sky-400/10 border-t border-sky-300/45"
+                  title="Title and progress overlay"
                 ></div>
                 <div
-                  class="absolute right-0 top-0 bottom-0 w-[11%] bg-rose-400/10 border-l border-rose-300/50"
-                  title="Recommended videos rail"
+                  class="absolute right-0 top-0 bottom-0 w-[11%] bg-rose-400/10 border-l border-rose-300/45"
+                  title="Recommended rail"
                 ></div>
                 <div
-                  class="absolute left-0 top-0 bottom-0 w-[7%] bg-emerald-400/10 border-r border-emerald-300/50"
+                  class="absolute left-0 top-0 bottom-0 w-[7%] bg-emerald-400/10 border-r border-emerald-300/45"
                   title="Player controls"
                 ></div>
-                <span
-                  class="absolute left-1.5 bottom-[16.5%] text-[7px] uppercase tracking-wider text-sky-200/80"
-                  >title bar</span
-                >
+                <span class="absolute left-1.5 bottom-[16.5%] text-[9px] text-sky-200/80">Title bar</span>
               {/if}
             </div>
           {/if}
         </div>
     {:else}
-      <div class="text-center text-zinc-500 text-sm">
-        No episode loaded. Pick or create an episode from the top bar.
+      <div class="text-center text-[#85858b] text-xs">
+        No project loaded. Pick or create one from the top bar.
       </div>
     {/if}
   </div>
 
   <!-- Transport & Millisecond Stepper Bar -->
-  <div class="flex items-center justify-between px-4 py-2 bg-[#12141a] border-t border-white/8 shrink-0">
+  <div class="h-12 flex items-center justify-between px-4 bg-[#141415] border-t border-[#ededed]/[0.08] shrink-0">
     <!-- Left: Editable Millisecond Timecode -->
-    <div class="flex items-center gap-2 min-w-[205px]">
+    <div class="flex items-center gap-2 min-w-[200px]">
       {#if editingTimecode}
         <input
           type="text"
-          class="w-28 px-2 py-0.5 bg-zinc-900 border border-amber-400 rounded text-xs mono-num text-amber-300 outline-none"
+          class="w-24 h-7 px-2 bg-[#19191b] border border-[#f0be2e]/70 rounded-md text-xs mono-num text-[#ededed] outline-none"
           bind:value={timecodeInput}
           onblur={commitTimecode}
           onkeydown={(e) => {
@@ -1031,42 +1022,42 @@
         />
       {:else}
         <button
-          class="px-2 py-0.5 rounded bg-zinc-900/90 hover:bg-zinc-800 border border-white/10 text-amber-300 text-xs mono-num cursor-pointer"
+          class="h-7 px-2 rounded-md bg-[#19191b] hover:bg-[#232325] border border-[#ededed]/[0.08] text-[#ededed] text-xs mono-num transition-colors duration-150 cursor-pointer"
           onclick={startEditTimecode}
-          title="Click to jump to exact millisecond timecode (MM:SS.mmm or seconds)"
+          title="Click to jump to exact timecode"
         >
           {formatTimecodeMs(editor.currentTime)}
         </button>
       {/if}
-      <span class="text-zinc-500 text-xs mono-num">/ {formatTimecodeMs(editor.duration)}</span>
+      <span class="text-[#85858b] text-xs mono-num">/ {formatTimecodeMs(editor.duration)}</span>
     </div>
 
-    <!-- Center: Transport Controls + Precision MS Steppers -->
+    <!-- Center: Transport Controls -->
     <div class="flex items-center gap-1">
       <button
-        class="p-1.5 rounded hover:bg-white/10 text-zinc-400 hover:text-white cursor-pointer"
+        class="w-7 h-7 flex items-center justify-center rounded-md hover:bg-[#232325] text-[#a1a1a6] hover:text-[#ededed] transition-colors duration-150 cursor-pointer"
         onclick={() => editor.jumpToScene(-1)}
         title="Previous scene (Up)"
       >
-        <SkipBack class="w-4 h-4" />
+        <SkipBack class="w-4 h-4" strokeWidth={1.6} />
       </button>
       <button
-        class="px-1.5 py-1 rounded hover:bg-white/10 text-zinc-400 hover:text-white text-[11px] mono-num cursor-pointer"
+        class="h-7 px-1.5 rounded-md hover:bg-[#232325] text-[#85858b] hover:text-[#ededed] text-[11px] mono-num transition-colors duration-150 cursor-pointer"
         onclick={() => editor.stepMs(-100)}
         title="Back 100ms"
       >
         -100ms
       </button>
       <button
-        class="p-1.5 rounded hover:bg-white/10 text-zinc-300 hover:text-white cursor-pointer"
+        class="w-7 h-7 flex items-center justify-center rounded-md hover:bg-[#232325] text-[#a1a1a6] hover:text-[#ededed] transition-colors duration-150 cursor-pointer"
         onclick={() => editor.stepFrames(-1)}
         title="Previous frame (Left) · Hold Alt for -1ms"
       >
-        <ChevronLeft class="w-4 h-4" />
+        <ChevronLeft class="w-4 h-4" strokeWidth={1.6} />
       </button>
 
       <button
-        class="mx-1 w-9 h-9 rounded-full bg-amber-400 hover:bg-amber-300 text-zinc-950 flex items-center justify-center shadow cursor-pointer transition"
+        class="mx-1.5 w-8 h-8 rounded-full bg-[#f0be2e] hover:bg-[#f5cd54] text-[#0f0f10] flex items-center justify-center cursor-pointer transition-colors duration-150"
         onclick={() => {
           if (!editor.isPlaying && editor.currentTime >= editor.duration - 0.02) {
             editor.seek(0);
@@ -1076,43 +1067,43 @@
         title="Play / Pause (Space)"
       >
         {#if editor.isPlaying}
-          <Pause class="w-4 h-4 fill-current" />
+          <Pause class="w-3.5 h-3.5 fill-current" />
         {:else}
-          <Play class="w-4 h-4 fill-current ml-0.5" />
+          <Play class="w-3.5 h-3.5 fill-current ml-0.5" />
         {/if}
       </button>
 
       <button
-        class="p-1.5 rounded hover:bg-white/10 text-zinc-300 hover:text-white cursor-pointer"
+        class="w-7 h-7 flex items-center justify-center rounded-md hover:bg-[#232325] text-[#a1a1a6] hover:text-[#ededed] transition-colors duration-150 cursor-pointer"
         onclick={() => editor.stepFrames(1)}
         title="Next frame (Right) · Hold Alt for +1ms"
       >
-        <ChevronRight class="w-4 h-4" />
+        <ChevronRight class="w-4 h-4" strokeWidth={1.6} />
       </button>
       <button
-        class="px-1.5 py-1 rounded hover:bg-white/10 text-zinc-400 hover:text-white text-[11px] mono-num cursor-pointer"
+        class="h-7 px-1.5 rounded-md hover:bg-[#232325] text-[#85858b] hover:text-[#ededed] text-[11px] mono-num transition-colors duration-150 cursor-pointer"
         onclick={() => editor.stepMs(100)}
         title="Forward 100ms"
       >
         +100ms
       </button>
       <button
-        class="p-1.5 rounded hover:bg-white/10 text-zinc-400 hover:text-white cursor-pointer"
+        class="w-7 h-7 flex items-center justify-center rounded-md hover:bg-[#232325] text-[#a1a1a6] hover:text-[#ededed] transition-colors duration-150 cursor-pointer"
         onclick={() => editor.jumpToScene(1)}
         title="Next scene (Down)"
       >
-        <SkipForward class="w-4 h-4" />
+        <SkipForward class="w-4 h-4" strokeWidth={1.6} />
       </button>
     </div>
 
     <!-- Right: Speed & Volume -->
-    <div class="flex items-center gap-2 min-w-[205px] justify-end">
-      <div class="flex items-center bg-zinc-900 rounded border border-white/8 p-0.5 text-[11px]">
+    <div class="flex items-center gap-2 min-w-[200px] justify-end">
+      <div class="h-7 flex items-center bg-[#19191b] rounded-md border border-[#ededed]/[0.08] p-0.5 text-[11px]">
         {#each [0.5, 1, 1.5, 2] as rate}
           <button
-            class="px-1.5 py-0.5 rounded cursor-pointer mono-num {editor.playbackRate === rate
-              ? 'bg-amber-500/25 text-amber-300'
-              : 'text-zinc-400 hover:text-white'}"
+            class="h-6 px-1.5 rounded cursor-pointer mono-num transition-colors duration-150 {editor.playbackRate === rate
+              ? 'bg-[#232325] text-[#ededed] font-medium'
+              : 'text-[#85858b] hover:text-[#ededed]'}"
             onclick={() => (editor.playbackRate = rate)}
           >
             {rate}x
@@ -1121,14 +1112,14 @@
       </div>
 
       <button
-        class="p-1.5 rounded hover:bg-white/10 text-zinc-300 cursor-pointer"
+        class="w-7 h-7 flex items-center justify-center rounded-md hover:bg-[#232325] text-[#a1a1a6] hover:text-[#ededed] transition-colors duration-150 cursor-pointer"
         onclick={() => (editor.muted = !editor.muted)}
         title="Mute / Unmute"
       >
         {#if editor.muted || editor.volume === 0}
-          <VolumeX class="w-4 h-4 text-rose-400" />
+          <VolumeX class="w-4 h-4 text-[#e5484d]" strokeWidth={1.6} />
         {:else}
-          <Volume2 class="w-4 h-4" />
+          <Volume2 class="w-4 h-4" strokeWidth={1.6} />
         {/if}
       </button>
       <input
@@ -1137,7 +1128,7 @@
         max="1"
         step="0.05"
         bind:value={editor.volume}
-        class="w-16 accent-amber-400 cursor-pointer"
+        class="w-16 cursor-pointer"
       />
     </div>
   </div>

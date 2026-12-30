@@ -19,7 +19,6 @@
     RefreshCw,
     Search,
     Smartphone,
-    Sparkles,
     Trash2,
     X
   } from "lucide-svelte";
@@ -217,35 +216,35 @@
 
   let headingLabel = $derived(
     formatFilter === "9x16"
-      ? "9:16 Vertical Projects"
+      ? "9:16 vertical projects"
       : formatFilter === "16x9"
-        ? "16:9 Widescreen Projects"
-        : "Recent Projects"
+        ? "16:9 widescreen projects"
+        : "Recent projects"
   );
 </script>
 
-<div class="flex-1 min-h-0 flex bg-[#0d0e11] text-zinc-100 overflow-hidden select-none">
-  <!-- Left Navigation Rail (Premiere-inspired) -->
-  <aside class="w-60 lg:w-64 shrink-0 bg-[#101218] border-r border-white/8 flex flex-col justify-between p-4">
-    <div class="space-y-6">
+<div class="flex-1 min-h-0 flex bg-[#141415] text-[#ededed] overflow-hidden select-none">
+  <!-- Left Navigation Rail -->
+  <aside class="w-64 shrink-0 bg-[#0f0f10] border-r border-[#ededed]/[0.08] flex flex-col justify-between p-4">
+    <div>
       <!-- Brand Header (draggable titlebar region) -->
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div
-        class="flex items-center gap-3 px-1 pt-0.5 cursor-default"
+        class="flex items-center gap-3 px-1 pb-5 cursor-default"
         onmousedown={handleTitlebarMouseDown}
       >
         <img
           src="/itar-icon.png"
           alt="إطار — Itar"
-          class="w-9 h-9 rounded-xl shadow-lg shadow-amber-500/15 ring-1 ring-amber-400/35 object-cover"
+          class="w-8 h-8 rounded-lg border border-[#ededed]/[0.1] object-cover shrink-0"
         />
-        <div class="leading-tight">
+        <div class="leading-tight min-w-0">
           <div class="flex items-baseline gap-1.5">
-            <span class="font-bold text-base text-amber-300 rtl-input">إطار</span>
-            <span class="text-xs font-semibold tracking-wide text-zinc-300">Itar</span>
+            <span class="font-medium text-[15px] text-[#ededed] rtl-input">إطار</span>
+            <span class="text-xs font-medium text-[#a1a1a6]">Itar</span>
           </div>
-          <p class="text-[11px] text-zinc-500">
-            Video Studio <span class="mono-num text-zinc-600">v{editor.appVersion}</span>
+          <p class="text-[11px] text-[#85858b] mono-num mt-0.5">
+            v{editor.appVersion}
           </p>
         </div>
       </div>
@@ -254,160 +253,164 @@
       <div class="space-y-2">
         <button
           type="button"
-          class="w-full py-2.5 px-3.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 font-semibold text-xs flex items-center justify-center gap-2 shadow-lg shadow-amber-500/15 transition cursor-pointer"
+          class="w-full h-9 px-3 rounded-lg bg-[#f0be2e] hover:bg-[#f5cd54] text-[#0f0f10] font-semibold text-xs flex items-center justify-center gap-2 transition-colors duration-150 cursor-pointer"
           onclick={() => (editor.newProjectModalOpen = true)}
         >
-          <Plus class="w-4 h-4 stroke-[2.5]" />
-          <span>New Blank Project</span>
+          <Plus class="w-4 h-4" strokeWidth={2} />
+          <span>New project</span>
         </button>
 
         <button
           type="button"
-          class="w-full py-2 px-3.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-200 font-medium text-xs flex items-center justify-center gap-2 transition cursor-pointer"
+          class="w-full h-8 px-3 rounded-lg bg-[#19191b] hover:bg-[#232325] border border-[#ededed]/[0.08] text-[#ededed] font-normal text-xs flex items-center justify-center gap-2 transition-colors duration-150 cursor-pointer"
           onclick={pickWorkspace}
         >
-          <FolderOpen class="w-3.5 h-3.5 text-amber-400" />
-          <span>Open Workspace...</span>
+          <FolderOpen class="w-3.5 h-3.5 text-[#a1a1a6]" strokeWidth={1.6} />
+          <span>Open workspace</span>
         </button>
 
         {#if editor.episode}
           <button
             type="button"
-            class="w-full py-2 px-3 rounded-xl bg-amber-400/10 hover:bg-amber-400/18 border border-amber-400/25 text-amber-200 text-xs flex items-center justify-between gap-2 transition cursor-pointer"
+            class="w-full h-8 px-3 rounded-lg bg-[#19191b] hover:bg-[#232325] border border-[#f0be2e]/30 text-[#ededed] text-xs flex items-center justify-between gap-2 transition-colors duration-150 cursor-pointer"
             onclick={() => (editor.activeView = "editor")}
             title={`Return to ${editor.episode.episodeId}`}
           >
-            <span class="truncate font-medium">Resume {editor.storyboard?.slug || editor.episode.episodeId}</span>
-            <ArrowRight class="w-3.5 h-3.5 shrink-0" />
+            <span class="truncate">Resume {editor.storyboard?.slug || editor.episode.episodeId}</span>
+            <ArrowRight class="w-3.5 h-3.5 text-[#f0be2e] shrink-0" strokeWidth={1.6} />
           </button>
         {/if}
       </div>
 
       <!-- Navigation Filters -->
-      <nav class="space-y-1">
-        <div class="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+      <nav class="mt-6">
+        <div class="px-2 pb-2 text-xs text-[#85858b]">
           Projects
         </div>
-        <button
-          type="button"
-          class="w-full px-2.5 py-2 rounded-lg text-xs flex items-center justify-between transition cursor-pointer {homeSection === 'projects' && formatFilter === 'all'
-            ? 'bg-white/10 text-white font-medium'
-            : 'text-zinc-400 hover:text-zinc-200 hover:bg-white/5'}"
-          onclick={() => {
-            homeSection = "projects";
-            formatFilter = "all";
-          }}
-        >
-          <span class="flex items-center gap-2.5">
-            <Home class="w-3.5 h-3.5 {homeSection === 'projects' && formatFilter === 'all' ? 'text-amber-300' : 'text-zinc-500'}" />
-            <span>Recent</span>
-          </span>
-          <span class="text-[11px] mono-num text-zinc-500">{allEpisodes.length}</span>
-        </button>
+        <div class="space-y-1">
+          <button
+            type="button"
+            class="w-full h-9 px-2.5 rounded-lg text-[13px] flex items-center justify-between transition-colors duration-150 cursor-pointer {homeSection === 'projects' && formatFilter === 'all'
+              ? 'bg-[#232325] text-[#ededed] font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]'
+              : 'text-[#a1a1a6] hover:text-[#ededed] hover:bg-[#19191b]'}"
+            onclick={() => {
+              homeSection = "projects";
+              formatFilter = "all";
+            }}
+          >
+            <span class="flex items-center gap-2.5 min-w-0">
+              <Home class="w-4 h-4 shrink-0 {homeSection === 'projects' && formatFilter === 'all' ? 'text-[#f0be2e]' : 'text-[#85858b]'}" strokeWidth={1.6} />
+              <span class="truncate">Recent</span>
+            </span>
+            <span class="text-xs mono-num text-[#85858b]">{allEpisodes.length}</span>
+          </button>
 
-        <button
-          type="button"
-          class="w-full px-2.5 py-2 rounded-lg text-xs flex items-center justify-between transition cursor-pointer {homeSection === 'projects' && formatFilter === '9x16'
-            ? 'bg-white/10 text-white font-medium'
-            : 'text-zinc-400 hover:text-zinc-200 hover:bg-white/5'}"
-          onclick={() => {
-            homeSection = "projects";
-            formatFilter = "9x16";
-          }}
-        >
-          <span class="flex items-center gap-2.5">
-            <Smartphone class="w-3.5 h-3.5 {homeSection === 'projects' && formatFilter === '9x16' ? 'text-amber-300' : 'text-zinc-500'}" />
-            <span>9:16 Vertical</span>
-          </span>
-          <span class="text-[11px] mono-num text-zinc-500">{portraitCount}</span>
-        </button>
+          <button
+            type="button"
+            class="w-full h-9 px-2.5 rounded-lg text-[13px] flex items-center justify-between transition-colors duration-150 cursor-pointer {homeSection === 'projects' && formatFilter === '9x16'
+              ? 'bg-[#232325] text-[#ededed] font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]'
+              : 'text-[#a1a1a6] hover:text-[#ededed] hover:bg-[#19191b]'}"
+            onclick={() => {
+              homeSection = "projects";
+              formatFilter = "9x16";
+            }}
+          >
+            <span class="flex items-center gap-2.5 min-w-0">
+              <Smartphone class="w-4 h-4 shrink-0 {homeSection === 'projects' && formatFilter === '9x16' ? 'text-[#f0be2e]' : 'text-[#85858b]'}" strokeWidth={1.6} />
+              <span class="truncate">9:16 Vertical</span>
+            </span>
+            <span class="text-xs mono-num text-[#85858b]">{portraitCount}</span>
+          </button>
 
-        <button
-          type="button"
-          class="w-full px-2.5 py-2 rounded-lg text-xs flex items-center justify-between transition cursor-pointer {homeSection === 'projects' && formatFilter === '16x9'
-            ? 'bg-white/10 text-white font-medium'
-            : 'text-zinc-400 hover:text-zinc-200 hover:bg-white/5'}"
-          onclick={() => {
-            homeSection = "projects";
-            formatFilter = "16x9";
-          }}
-        >
-          <span class="flex items-center gap-2.5">
-            <Monitor class="w-3.5 h-3.5 {homeSection === 'projects' && formatFilter === '16x9' ? 'text-amber-300' : 'text-zinc-500'}" />
-            <span>16:9 Widescreen</span>
-          </span>
-          <span class="text-[11px] mono-num text-zinc-500">{landscapeCount}</span>
-        </button>
-
-        <div class="px-2.5 pt-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-          Studio
+          <button
+            type="button"
+            class="w-full h-9 px-2.5 rounded-lg text-[13px] flex items-center justify-between transition-colors duration-150 cursor-pointer {homeSection === 'projects' && formatFilter === '16x9'
+              ? 'bg-[#232325] text-[#ededed] font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]'
+              : 'text-[#a1a1a6] hover:text-[#ededed] hover:bg-[#19191b]'}"
+            onclick={() => {
+              homeSection = "projects";
+              formatFilter = "16x9";
+            }}
+          >
+            <span class="flex items-center gap-2.5 min-w-0">
+              <Monitor class="w-4 h-4 shrink-0 {homeSection === 'projects' && formatFilter === '16x9' ? 'text-[#f0be2e]' : 'text-[#85858b]'}" strokeWidth={1.6} />
+              <span class="truncate">16:9 Widescreen</span>
+            </span>
+            <span class="text-xs mono-num text-[#85858b]">{landscapeCount}</span>
+          </button>
         </div>
 
-        <button
-          type="button"
-          class="w-full px-2.5 py-2 rounded-lg text-xs flex items-center justify-between transition cursor-pointer text-zinc-300 hover:text-white hover:bg-white/6"
-          onclick={() => editor.openProfileStudio()}
-        >
-          <span class="flex items-center gap-2.5">
-            <Palette class="w-3.5 h-3.5 text-amber-400" />
-            <span>Brand Profiles</span>
-          </span>
-          <span class="text-[11px] mono-num text-zinc-500">{editor.workspace?.profiles.length ?? 0}</span>
-        </button>
+        <div class="px-2 mt-6 pb-2 text-xs text-[#85858b]">
+          Studio
+        </div>
+        <div class="space-y-1">
+          <button
+            type="button"
+            class="w-full h-9 px-2.5 rounded-lg text-[13px] flex items-center justify-between transition-colors duration-150 cursor-pointer text-[#a1a1a6] hover:text-[#ededed] hover:bg-[#19191b]"
+            onclick={() => editor.openProfileStudio()}
+          >
+            <span class="flex items-center gap-2.5 min-w-0">
+              <Palette class="w-4 h-4 shrink-0 text-[#85858b]" strokeWidth={1.6} />
+              <span class="truncate">Brand profiles</span>
+            </span>
+            <span class="text-xs mono-num text-[#85858b]">{editor.workspace?.profiles.length ?? 0}</span>
+          </button>
 
-        <button
-          type="button"
-          class="w-full px-2.5 py-2 rounded-lg text-xs flex items-center justify-between transition cursor-pointer {homeSection === 'exports'
-            ? 'bg-white/10 text-white font-medium'
-            : 'text-zinc-300 hover:text-white hover:bg-white/6'}"
-          onclick={() => openProjectExports("")}
-        >
-          <span class="flex items-center gap-2.5">
-            <Film class="w-3.5 h-3.5 {homeSection === 'exports' ? 'text-amber-300' : 'text-sky-400'}" />
-            <span>Exported Videos</span>
-          </span>
-          <span class="text-[11px] mono-num text-zinc-500">{totalExportCount}</span>
-        </button>
+          <button
+            type="button"
+            class="w-full h-9 px-2.5 rounded-lg text-[13px] flex items-center justify-between transition-colors duration-150 cursor-pointer {homeSection === 'exports'
+              ? 'bg-[#232325] text-[#ededed] font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]'
+              : 'text-[#a1a1a6] hover:text-[#ededed] hover:bg-[#19191b]'}"
+            onclick={() => openProjectExports("")}
+          >
+            <span class="flex items-center gap-2.5 min-w-0">
+              <Film class="w-4 h-4 shrink-0 {homeSection === 'exports' ? 'text-[#f0be2e]' : 'text-[#85858b]'}" strokeWidth={1.6} />
+              <span class="truncate">Exported videos</span>
+            </span>
+            <span class="text-xs mono-num text-[#85858b]">{totalExportCount}</span>
+          </button>
+        </div>
       </nav>
     </div>
 
     <!-- Workspace Info Footer -->
-    <div class="pt-4 border-t border-white/8 space-y-2">
-      <div class="flex items-center justify-between">
-        <span class="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Workspace</span>
-        <div class="flex items-center gap-0.5">
+    <div class="pt-4 border-t border-[#ededed]/[0.08] space-y-2">
+      <div class="flex items-center justify-between px-1">
+        <span class="text-xs text-[#85858b]">Workspace</span>
+        <div class="flex items-center gap-1">
           <button
             type="button"
-            class="p-1 rounded hover:bg-white/8 text-zinc-400 hover:text-amber-300 transition cursor-pointer"
+            class="w-7 h-7 flex items-center justify-center rounded-md hover:bg-[#19191b] text-[#85858b] hover:text-[#ededed] transition-colors duration-150 cursor-pointer"
             onclick={() => editor.openWorkspaceSubfolder("")}
-            title="Open workspace folder in file manager"
+            title="Open workspace folder"
           >
-            <FolderOpen class="w-3 h-3" />
+            <FolderOpen class="w-3.5 h-3.5" strokeWidth={1.6} />
           </button>
           <button
             type="button"
-            class="p-1 rounded hover:bg-white/8 text-zinc-400 hover:text-white transition cursor-pointer"
+            class="w-7 h-7 flex items-center justify-center rounded-md hover:bg-[#19191b] text-[#85858b] hover:text-[#ededed] transition-colors duration-150 cursor-pointer"
             onclick={handleRefresh}
-            title="Refresh workspace projects"
+            title="Refresh workspace"
           >
-            <RefreshCw class="w-3 h-3 {refreshing ? 'animate-spin text-amber-300' : ''}" />
+            <RefreshCw class="w-3.5 h-3.5 {refreshing ? 'animate-spin text-[#f0be2e]' : ''}" strokeWidth={1.6} />
           </button>
         </div>
       </div>
+
       <div
-        class="p-2.5 rounded-lg bg-[#151821] border border-white/8 space-y-1"
+        class="p-3 rounded-lg bg-[#141415] border border-[#ededed]/[0.08] space-y-1"
         title={editor.workspace?.workspacePath || ""}
       >
-        <div class="text-xs font-medium text-zinc-200 truncate">
-          {pathBasename(editor.workspace?.workspacePath, "Loading...")}
+        <div class="text-xs font-medium text-[#ededed] truncate">
+          {pathBasename(editor.workspace?.workspacePath, "Loading")}
         </div>
-        <div class="text-[10px] text-zinc-500 truncate mono-num">
-          {editor.workspace?.workspacePath || "Scanning folder..."}
+        <div class="text-[11px] text-[#85858b] truncate mono-num">
+          {editor.workspace?.workspacePath || "Scanning folder"}
         </div>
         {#if editor.workspace}
-          <div class="pt-1 text-[10px] text-zinc-400 flex items-center gap-2">
+          <div class="pt-1 text-[11px] text-[#a1a1a6] mono-num flex items-center gap-2">
             <span>{editor.workspace.episodes.length} projects</span>
-            <span class="text-zinc-600">·</span>
+            <span class="text-[#85858b]">·</span>
             <span>{editor.workspace.profiles.length} profiles</span>
           </div>
         {/if}
@@ -416,9 +419,9 @@
       <!-- Update Check Control -->
       <button
         type="button"
-        class="w-full px-2.5 py-1.5 rounded-lg border text-[11px] flex items-center justify-between transition cursor-pointer {editor.hasPendingUpdate
-          ? 'bg-amber-400/12 border-amber-400/40 text-amber-200 hover:bg-amber-400/20'
-          : 'bg-white/[0.03] border-white/8 text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.07]'}"
+        class="w-full h-8 px-2.5 rounded-lg border text-xs flex items-center justify-between transition-colors duration-150 cursor-pointer {editor.hasPendingUpdate
+          ? 'bg-[#19191b] border-[#f0be2e]/40 text-[#ededed] hover:bg-[#232325]'
+          : 'bg-transparent border-[#ededed]/[0.08] text-[#85858b] hover:text-[#ededed] hover:bg-[#19191b]'}"
         disabled={editor.checkingUpdates}
         onclick={() => {
           if (editor.hasPendingUpdate) {
@@ -427,31 +430,31 @@
             void editor.checkForUpdates(false);
           }
         }}
-        title="Check GitHub Releases for a newer version of Itar"
+        title="Check for updates"
       >
-        <span class="flex items-center gap-1.5 truncate">
-          <ArrowUpCircle class="w-3.5 h-3.5 shrink-0 {editor.hasPendingUpdate ? 'text-amber-300' : 'text-zinc-500'}" />
+        <span class="flex items-center gap-2 truncate">
+          <ArrowUpCircle class="w-3.5 h-3.5 shrink-0 {editor.hasPendingUpdate ? 'text-[#f0be2e]' : 'text-[#85858b]'}" strokeWidth={1.6} />
           <span class="truncate">
             {#if editor.checkingUpdates}
-              Checking updates...
+              Checking updates
             {:else if editor.hasPendingUpdate && editor.updateInfo?.latestVersion}
               Update to v{editor.updateInfo.latestVersion}
             {:else if editor.updateInfo?.status === "up-to-date"}
-              Up to date (v{editor.appVersion})
+              Up to date · v{editor.appVersion}
             {:else}
-              Check for Updates
+              Check for updates
             {/if}
           </span>
         </span>
         {#if editor.hasPendingUpdate}
-          <span class="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0"></span>
+          <span class="w-1.5 h-1.5 rounded-full bg-[#f0be2e] shrink-0"></span>
         {/if}
       </button>
     </div>
   </aside>
 
   <!-- Main Recent Projects / Exports Canvas -->
-  <main class="flex-1 min-w-0 flex flex-col overflow-hidden">
+  <main class="flex-1 min-w-0 flex flex-col overflow-hidden bg-[#141415]">
     {#if homeSection === "exports"}
       <ExportsBrowser
         initialProjectId={exportsProjectId}
@@ -461,35 +464,34 @@
     <!-- Top Header / Search / Controls (Integrated Titlebar) -->
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <header
-      class="h-12 pl-5 {windowChrome.isTauri ? 'pr-0' : 'pr-5'} border-b border-white/8 bg-[#11131a]/90 flex items-center justify-between gap-3 shrink-0"
+      class="h-12 pl-6 {windowChrome.isTauri ? 'pr-0' : 'pr-6'} border-b border-[#ededed]/[0.08] bg-[#141415] flex items-center justify-between gap-4 shrink-0"
       onmousedown={handleTitlebarMouseDown}
     >
-      <div class="flex items-baseline gap-2.5 min-w-0">
-        <h1 class="text-base font-semibold text-white tracking-tight truncate">{headingLabel}</h1>
-        <span class="text-xs text-zinc-500 mono-num shrink-0">
-          {filteredEpisodes.length}
-          {filteredEpisodes.length === 1 ? "project" : "projects"}
+      <div class="flex items-baseline gap-3 min-w-0">
+        <h1 class="text-[15px] font-medium text-[#ededed] truncate">{headingLabel}</h1>
+        <span class="text-xs text-[#85858b] mono-num shrink-0">
+          {filteredEpisodes.length} {filteredEpisodes.length === 1 ? "project" : "projects"}
         </span>
       </div>
 
       <div class="flex items-center gap-2 h-full shrink-0">
         <!-- Search -->
         <div class="relative">
-          <Search class="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search class="w-3.5 h-3.5 text-[#85858b] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" strokeWidth={1.6} />
           <input
             type="text"
-            placeholder="Filter projects..."
-            class="w-44 sm:w-56 bg-[#171a23] border border-white/10 rounded-lg pl-8 pr-7 py-1 text-xs text-zinc-100 placeholder:text-zinc-500 outline-none focus:border-amber-400/80 transition"
+            placeholder="Search projects"
+            class="w-48 sm:w-56 h-8 bg-[#19191b] border border-[#ededed]/[0.1] rounded-lg pl-8 pr-7 text-xs text-[#ededed] placeholder:text-[#85858b] outline-none focus:border-[#f0be2e]/60 transition-colors duration-150"
             bind:value={searchQuery}
           />
           {#if searchQuery}
             <button
               type="button"
-              class="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-200 cursor-pointer"
+              class="absolute right-2 top-1/2 -translate-y-1/2 text-[#85858b] hover:text-[#ededed] cursor-pointer"
               onclick={() => (searchQuery = "")}
               title="Clear search"
             >
-              <X class="w-3.5 h-3.5" />
+              <X class="w-3.5 h-3.5" strokeWidth={1.6} />
             </button>
           {/if}
         </div>
@@ -500,7 +502,7 @@
           options={SORT_OPTIONS}
           onchange={(v) => (sortMode = v as SortMode)}
           prefix="Sort:"
-          size="xs"
+          size="sm"
           align="right"
           fullWidth={false}
           minMenuWidth={168}
@@ -509,26 +511,26 @@
         />
 
         <!-- View Mode Toggle -->
-        <div class="flex items-center bg-[#171a23] border border-white/10 rounded-lg p-0.5">
+        <div class="h-8 flex items-center bg-[#19191b] border border-[#ededed]/[0.1] rounded-lg p-1 gap-0.5">
           <button
             type="button"
-            class="p-1 rounded-md transition cursor-pointer {viewMode === 'grid'
-              ? 'bg-white/12 text-amber-300'
-              : 'text-zinc-500 hover:text-zinc-200'}"
+            class="w-6 h-6 rounded flex items-center justify-center transition-colors duration-150 cursor-pointer {viewMode === 'grid'
+              ? 'bg-[#232325] text-[#ededed] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]'
+              : 'text-[#85858b] hover:text-[#ededed]'}"
             onclick={() => (viewMode = "grid")}
             title="Grid view"
           >
-            <LayoutGrid class="w-3.5 h-3.5" />
+            <LayoutGrid class="w-3.5 h-3.5" strokeWidth={1.6} />
           </button>
           <button
             type="button"
-            class="p-1 rounded-md transition cursor-pointer {viewMode === 'list'
-              ? 'bg-white/12 text-amber-300'
-              : 'text-zinc-500 hover:text-zinc-200'}"
+            class="w-6 h-6 rounded flex items-center justify-center transition-colors duration-150 cursor-pointer {viewMode === 'list'
+              ? 'bg-[#232325] text-[#ededed] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]'
+              : 'text-[#85858b] hover:text-[#ededed]'}"
             onclick={() => (viewMode = "list")}
             title="List view"
           >
-            <List class="w-3.5 h-3.5" />
+            <List class="w-3.5 h-3.5" strokeWidth={1.6} />
           </button>
         </div>
 
@@ -541,39 +543,39 @@
     <!-- Projects Content Area -->
     <div class="flex-1 min-h-0 overflow-y-auto p-6">
       {#if editor.loading && !editor.workspace}
-        <div class="h-full flex flex-col items-center justify-center text-zinc-400 gap-3">
-          <div class="w-8 h-8 rounded-full border-2 border-amber-400/30 border-t-amber-400 animate-spin"></div>
-          <p class="text-xs">Scanning workspace projects...</p>
+        <div class="h-full flex flex-col items-center justify-center text-[#a1a1a6] gap-3">
+          <div class="w-6 h-6 rounded-full border-2 border-[#ededed]/15 border-t-[#f0be2e] animate-spin"></div>
+          <p class="text-xs">Scanning workspace projects</p>
         </div>
       {:else if allEpisodes.length === 0}
         <!-- Empty Workspace State -->
         <div class="h-full flex items-center justify-center">
-          <div class="max-w-md w-full text-center bg-[#13161e] border border-white/10 rounded-2xl p-8 space-y-5 shadow-2xl">
-            <div class="w-14 h-14 mx-auto rounded-2xl bg-amber-400/12 border border-amber-400/30 flex items-center justify-center text-amber-300">
-              <Sparkles class="w-7 h-7" />
+          <div class="max-w-md w-full text-center bg-[#19191b] border border-[#ededed]/[0.08] rounded-2xl p-8 space-y-5">
+            <div class="w-12 h-12 mx-auto rounded-xl bg-[#232325] border border-[#ededed]/[0.08] flex items-center justify-center text-[#a1a1a6]">
+              <Film class="w-5 h-5" strokeWidth={1.6} />
             </div>
             <div class="space-y-1.5">
-              <h2 class="text-base font-semibold text-white">Start Your First Project</h2>
-              <p class="text-xs text-zinc-400 leading-relaxed">
-                Create a blank timeline from scratch or open an existing workspace folder containing your episodes.
+              <h2 class="text-base font-medium text-[#ededed]">Start your first project</h2>
+              <p class="text-xs text-[#a1a1a6] leading-relaxed">
+                Create a blank timeline or open an existing workspace folder containing your episodes.
               </p>
             </div>
-            <div class="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-1">
+            <div class="flex flex-col sm:flex-row items-center justify-center gap-2 pt-1">
               <button
                 type="button"
-                class="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 font-semibold text-xs flex items-center justify-center gap-2 transition cursor-pointer"
+                class="w-full sm:w-auto h-9 px-4 rounded-lg bg-[#f0be2e] hover:bg-[#f5cd54] text-[#0f0f10] font-semibold text-xs flex items-center justify-center gap-2 transition-colors duration-150 cursor-pointer"
                 onclick={() => (editor.newProjectModalOpen = true)}
               >
-                <Plus class="w-4 h-4 stroke-[2.5]" />
-                <span>New Blank Project</span>
+                <Plus class="w-4 h-4" strokeWidth={2} />
+                <span>New project</span>
               </button>
               <button
                 type="button"
-                class="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-white/6 hover:bg-white/10 border border-white/10 text-zinc-200 font-medium text-xs flex items-center justify-center gap-2 transition cursor-pointer"
+                class="w-full sm:w-auto h-9 px-4 rounded-lg bg-[#232325] hover:bg-[#2b2b2e] border border-[#ededed]/[0.08] text-[#ededed] text-xs flex items-center justify-center gap-2 transition-colors duration-150 cursor-pointer"
                 onclick={pickWorkspace}
               >
-                <FolderOpen class="w-3.5 h-3.5 text-amber-400" />
-                <span>Open Workspace</span>
+                <FolderOpen class="w-3.5 h-3.5 text-[#a1a1a6]" strokeWidth={1.6} />
+                <span>Open workspace</span>
               </button>
             </div>
           </div>
@@ -581,64 +583,64 @@
       {:else if filteredEpisodes.length === 0}
         <!-- Empty Search / Filter State -->
         <div class="h-72 flex flex-col items-center justify-center text-center space-y-3">
-          <p class="text-sm text-zinc-300 font-medium">No projects match your filter</p>
-          <p class="text-xs text-zinc-500">Try another search keyword or switch back to all formats.</p>
+          <p class="text-sm text-[#ededed] font-medium">No projects match your filter</p>
+          <p class="text-xs text-[#85858b]">Try another search term or switch back to all formats.</p>
           <button
             type="button"
-            class="px-3.5 py-1.5 rounded-lg bg-white/8 hover:bg-white/12 text-xs text-zinc-200 transition cursor-pointer"
+            class="h-8 px-3 rounded-lg bg-[#232325] hover:bg-[#2b2b2e] border border-[#ededed]/[0.08] text-xs text-[#ededed] transition-colors duration-150 cursor-pointer"
             onclick={() => {
               searchQuery = "";
               formatFilter = "all";
             }}
           >
-            Reset Filters
+            Reset filters
           </button>
         </div>
       {:else if viewMode === "grid"}
         <!-- Grid View -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-          <!-- Blank Project Quick-Create Card -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 max-w-[1520px]">
+          <!-- Quick-Create Card -->
           {#if !searchQuery.trim()}
             <div
-              class="group rounded-xl border border-dashed border-white/16 hover:border-amber-400/70 bg-[#12151d]/70 hover:bg-[#161a24] transition flex flex-col overflow-hidden"
+              class="group rounded-xl border border-dashed border-[#ededed]/[0.14] hover:border-[#ededed]/[0.28] bg-[#141415] hover:bg-[#19191b] transition-colors duration-150 flex flex-col overflow-hidden"
             >
               <button
                 type="button"
-                class="flex-1 p-5 flex flex-col items-center justify-center text-center gap-3 cursor-pointer"
+                class="flex-1 p-6 flex flex-col items-center justify-center text-center gap-3 cursor-pointer"
                 onclick={() => (editor.newProjectModalOpen = true)}
               >
-                <div class="w-12 h-12 rounded-2xl bg-amber-400/12 group-hover:bg-amber-400/20 border border-amber-400/30 flex items-center justify-center text-amber-300 transition">
-                  <Plus class="w-6 h-6" />
+                <div class="w-10 h-10 rounded-lg bg-[#19191b] group-hover:bg-[#232325] border border-[#ededed]/[0.1] flex items-center justify-center text-[#a1a1a6] group-hover:text-[#ededed] transition-colors duration-150">
+                  <Plus class="w-5 h-5" strokeWidth={1.6} />
                 </div>
                 <div class="space-y-1">
-                  <div class="text-sm font-semibold text-white group-hover:text-amber-200 transition">
-                    New Blank Project
+                  <div class="text-[13px] font-medium text-[#ededed]">
+                    New blank project
                   </div>
-                  <div class="text-[11px] text-zinc-500">
-                    Configure format, FPS & profile
+                  <div class="text-xs text-[#85858b]">
+                    Choose format, frame rate, and profile
                   </div>
                 </div>
               </button>
 
               <!-- 1-click instant blank shortcuts -->
-              <div class="px-3 py-2.5 border-t border-white/8 bg-[#0f1219] flex items-center gap-1.5">
-                <span class="text-[10px] text-zinc-500 mr-auto">Quick blank:</span>
+              <div class="px-4 py-2.5 border-t border-[#ededed]/[0.08] bg-[#0f0f10]/60 flex items-center gap-2">
+                <span class="text-[11px] text-[#85858b] mr-auto">Quick start</span>
                 <button
                   type="button"
-                  class="px-2 py-1 rounded-md bg-white/5 hover:bg-amber-400/20 hover:text-amber-200 text-[10px] font-medium text-zinc-300 flex items-center gap-1 transition cursor-pointer"
+                  class="h-7 px-2 rounded-md bg-[#19191b] hover:bg-[#232325] border border-[#ededed]/[0.08] text-[11px] text-[#a1a1a6] hover:text-[#ededed] mono-num flex items-center gap-1 transition-colors duration-150 cursor-pointer"
                   onclick={() => quickCreateBlank("9x16")}
-                  title="Instantly create a blank 9:16 vertical project"
+                  title="Create blank 9:16 vertical project"
                 >
-                  <Smartphone class="w-3 h-3" />
+                  <Smartphone class="w-3 h-3" strokeWidth={1.6} />
                   <span>9:16</span>
                 </button>
                 <button
                   type="button"
-                  class="px-2 py-1 rounded-md bg-white/5 hover:bg-amber-400/20 hover:text-amber-200 text-[10px] font-medium text-zinc-300 flex items-center gap-1 transition cursor-pointer"
+                  class="h-7 px-2 rounded-md bg-[#19191b] hover:bg-[#232325] border border-[#ededed]/[0.08] text-[11px] text-[#a1a1a6] hover:text-[#ededed] mono-num flex items-center gap-1 transition-colors duration-150 cursor-pointer"
                   onclick={() => quickCreateBlank("16x9")}
-                  title="Instantly create a blank 16:9 widescreen project"
+                  title="Create blank 16:9 widescreen project"
                 >
-                  <Monitor class="w-3 h-3" />
+                  <Monitor class="w-3 h-3" strokeWidth={1.6} />
                   <span>16:9</span>
                 </button>
               </div>
@@ -652,25 +654,24 @@
             {@const lastAct = activityTimestamp(ep)}
             <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
             <div
-              class="group rounded-xl bg-[#141720] border border-white/10 hover:border-amber-400/60 hover:shadow-xl hover:shadow-black/40 transition-all overflow-hidden flex flex-col cursor-pointer"
+              class="group rounded-xl bg-[#19191b] border border-[#ededed]/[0.08] hover:border-[#ededed]/[0.2] transition-colors duration-150 overflow-hidden flex flex-col cursor-pointer"
               onclick={() => editor.openEpisode(ep.id)}
             >
               <!-- 16:9 Thumbnail Stage -->
-              <div class="aspect-video bg-[#0a0c10] relative overflow-hidden border-b border-white/8">
+              <div class="aspect-video bg-[#0f0f10] relative overflow-hidden border-b border-[#ededed]/[0.08]">
                 {#if thumbUrl}
                   {#if ep.format !== "16x9"}
-                    <!-- Blurred ambient fill + crisp 9:16 center frame -->
                     <img
                       src={thumbUrl}
                       alt=""
                       loading="lazy"
-                      class="absolute inset-0 w-full h-full object-cover scale-110 blur-xl opacity-35 pointer-events-none"
+                      class="absolute inset-0 w-full h-full object-cover scale-110 blur-xl opacity-30 pointer-events-none"
                     />
                     <img
                       src={thumbUrl}
                       alt={displayTitle(ep)}
                       loading="lazy"
-                      class="relative z-10 w-full h-full object-contain group-hover:scale-[1.03] transition-transform duration-300"
+                      class="relative z-10 w-full h-full object-contain"
                       onerror={() => markThumbBroken(ep.id)}
                     />
                   {:else}
@@ -678,133 +679,130 @@
                       src={thumbUrl}
                       alt={displayTitle(ep)}
                       loading="lazy"
-                      class="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+                      class="w-full h-full object-cover"
                       onerror={() => markThumbBroken(ep.id)}
                     />
                   {/if}
                 {:else}
-                  <!-- Clean Empty / Blank Project Preview -->
-                  <div class="w-full h-full flex flex-col items-center justify-center gap-2 bg-gradient-to-br from-[#131620] to-[#0b0d12]">
+                  <!-- Clean Empty Project Stage -->
+                  <div class="w-full h-full flex flex-col items-center justify-center gap-2 bg-[#0f0f10]">
                     <div
-                      class="rounded border border-white/15 bg-white/[0.03] flex items-center justify-center text-zinc-600 {ep.format === '16x9'
+                      class="rounded border border-[#ededed]/[0.1] bg-[#141415] flex items-center justify-center text-[#85858b] {ep.format === '16x9'
                         ? 'w-14 h-8'
                         : 'w-8 h-12'}"
                     >
-                      <Film class="w-4 h-4" />
+                      <Film class="w-3.5 h-3.5" strokeWidth={1.5} />
                     </div>
-                    <span class="text-[10px] text-zinc-500">
-                      {ep.sceneCount === 0 ? "Blank Project" : "No visual media yet"}
+                    <span class="text-[11px] text-[#85858b]">
+                      {ep.sceneCount === 0 ? "Blank project" : "No visual media"}
                     </span>
                   </div>
                 {/if}
 
-                <!-- Subtle hover overlay -->
-                <div class="absolute inset-0 z-20 bg-gradient-to-t from-black/75 via-transparent to-black/35 opacity-80 group-hover:opacity-100 transition-opacity pointer-events-none"></div>
-
-                <!-- Format Pill (Top Left) -->
-                <div class="absolute top-2 left-2 z-30 px-1.5 py-0.5 rounded bg-black/70 backdrop-blur-xs border border-white/12 text-[10px] font-semibold mono-num text-zinc-200 flex items-center gap-1">
+                <!-- Format Tag (Top Left) -->
+                <div class="absolute top-2 left-2 z-20 px-1.5 py-0.5 rounded bg-[#0f0f10]/85 border border-[#ededed]/[0.1] text-[11px] mono-num text-[#ededed] flex items-center gap-1">
                   {#if ep.format === "16x9"}
-                    <Monitor class="w-2.5 h-2.5 text-amber-300" />
+                    <Monitor class="w-3 h-3 text-[#a1a1a6]" strokeWidth={1.6} />
                     <span>16:9</span>
                   {:else}
-                    <Smartphone class="w-2.5 h-2.5 text-amber-300" />
+                    <Smartphone class="w-3 h-3 text-[#a1a1a6]" strokeWidth={1.6} />
                     <span>9:16</span>
                   {/if}
                 </div>
 
                 <!-- Card Hover Actions (Top Right) -->
-                <div class="absolute top-2 right-2 z-30 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition">
+                <div class="absolute top-2 right-2 z-20 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity duration-150">
                   <button
                     type="button"
-                    class="p-1.5 rounded-lg bg-black/70 hover:bg-amber-400/85 border border-white/12 text-zinc-300 hover:text-zinc-950 transition cursor-pointer"
+                    class="w-7 h-7 rounded-md bg-[#0f0f10]/85 hover:bg-[#232325] border border-[#ededed]/[0.12] text-[#a1a1a6] hover:text-[#ededed] flex items-center justify-center transition-colors duration-150 cursor-pointer"
                     title="Duplicate project"
                     onclick={(e) => {
                       e.stopPropagation();
                       void editor.duplicateEpisode(ep.id);
                     }}
                   >
-                    <Copy class="w-3 h-3" />
+                    <Copy class="w-3.5 h-3.5" strokeWidth={1.6} />
                   </button>
                   <button
                     type="button"
-                    class="p-1.5 rounded-lg bg-black/70 hover:bg-rose-500/80 border border-white/12 text-zinc-300 hover:text-white transition cursor-pointer"
+                    class="w-7 h-7 rounded-md bg-[#0f0f10]/85 hover:bg-[#e5484d] border border-[#ededed]/[0.12] text-[#a1a1a6] hover:text-white flex items-center justify-center transition-colors duration-150 cursor-pointer"
                     title="Delete project"
                     onclick={(e) => {
                       e.stopPropagation();
                       deleteTarget = ep;
                     }}
                   >
-                    <Trash2 class="w-3 h-3" />
+                    <Trash2 class="w-3.5 h-3.5" strokeWidth={1.6} />
                   </button>
                 </div>
 
                 <!-- Duration Badge (Bottom Right) -->
                 {#if ep.duration > 0}
-                  <div class="absolute bottom-2 right-2 z-30 px-1.5 py-0.5 rounded bg-black/75 border border-white/10 text-[10px] font-medium mono-num text-zinc-100">
+                  <div class="absolute bottom-2 right-2 z-20 px-1.5 py-0.5 rounded bg-[#0f0f10]/85 border border-[#ededed]/[0.08] text-[11px] mono-num text-[#ededed]">
                     {formatDuration(ep.duration)}
                   </div>
                 {/if}
 
-                <!-- Active / Open Badge (Bottom Left) -->
+                <!-- Active / Open Indicator (Bottom Left) -->
                 {#if editor.episode?.episodeId === ep.id}
-                  <div class="absolute bottom-2 left-2 z-30 px-1.5 py-0.5 rounded bg-amber-400 text-zinc-950 text-[10px] font-bold">
+                  <div class="absolute bottom-2 left-2 z-20 px-1.5 py-0.5 rounded bg-[#f0be2e] text-[#0f0f10] text-[11px] font-semibold">
                     Open
                   </div>
                 {/if}
               </div>
 
               <!-- Card Details -->
-              <div class="p-3.5 flex-1 flex flex-col justify-between gap-3">
+              <div class="p-4 flex-1 flex flex-col justify-between gap-3">
                 <div class="space-y-1">
                   <div
-                    class="text-sm font-semibold text-zinc-100 group-hover:text-amber-200 transition truncate"
+                    class="text-sm font-medium text-[#ededed] truncate"
                     dir="auto"
                     title={displayTitle(ep)}
                   >
                     {displayTitle(ep)}
                   </div>
-                  <div class="text-[11px] text-zinc-500 truncate mono-num" title={ep.id}>
+                  <div class="text-[11px] text-[#85858b] truncate mono-num" title={ep.id}>
                     {ep.id}
                   </div>
                 </div>
 
-                <div class="space-y-2.5">
-                  <!-- Profile + Asset Indicators -->
+                <div class="space-y-3">
+                  <!-- Profile + Quiet Asset Indicators -->
                   <div class="flex items-center justify-between gap-2">
-                    <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-white/[0.05] border border-white/8 text-[10px] text-zinc-300 truncate max-w-[140px]">
+                    <span class="inline-flex items-center gap-1.5 text-xs text-[#a1a1a6] truncate max-w-[160px]">
                       <span
-                        class="w-1.5 h-1.5 rounded-full shrink-0"
+                        class="w-2 h-2 rounded-full shrink-0"
                         style:background-color={getProfileAccent(ep.profileId)}
                       ></span>
                       <span class="truncate">{getProfileName(ep.profileId)}</span>
                     </span>
 
-                    <div class="flex items-center gap-1.5 text-zinc-500 shrink-0">
+                    <div class="flex items-center gap-2 shrink-0">
                       {#if ep.exportCount > 0}
                         <button
                           type="button"
-                          class="px-1.5 py-0.5 rounded bg-sky-500/15 hover:bg-sky-500/30 border border-sky-400/30 text-sky-300 text-[10px] mono-num flex items-center gap-1 cursor-pointer transition"
-                          title={`View ${ep.exportCount} exported file${ep.exportCount === 1 ? "" : "s"} for this project`}
+                          class="h-6 px-1.5 rounded bg-[#232325] hover:bg-[#2b2b2e] border border-[#ededed]/[0.08] text-[#ededed] text-[11px] mono-num flex items-center gap-1 cursor-pointer transition-colors duration-150"
+                          title={`View ${ep.exportCount} exported file${ep.exportCount === 1 ? "" : "s"}`}
                           onclick={(e) => {
                             e.stopPropagation();
                             openProjectExports(ep.id);
                           }}
                         >
-                          <Play class="w-2.5 h-2.5 fill-current" />
+                          <Play class="w-2.5 h-2.5 fill-current text-[#a1a1a6]" />
                           <span>{ep.exportCount}</span>
                         </button>
                       {/if}
                       <span
-                        class={ep.hasAudio ? "text-emerald-400" : "text-zinc-700"}
+                        class={ep.hasAudio ? "text-[#a1a1a6]" : "text-[#ededed]/15"}
                         title={ep.hasAudio ? "Voiceover audio loaded" : "No audio"}
                       >
-                        <FileAudio class="w-3.5 h-3.5" />
+                        <FileAudio class="w-3.5 h-3.5" strokeWidth={1.6} />
                       </span>
                       <span
-                        class={ep.hasSrt ? "text-sky-400" : "text-zinc-700"}
-                        title={ep.hasSrt ? "SRT captions script loaded" : "No SRT"}
+                        class={ep.hasSrt ? "text-[#a1a1a6]" : "text-[#ededed]/15"}
+                        title={ep.hasSrt ? "SRT captions loaded" : "No SRT"}
                       >
-                        <FileText class="w-3.5 h-3.5" />
+                        <FileText class="w-3.5 h-3.5" strokeWidth={1.6} />
                       </span>
                     </div>
                   </div>
@@ -812,16 +810,16 @@
                   <!-- Scene Fill Bar + Last Modified -->
                   <div class="space-y-1.5">
                     {#if ep.sceneCount > 0}
-                      <div class="w-full h-1 rounded-full bg-white/8 overflow-hidden">
+                      <div class="w-full h-1 rounded-full bg-[#ededed]/[0.08] overflow-hidden">
                         <div
-                          class="h-full rounded-full transition-all {progressPct === 100
-                            ? 'bg-emerald-400'
-                            : 'bg-amber-400'}"
+                          class="h-full rounded-full {progressPct === 100
+                            ? 'bg-[#4cc38a]'
+                            : 'bg-[#f0be2e]'}"
                           style:width={`${progressPct}%`}
                         ></div>
                       </div>
                     {/if}
-                    <div class="flex items-center justify-between text-[10px] text-zinc-500">
+                    <div class="flex items-center justify-between text-[11px] text-[#85858b]">
                       <span class="mono-num">
                         {#if ep.sceneCount === 0}
                           Blank timeline
@@ -830,7 +828,7 @@
                         {/if}
                       </span>
                       <span class="flex items-center gap-1">
-                        <Clock class="w-2.5 h-2.5" />
+                        <Clock class="w-3 h-3" strokeWidth={1.6} />
                         <span>{formatRelativeTime(lastAct, ep.createdAt)}</span>
                       </span>
                     </div>
@@ -841,30 +839,30 @@
           {/each}
         </div>
       {:else}
-        <!-- Premiere-style List View -->
-        <div class="bg-[#13161e] border border-white/10 rounded-xl overflow-hidden">
-          <div class="grid grid-cols-[minmax(220px,2fr)_80px_80px_110px_90px_110px_72px] gap-3 px-4 py-2.5 border-b border-white/8 bg-[#10121a] text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+        <!-- List View -->
+        <div class="bg-[#19191b] border border-[#ededed]/[0.08] rounded-xl overflow-hidden max-w-[1520px]">
+          <div class="grid grid-cols-[minmax(220px,2fr)_84px_84px_108px_96px_112px_72px] gap-3 px-4 h-9 items-center border-b border-[#ededed]/[0.08] bg-[#141415] text-xs font-medium text-[#85858b]">
             <div>Project</div>
             <div>Format</div>
-            <div>Duration</div>
-            <div>Scenes</div>
+            <div class="text-right">Duration</div>
+            <div class="text-right">Scenes</div>
             <div>Assets</div>
             <div>Modified</div>
             <div></div>
           </div>
 
-          <div class="divide-y divide-white/6">
+          <div class="divide-y divide-[#ededed]/[0.06]">
             {#each filteredEpisodes as ep (ep.id)}
               {@const thumbUrl = getThumbnailUrl(ep)}
               {@const lastAct = activityTimestamp(ep)}
               <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
               <div
-                class="group grid grid-cols-[minmax(220px,2fr)_80px_80px_110px_90px_110px_72px] gap-3 px-4 py-2.5 items-center hover:bg-white/[0.04] transition cursor-pointer"
+                class="group grid grid-cols-[minmax(220px,2fr)_84px_84px_108px_96px_112px_72px] gap-3 px-4 py-2.5 items-center hover:bg-[#232325]/60 transition-colors duration-150 cursor-pointer"
                 onclick={() => editor.openEpisode(ep.id)}
               >
                 <!-- Thumb + Name -->
                 <div class="flex items-center gap-3 min-w-0">
-                  <div class="w-14 h-8 rounded bg-[#0a0c10] border border-white/10 overflow-hidden shrink-0 flex items-center justify-center">
+                  <div class="w-14 h-8 rounded bg-[#0f0f10] border border-[#ededed]/[0.08] overflow-hidden shrink-0 flex items-center justify-center">
                     {#if thumbUrl}
                       <img
                         src={thumbUrl}
@@ -874,41 +872,41 @@
                         onerror={() => markThumbBroken(ep.id)}
                       />
                     {:else}
-                      <Film class="w-3.5 h-3.5 text-zinc-600" />
+                      <Film class="w-3.5 h-3.5 text-[#85858b]" strokeWidth={1.6} />
                     {/if}
                   </div>
                   <div class="min-w-0">
-                    <div class="text-xs font-semibold text-zinc-100 group-hover:text-amber-200 transition truncate" dir="auto">
+                    <div class="text-[13px] font-medium text-[#ededed] truncate" dir="auto">
                       {displayTitle(ep)}
                     </div>
-                    <div class="text-[10px] text-zinc-500 truncate mono-num flex items-center gap-1.5">
+                    <div class="text-[11px] text-[#85858b] truncate mono-num flex items-center gap-1.5">
                       <span class="truncate">{ep.id}</span>
-                      <span class="text-zinc-700">·</span>
-                      <span class="text-zinc-400 truncate">{getProfileName(ep.profileId)}</span>
+                      <span>·</span>
+                      <span class="text-[#a1a1a6] truncate">{getProfileName(ep.profileId)}</span>
                     </div>
                   </div>
                 </div>
 
                 <!-- Format -->
-                <div class="text-xs mono-num text-zinc-300 flex items-center gap-1">
+                <div class="text-xs mono-num text-[#a1a1a6] flex items-center gap-1.5">
                   {#if ep.format === "16x9"}
-                    <Monitor class="w-3 h-3 text-amber-300" />
+                    <Monitor class="w-3.5 h-3.5 text-[#85858b]" strokeWidth={1.6} />
                     <span>16:9</span>
                   {:else}
-                    <Smartphone class="w-3 h-3 text-amber-300" />
+                    <Smartphone class="w-3.5 h-3.5 text-[#85858b]" strokeWidth={1.6} />
                     <span>9:16</span>
                   {/if}
                 </div>
 
                 <!-- Duration -->
-                <div class="text-xs mono-num text-zinc-300">
+                <div class="text-xs mono-num text-[#ededed] text-right">
                   {formatDuration(ep.duration)}
                 </div>
 
                 <!-- Scenes -->
-                <div class="text-xs mono-num text-zinc-400">
+                <div class="text-xs mono-num text-[#a1a1a6] text-right">
                   {#if ep.sceneCount === 0}
-                    <span class="text-zinc-500">Blank</span>
+                    <span class="text-[#85858b]">Blank</span>
                   {:else}
                     {ep.filledSceneCount}/{ep.sceneCount}
                   {/if}
@@ -919,53 +917,53 @@
                   {#if ep.exportCount > 0}
                     <button
                       type="button"
-                      class="px-1.5 py-0.5 rounded bg-sky-500/15 hover:bg-sky-500/30 border border-sky-400/30 text-sky-300 text-[10px] mono-num flex items-center gap-1 cursor-pointer transition"
+                      class="h-6 px-1.5 rounded bg-[#232325] hover:bg-[#2b2b2e] border border-[#ededed]/[0.08] text-[#ededed] text-[11px] mono-num flex items-center gap-1 cursor-pointer transition-colors duration-150"
                       title={`View ${ep.exportCount} exported file${ep.exportCount === 1 ? "" : "s"}`}
                       onclick={(e) => {
                         e.stopPropagation();
                         openProjectExports(ep.id);
                       }}
                     >
-                      <Play class="w-2.5 h-2.5 fill-current" />
+                      <Play class="w-2.5 h-2.5 fill-current text-[#a1a1a6]" />
                       <span>{ep.exportCount}</span>
                     </button>
                   {/if}
-                  <span class={ep.hasAudio ? "text-emerald-400" : "text-zinc-700"} title="Audio">
-                    <FileAudio class="w-3.5 h-3.5" />
+                  <span class={ep.hasAudio ? "text-[#a1a1a6]" : "text-[#ededed]/15"} title="Audio">
+                    <FileAudio class="w-3.5 h-3.5" strokeWidth={1.6} />
                   </span>
-                  <span class={ep.hasSrt ? "text-sky-400" : "text-zinc-700"} title="SRT">
-                    <FileText class="w-3.5 h-3.5" />
+                  <span class={ep.hasSrt ? "text-[#a1a1a6]" : "text-[#ededed]/15"} title="SRT">
+                    <FileText class="w-3.5 h-3.5" strokeWidth={1.6} />
                   </span>
                 </div>
 
                 <!-- Modified -->
-                <div class="text-xs text-zinc-400">
+                <div class="text-xs text-[#85858b]">
                   {formatRelativeTime(lastAct, ep.createdAt)}
                 </div>
 
                 <!-- Row Actions -->
-                <div class="flex justify-end gap-1 opacity-0 group-hover:opacity-100 transition">
+                <div class="flex justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity duration-150">
                   <button
                     type="button"
-                    class="p-1.5 rounded-md text-zinc-500 hover:text-amber-300 hover:bg-amber-400/15 transition cursor-pointer"
+                    class="w-7 h-7 flex items-center justify-center rounded-md text-[#85858b] hover:text-[#ededed] hover:bg-[#232325] transition-colors duration-150 cursor-pointer"
                     title="Duplicate project"
                     onclick={(e) => {
                       e.stopPropagation();
                       void editor.duplicateEpisode(ep.id);
                     }}
                   >
-                    <Copy class="w-3.5 h-3.5" />
+                    <Copy class="w-3.5 h-3.5" strokeWidth={1.6} />
                   </button>
                   <button
                     type="button"
-                    class="p-1.5 rounded-md text-zinc-500 hover:text-rose-300 hover:bg-rose-500/15 transition cursor-pointer"
+                    class="w-7 h-7 flex items-center justify-center rounded-md text-[#85858b] hover:text-[#e5484d] hover:bg-[#e5484d]/15 transition-colors duration-150 cursor-pointer"
                     title="Delete project"
                     onclick={(e) => {
                       e.stopPropagation();
                       deleteTarget = ep;
                     }}
                   >
-                    <Trash2 class="w-3.5 h-3.5" />
+                    <Trash2 class="w-3.5 h-3.5" strokeWidth={1.6} />
                   </button>
                 </div>
               </div>
@@ -982,24 +980,24 @@
 {#if deleteTarget}
   <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
   <div
-    class="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
+    class="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
     onclick={(e) => {
       if (e.target === e.currentTarget && !deleting) deleteTarget = null;
     }}
   >
-    <div class="w-full max-w-sm bg-[#161922] border border-white/15 rounded-2xl shadow-2xl p-5 space-y-4">
+    <div class="w-full max-w-sm bg-[#19191b] border border-[#ededed]/[0.12] rounded-2xl shadow-[0_16px_48px_rgba(0,0,0,0.6)] p-6 space-y-4">
       <div class="space-y-1.5">
-        <h3 class="text-sm font-bold text-white">Delete Project?</h3>
-        <p class="text-xs text-zinc-400 leading-relaxed">
-          This will permanently remove the project folder
-          <span class="text-zinc-200 mono-num font-medium">{deleteTarget.id}</span>
+        <h3 class="text-sm font-medium text-[#ededed]">Delete project?</h3>
+        <p class="text-xs text-[#a1a1a6] leading-relaxed">
+          This permanently removes
+          <span class="text-[#ededed] mono-num">{deleteTarget.id}</span>
           and its assets from disk.
         </p>
       </div>
       <div class="flex justify-end gap-2 pt-1">
         <button
           type="button"
-          class="px-3.5 py-1.5 rounded-lg bg-white/6 hover:bg-white/12 text-xs text-zinc-300 cursor-pointer"
+          class="h-8 px-3 rounded-lg bg-[#232325] hover:bg-[#2b2b2e] border border-[#ededed]/[0.08] text-xs text-[#ededed] transition-colors duration-150 cursor-pointer"
           disabled={deleting}
           onclick={() => (deleteTarget = null)}
         >
@@ -1007,11 +1005,11 @@
         </button>
         <button
           type="button"
-          class="px-3.5 py-1.5 rounded-lg bg-rose-500 hover:bg-rose-400 text-white font-semibold text-xs cursor-pointer disabled:opacity-40"
+          class="h-8 px-3.5 rounded-lg bg-[#e5484d] hover:bg-[#eb5e62] text-white font-medium text-xs transition-colors duration-150 cursor-pointer disabled:opacity-40"
           disabled={deleting}
           onclick={confirmDelete}
         >
-          {deleting ? "Deleting..." : "Delete Project"}
+          {deleting ? "Deleting" : "Delete project"}
         </button>
       </div>
     </div>

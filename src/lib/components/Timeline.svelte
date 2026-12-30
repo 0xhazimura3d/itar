@@ -28,7 +28,7 @@
   import { formatTimecodeMs, roundMs } from "../srt";
   import type { CaptionBeat, SceneItem, SceneType } from "../types";
 
-  const HEADER_WIDTH = 112;
+  const HEADER_WIDTH = 136;
   const RULER_HEIGHT = 28;
 
   let scrollEl: HTMLDivElement | undefined = $state();
@@ -163,7 +163,7 @@
     ctx.scale(dpr, dpr);
     ctx.clearRect(0, 0, w, h);
 
-    ctx.fillStyle = "#111319";
+    ctx.fillStyle = "#141415";
     ctx.fillRect(0, 0, w, h);
 
     const pps = editor.pxPerSec;
@@ -197,9 +197,9 @@
     const startSec = Math.max(0, Math.floor(scrollLeft / pps / minorStep) * minorStep);
     const endSec = (scrollLeft + w) / pps + majorStep;
 
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
-    ctx.fillStyle = "#9ca3af";
-    ctx.font = "10px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx.strokeStyle = "rgba(237, 237, 237, 0.12)";
+    ctx.fillStyle = "#85858b";
+    ctx.font = "11px ui-monospace, SFMono-Regular, Menlo, monospace";
     ctx.textBaseline = "top";
 
     const steps = Math.ceil((endSec - startSec) / minorStep);
@@ -212,7 +212,7 @@
       const isMajor = Math.abs(ratio - Math.round(ratio)) < 0.001;
 
       ctx.beginPath();
-      ctx.strokeStyle = isMajor ? "rgba(255, 255, 255, 0.28)" : "rgba(255, 255, 255, 0.1)";
+      ctx.strokeStyle = isMajor ? "rgba(237, 237, 237, 0.24)" : "rgba(237, 237, 237, 0.09)";
       ctx.moveTo(x, isMajor ? 10 : 19);
       ctx.lineTo(x, h);
       ctx.stroke();
@@ -228,7 +228,7 @@
     // Playhead cap on ruler
     const px = editor.currentTime * pps - scrollLeft;
     if (px >= -10 && px <= w + 10) {
-      ctx.fillStyle = "#f5c518";
+      ctx.fillStyle = "#f0be2e";
       ctx.beginPath();
       ctx.moveTo(px - 6, 0);
       ctx.lineTo(px + 6, 0);
@@ -247,7 +247,7 @@
     if (!waveCanvas) return;
     const dpr = window.devicePixelRatio || 1;
     const w = Math.max(100, viewportWidth);
-    const h = 58;
+    const h = 56;
     if (waveCanvas.width !== Math.round(w * dpr) || waveCanvas.height !== Math.round(h * dpr)) {
       waveCanvas.width = Math.round(w * dpr);
       waveCanvas.height = Math.round(h * dpr);
@@ -260,7 +260,7 @@
     ctx.clearRect(0, 0, w, h);
 
     // Center zero line
-    ctx.strokeStyle = "rgba(56, 189, 248, 0.14)";
+    ctx.strokeStyle = "rgba(237, 237, 237, 0.08)";
     ctx.beginPath();
     ctx.moveTo(0, h / 2);
     ctx.lineTo(w, h / 2);
@@ -268,9 +268,9 @@
 
     const wf = editor.waveform;
     if (!wf || !wf.peaks.length || wf.duration <= 0) {
-      ctx.fillStyle = "rgba(148, 163, 184, 0.45)";
+      ctx.fillStyle = "rgba(161, 161, 166, 0.5)";
       ctx.font = "11px Inter, sans-serif";
-      ctx.fillText("No voiceover audio loaded — import an MP3/M4A/WAV to see the waveform", 14, h / 2 + 4);
+      ctx.fillText("No voiceover loaded — import audio on the left to view waveform", 14, h / 2 + 4);
       ctx.restore();
       return;
     }
@@ -660,16 +660,16 @@
   }
 
   function sceneColorClass(scene: SceneItem, selected: boolean): string {
-    const ring = selected ? "ring-2 ring-amber-400 z-10" : "ring-1 ring-white/15 hover:ring-white/35";
-    if (scene.type === "brand-outro") return `bg-purple-950/80 border-purple-500/40 ${ring}`;
-    if (scene.type === "pinned-photo") return `bg-rose-950/80 border-rose-500/40 ${ring}`;
+    const ring = selected ? "ring-2 ring-[#f0be2e] z-10" : "ring-1 ring-[#ededed]/[0.12] hover:ring-[#ededed]/[0.28]";
+    if (scene.type === "brand-outro") return `bg-purple-950/75 border-purple-400/35 ${ring}`;
+    if (scene.type === "pinned-photo") return `bg-rose-950/75 border-rose-400/35 ${ring}`;
     if (scene.type === "document-highlight" || scene.type === "dossier-card" || scene.type === "board-intro") {
-      return `bg-amber-950/70 border-amber-500/40 ${ring}`;
+      return `bg-amber-950/65 border-amber-400/35 ${ring}`;
     }
-    if (scene.type !== "media-slot") return `bg-emerald-950/75 border-emerald-500/40 ${ring}`;
-    if (!scene.mediaFile) return `bg-zinc-800/80 border-dashed border-zinc-500/50 ${ring}`;
-    if (isVideoFilename(scene.mediaFile)) return `bg-sky-950/85 border-sky-400/40 ${ring}`;
-    return `bg-indigo-950/85 border-indigo-400/40 ${ring}`;
+    if (scene.type !== "media-slot") return `bg-emerald-950/70 border-emerald-400/35 ${ring}`;
+    if (!scene.mediaFile) return `bg-[#19191b] border-dashed border-[#ededed]/[0.2] ${ring}`;
+    if (isVideoFilename(scene.mediaFile)) return `bg-sky-950/80 border-sky-400/35 ${ring}`;
+    return `bg-indigo-950/80 border-indigo-400/35 ${ring}`;
   }
 
   const CARD_TYPES: Array<{ type: SceneType; label: string }> = [
@@ -684,145 +684,138 @@
   ];
 </script>
 
-<div class="flex flex-col h-full bg-[#0f1116] border-t border-white/10 select-none overflow-hidden">
+<div class="flex flex-col h-full bg-[#0f0f10] select-none overflow-hidden">
   <!-- Timeline Toolbar -->
-  <div class="flex items-center justify-between px-3 py-1.5 bg-[#151820] border-b border-white/8 text-xs shrink-0">
+  <div class="h-9 flex items-center justify-between px-3 bg-[#141415] border-b border-[#ededed]/[0.08] text-xs shrink-0">
     <!-- Left Edit Tools -->
-    <div class="flex items-center gap-1">
+    <div class="flex items-center gap-1.5">
       <button
-        class="px-2 py-1 rounded bg-white/5 hover:bg-white/12 text-zinc-200 flex items-center gap-1 cursor-pointer"
+        class="h-7 px-2 rounded-md bg-[#19191b] hover:bg-[#232325] border border-[#ededed]/[0.08] text-[#ededed] flex items-center gap-1.5 transition-colors duration-150 cursor-pointer"
         onclick={() => editor.splitSceneAt(editor.currentTime)}
         title="Split scene at playhead (S)"
       >
-        <Scissors class="w-3.5 h-3.5 text-amber-400" />
+        <Scissors class="w-3.5 h-3.5 text-[#a1a1a6]" strokeWidth={1.6} />
         <span>Split</span>
       </button>
 
       <button
-        class="px-2 py-1 rounded bg-white/5 hover:bg-white/12 text-zinc-200 flex items-center gap-1 cursor-pointer disabled:opacity-35"
+        class="h-7 px-2 rounded-md bg-[#19191b] hover:bg-[#232325] border border-[#ededed]/[0.08] text-[#ededed] flex items-center gap-1.5 transition-colors duration-150 cursor-pointer disabled:opacity-35"
         disabled={!editor.selectedSceneId}
         onclick={() => editor.selectedSceneId && editor.mergeSceneWithNext(editor.selectedSceneId)}
-        title="Merge selected scene with next scene (M)"
+        title="Merge selected scene with next (M)"
       >
-        <Merge class="w-3.5 h-3.5" />
+        <Merge class="w-3.5 h-3.5 text-[#a1a1a6]" strokeWidth={1.6} />
         <span>Merge</span>
       </button>
 
-      <!-- Add Scene dropdown (fixed portal-style so never clipped by timeline overflow) -->
+      <!-- Add Scene dropdown -->
       <div class="relative">
         <button
           bind:this={addBtnEl}
-          class="px-2 py-1 rounded bg-white/5 hover:bg-white/12 text-zinc-200 flex items-center gap-1 cursor-pointer {showAddMenu
-            ? 'bg-amber-500/20 text-amber-200 ring-1 ring-amber-400/50'
-            : ''}"
+          class="h-7 px-2 rounded-md border text-[#ededed] flex items-center gap-1.5 transition-colors duration-150 cursor-pointer {showAddMenu
+            ? 'bg-[#232325] border-[#f0be2e]/50'
+            : 'bg-[#19191b] hover:bg-[#232325] border-[#ededed]/[0.08]'}"
           onclick={toggleAddMenu}
           title={`Add scene next (Press A to quick-add ${editor.lastAddedSceneType})`}
         >
-          <Plus class="w-3.5 h-3.5 text-emerald-400" />
-          <span>Add Scene</span>
+          <Plus class="w-3.5 h-3.5 text-[#a1a1a6]" strokeWidth={1.6} />
+          <span>Add scene</span>
         </button>
       </div>
 
       <button
-        class="px-2 py-1 rounded bg-white/5 hover:bg-white/12 text-zinc-200 flex items-center gap-1 cursor-pointer"
+        class="h-7 px-2 rounded-md bg-[#19191b] hover:bg-[#232325] border border-[#ededed]/[0.08] text-[#ededed] flex items-center gap-1.5 transition-colors duration-150 cursor-pointer"
         onclick={() => editor.addCaptionAt(editor.currentTime)}
         title="Add caption beat at playhead"
       >
-        <Type class="w-3.5 h-3.5 text-sky-400" />
-        <span>+ Caption</span>
+        <Type class="w-3.5 h-3.5 text-[#a1a1a6]" strokeWidth={1.6} />
+        <span>Caption</span>
       </button>
 
       {#if editor.episode?.activeAudioPath}
         <button
-          class="px-2 py-1 rounded bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/30 text-violet-200 flex items-center gap-1 cursor-pointer disabled:opacity-40 transition"
+          class="h-7 px-2 rounded-md bg-[#19191b] hover:bg-[#232325] border border-[#ededed]/[0.08] text-[#a1a1a6] hover:text-[#ededed] flex items-center gap-1.5 cursor-pointer disabled:opacity-40 transition-colors duration-150"
           disabled={editor.fillingRandomVideos}
           onclick={() => editor.pickAndFillRandomVideos()}
-          title="Fill timeline with random videos from a folder matching the audio track"
+          title="Fill timeline with random videos from a folder"
         >
-          <Shuffle class="w-3.5 h-3.5 text-violet-300" />
-          <span>{editor.fillingRandomVideos ? "Filling..." : "Random Fill"}</span>
+          <Shuffle class="w-3.5 h-3.5 text-[#85858b]" strokeWidth={1.6} />
+          <span>{editor.fillingRandomVideos ? "Filling" : "Random fill"}</span>
         </button>
       {/if}
 
-      <span class="text-zinc-700 mx-1">|</span>
+      {#if editor.selectedScene || editor.selectedCaption}
+        <div class="h-4 w-px bg-[#ededed]/[0.08] mx-0.5"></div>
+      {/if}
 
       {#if editor.selectedScene}
         <button
-          class="p-1.5 rounded hover:bg-white/10 text-zinc-300 cursor-pointer"
+          class="w-7 h-7 flex items-center justify-center rounded-md hover:bg-[#232325] text-[#a1a1a6] hover:text-[#ededed] transition-colors duration-150 cursor-pointer"
           onclick={() =>
             editor.selectedScene &&
             editor.updateScene(editor.selectedScene.id, { locked: !editor.selectedScene.locked })}
           title="Lock / Unlock scene"
         >
           {#if editor.selectedScene.locked}
-            <Lock class="w-3.5 h-3.5 text-amber-400" />
+            <Lock class="w-3.5 h-3.5 text-[#f0be2e]" strokeWidth={1.6} />
           {:else}
-            <Unlock class="w-3.5 h-3.5" />
+            <Unlock class="w-3.5 h-3.5" strokeWidth={1.6} />
           {/if}
         </button>
         <button
-          class="p-1.5 rounded hover:bg-white/10 text-zinc-300 cursor-pointer"
+          class="w-7 h-7 flex items-center justify-center rounded-md hover:bg-[#232325] text-[#a1a1a6] hover:text-[#ededed] transition-colors duration-150 cursor-pointer"
           onclick={() => editor.selectedScene && editor.duplicateScene(editor.selectedScene.id)}
           title="Duplicate scene"
         >
-          <Copy class="w-3.5 h-3.5" />
+          <Copy class="w-3.5 h-3.5" strokeWidth={1.6} />
         </button>
         <button
-          class="p-1.5 rounded hover:bg-rose-500/20 text-zinc-300 hover:text-rose-300 cursor-pointer"
+          class="w-7 h-7 flex items-center justify-center rounded-md hover:bg-[#e5484d]/15 text-[#a1a1a6] hover:text-[#e5484d] transition-colors duration-150 cursor-pointer"
           onclick={() => editor.selectedScene && editor.deleteScene(editor.selectedScene.id)}
           title="Delete selected scene (Del)"
         >
-          <Trash2 class="w-3.5 h-3.5" />
+          <Trash2 class="w-3.5 h-3.5" strokeWidth={1.6} />
         </button>
       {:else if editor.selectedCaption}
         <button
-          class="p-1.5 rounded hover:bg-rose-500/20 text-zinc-300 hover:text-rose-300 cursor-pointer"
+          class="w-7 h-7 flex items-center justify-center rounded-md hover:bg-[#e5484d]/15 text-[#a1a1a6] hover:text-[#e5484d] transition-colors duration-150 cursor-pointer"
           onclick={() => editor.selectedCaption && editor.deleteCaption(editor.selectedCaption.id)}
           title="Delete selected caption"
         >
-          <Trash2 class="w-3.5 h-3.5" />
+          <Trash2 class="w-3.5 h-3.5" strokeWidth={1.6} />
         </button>
       {/if}
-    </div>
-
-    <!-- Center Hint -->
-    <div class="hidden xl:flex items-center gap-3 text-[11px] text-zinc-500">
-      <span>Drag seam = roll cut</span>
-      <span>•</span>
-      <span>Shift+Drag = free resize</span>
-      <span>•</span>
-      <span>Alt = bypass snap (1ms)</span>
-      <span>•</span>
-      <span>Ctrl+Wheel = zoom</span>
     </div>
 
     <!-- Right: Snap & Millisecond Zoom Controls -->
     <div class="flex items-center gap-1.5">
       <button
-        class="px-2 py-1 rounded flex items-center gap-1 cursor-pointer border transition {editor.snapEnabled
-          ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
-          : 'bg-white/5 text-zinc-400 border-transparent hover:text-white'}"
+        class="h-7 px-2 rounded-md flex items-center gap-1.5 cursor-pointer border transition-colors duration-150 {editor.snapEnabled
+          ? 'bg-[#232325] text-[#ededed] border-[#f0be2e]/45'
+          : 'bg-transparent text-[#85858b] border-transparent hover:bg-[#19191b] hover:text-[#ededed]'}"
         onclick={() => (editor.snapEnabled = !editor.snapEnabled)}
-        title="Magnetic snapping (N)"
+        title="Magnetic snapping (N) · Hold Alt while dragging to bypass"
       >
-        <Magnet class="w-3.5 h-3.5" />
+        <Magnet class="w-3.5 h-3.5 {editor.snapEnabled ? 'text-[#f0be2e]' : ''}" strokeWidth={1.6} />
         <span>Snap</span>
       </button>
 
+      <div class="h-4 w-px bg-[#ededed]/[0.08] mx-0.5"></div>
+
       <button
-        class="px-2 py-1 rounded bg-white/5 hover:bg-white/12 text-zinc-300 cursor-pointer"
+        class="w-7 h-7 flex items-center justify-center rounded-md hover:bg-[#232325] text-[#a1a1a6] hover:text-[#ededed] transition-colors duration-150 cursor-pointer"
         onclick={fitToView}
-        title="Fit entire episode in view"
+        title="Fit episode in view"
       >
-        <Maximize2 class="w-3.5 h-3.5" />
+        <Maximize2 class="w-3.5 h-3.5" strokeWidth={1.6} />
       </button>
 
       <button
-        class="p-1 rounded hover:bg-white/10 text-zinc-300 cursor-pointer"
+        class="w-7 h-7 flex items-center justify-center rounded-md hover:bg-[#232325] text-[#a1a1a6] hover:text-[#ededed] transition-colors duration-150 cursor-pointer"
         onclick={() => zoomAroundPlayhead(editor.pxPerSec / 1.4)}
         title="Zoom out (-)"
       >
-        <ZoomOut class="w-3.5 h-3.5" />
+        <ZoomOut class="w-3.5 h-3.5" strokeWidth={1.6} />
       </button>
 
       <input
@@ -832,20 +825,20 @@
         step="2"
         value={editor.pxPerSec}
         oninput={(e) => zoomAroundPlayhead(Number((e.currentTarget as HTMLInputElement).value))}
-        class="w-28 accent-amber-400 cursor-pointer"
-        title="Timeline zoom (pixels per second)"
+        class="w-24 cursor-pointer"
+        title="Timeline zoom (Ctrl+Wheel)"
       />
 
       <button
-        class="p-1 rounded hover:bg-white/10 text-zinc-300 cursor-pointer"
+        class="w-7 h-7 flex items-center justify-center rounded-md hover:bg-[#232325] text-[#a1a1a6] hover:text-[#ededed] transition-colors duration-150 cursor-pointer"
         onclick={() => zoomAroundPlayhead(editor.pxPerSec * 1.4)}
         title="Zoom in (+)"
       >
-        <ZoomIn class="w-3.5 h-3.5" />
+        <ZoomIn class="w-3.5 h-3.5" strokeWidth={1.6} />
       </button>
 
       <button
-        class="px-1.5 py-0.5 rounded bg-zinc-900 border border-white/10 text-[10px] mono-num text-amber-300 hover:bg-zinc-800 cursor-pointer"
+        class="h-7 px-2 rounded-md bg-[#19191b] hover:bg-[#232325] border border-[#ededed]/[0.08] text-[11px] mono-num text-[#a1a1a6] hover:text-[#ededed] transition-colors duration-150 cursor-pointer"
         onclick={() => zoomAroundPlayhead(editor.pxPerSec >= 600 ? 90 : 800)}
         title="Toggle millisecond micro-zoom (800 px/s)"
       >
@@ -858,71 +851,71 @@
   <div class="flex flex-1 min-h-0 overflow-hidden relative">
     <!-- Left Track Headers -->
     <div
-      class="shrink-0 bg-[#13161e] border-r border-white/10 flex flex-col text-[11px] font-medium text-zinc-400"
+      class="shrink-0 bg-[#141415] border-r border-[#ededed]/[0.08] flex flex-col text-xs text-[#a1a1a6]"
       style:width={`${HEADER_WIDTH}px`}
     >
       <div
-        class="flex items-center px-2.5 border-b border-white/8 text-[10px] uppercase tracking-wider text-zinc-500 mono-num"
+        class="flex items-center px-3 border-b border-[#ededed]/[0.08] text-[11px] text-[#85858b] mono-num"
         style:height={`${RULER_HEIGHT}px`}
       >
         Time (ms)
       </div>
-      <div class="h-[68px] flex items-center gap-1.5 px-2.5 border-b border-white/8 text-zinc-200">
-        <Film class="w-3.5 h-3.5 text-amber-400 shrink-0" />
+      <div class="h-[68px] flex items-center gap-2 px-3 border-b border-[#ededed]/[0.08] text-[#ededed]">
+        <Film class="w-3.5 h-3.5 text-[#85858b] shrink-0" strokeWidth={1.6} />
         <span class="truncate">Visuals</span>
       </div>
-      <div class="h-[44px] flex items-center justify-between gap-1 px-2.5 border-b border-white/8 text-zinc-300">
-        <div class="flex items-center gap-1.5 min-w-0">
-          <Type class="w-3.5 h-3.5 shrink-0 {editor.storyboard?.settings.enableCaptions !== false ? 'text-emerald-400' : 'text-zinc-600'}" />
-          <span class="truncate {editor.storyboard?.settings.enableCaptions !== false ? '' : 'text-zinc-500 line-through'}">SRT / Caps</span>
+      <div class="h-[44px] flex items-center justify-between gap-1 px-3 border-b border-[#ededed]/[0.08] text-[#ededed]">
+        <div class="flex items-center gap-2 min-w-0">
+          <Type class="w-3.5 h-3.5 shrink-0 {editor.storyboard?.settings.enableCaptions !== false ? 'text-[#85858b]' : 'text-[#ededed]/20'}" strokeWidth={1.6} />
+          <span class="truncate {editor.storyboard?.settings.enableCaptions !== false ? '' : 'text-[#85858b] line-through'}">Captions</span>
         </div>
         {#if editor.storyboard}
           <button
             type="button"
-            class="p-1 rounded hover:bg-white/10 transition cursor-pointer shrink-0 {editor.storyboard.settings.enableCaptions
-              ? 'text-emerald-400/85 hover:text-emerald-300'
-              : 'text-amber-400 hover:text-amber-300'}"
+            class="w-6 h-6 flex items-center justify-center rounded hover:bg-[#232325] transition-colors duration-150 cursor-pointer shrink-0 {editor.storyboard.settings.enableCaptions
+              ? 'text-[#a1a1a6] hover:text-[#ededed]'
+              : 'text-[#f0be2e]'}"
             onclick={() =>
               editor.storyboard &&
               editor.updateSettings({ enableCaptions: !editor.storyboard.settings.enableCaptions })}
             title={editor.storyboard.settings.enableCaptions
               ? "Captions visible (click to hide)"
-              : "Captions hidden on preview & export (click to show)"}
+              : "Captions hidden (click to show)"}
           >
             {#if editor.storyboard.settings.enableCaptions}
-              <Eye class="w-3 h-3" />
+              <Eye class="w-3.5 h-3.5" strokeWidth={1.6} />
             {:else}
-              <EyeOff class="w-3 h-3" />
+              <EyeOff class="w-3.5 h-3.5" strokeWidth={1.6} />
             {/if}
           </button>
         {/if}
       </div>
-      <div class="h-[58px] flex items-center gap-1.5 px-2.5 border-b border-white/8 text-zinc-300">
-        <span class="w-2 h-2 rounded-full bg-sky-400 shrink-0"></span>
+      <div class="h-[56px] flex items-center gap-2 px-3 border-b border-[#ededed]/[0.08] text-[#ededed]">
+        <span class="w-2 h-2 rounded-full bg-sky-400 shrink-0 ml-0.5 mr-1"></span>
         <span class="truncate">Voiceover</span>
       </div>
-      <div class="h-[38px] flex items-center justify-between gap-1 px-2.5 text-zinc-400">
-        <div class="flex items-center gap-1.5 min-w-0">
-          <Music class="w-3.5 h-3.5 shrink-0 {editor.storyboard?.settings.enableBgm ? 'text-purple-400' : 'text-zinc-600'}" />
-          <span class="truncate {editor.storyboard?.settings.enableBgm ? '' : 'text-zinc-500 line-through'}">BGM / SFX</span>
+      <div class="h-[40px] flex items-center justify-between gap-1 px-3 text-[#ededed]">
+        <div class="flex items-center gap-2 min-w-0">
+          <Music class="w-3.5 h-3.5 shrink-0 {editor.storyboard?.settings.enableBgm ? 'text-[#85858b]' : 'text-[#ededed]/20'}" strokeWidth={1.6} />
+          <span class="truncate {editor.storyboard?.settings.enableBgm ? '' : 'text-[#85858b] line-through'}">Music &amp; SFX</span>
         </div>
         {#if editor.storyboard}
           <button
             type="button"
-            class="p-1 rounded hover:bg-white/10 transition cursor-pointer shrink-0 {editor.storyboard.settings.enableBgm
-              ? 'text-purple-400/85 hover:text-purple-300'
-              : 'text-rose-400 hover:text-rose-300'}"
+            class="w-6 h-6 flex items-center justify-center rounded hover:bg-[#232325] transition-colors duration-150 cursor-pointer shrink-0 {editor.storyboard.settings.enableBgm
+              ? 'text-[#a1a1a6] hover:text-[#ededed]'
+              : 'text-[#e5484d]'}"
             onclick={() =>
               editor.storyboard &&
               editor.updateSettings({ enableBgm: !editor.storyboard.settings.enableBgm })}
             title={editor.storyboard.settings.enableBgm
-              ? "BGM enabled (click to mute globally)"
-              : "BGM muted globally (click to enable)"}
+              ? "BGM enabled (click to mute)"
+              : "BGM muted (click to enable)"}
           >
             {#if editor.storyboard.settings.enableBgm}
-              <Volume2 class="w-3 h-3" />
+              <Volume2 class="w-3.5 h-3.5" strokeWidth={1.6} />
             {:else}
-              <VolumeX class="w-3 h-3" />
+              <VolumeX class="w-3.5 h-3.5" strokeWidth={1.6} />
             {/if}
           </button>
         {/if}
@@ -932,14 +925,14 @@
     <!-- Scrollable Track Lanes -->
     <div
       bind:this={scrollEl}
-      class="flex-1 min-w-0 overflow-x-auto overflow-y-hidden relative bg-[#0c0e13]"
+      class="flex-1 min-w-0 overflow-x-auto overflow-y-hidden relative bg-[#0f0f10]"
       onscroll={handleScroll}
       onwheel={handleTimelineWheel}
     >
       <div class="relative" style:width={`${totalWidth}px`} style:height="236px">
         <!-- Sticky Viewport Ruler Canvas -->
         <div
-          class="sticky left-0 top-0 z-30 border-b border-white/10 cursor-ew-resize"
+          class="sticky left-0 top-0 z-30 border-b border-[#ededed]/[0.08] cursor-ew-resize"
           style:width={`${viewportWidth}px`}
           style:height={`${RULER_HEIGHT}px`}
           onpointerdown={startScrub}
@@ -956,21 +949,21 @@
         <!-- Track 1: Visual Scenes (68px) -->
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div
-          class="relative h-[68px] border-b border-white/8 bg-[#10131b]/70"
+          class="relative h-[68px] border-b border-[#ededed]/[0.08] bg-[#141415]/60"
           onpointerdown={startScrub}
         >
           {#if editor.storyboard && editor.storyboard.scenes.length === 0}
             <div class="sticky left-0 h-full flex items-center px-4 pointer-events-none" style:width={`${viewportWidth}px`}>
-              <div class="px-3 py-1.5 rounded-lg border border-dashed border-white/14 bg-white/[0.02] text-[11px] text-zinc-400 flex items-center gap-2 pointer-events-auto">
+              <div class="px-3 py-1.5 rounded-lg border border-dashed border-[#ededed]/[0.14] bg-[#141415] text-xs text-[#a1a1a6] flex items-center gap-2 pointer-events-auto">
                 <span>Blank timeline — import media or SRT on the left, or</span>
                 <button
                   type="button"
-                  class="px-2 py-0.5 rounded bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/35 text-amber-200 font-medium cursor-pointer transition"
+                  class="h-6 px-2 rounded bg-[#232325] hover:bg-[#2b2b2e] border border-[#ededed]/[0.12] text-[#ededed] text-[11px] font-medium cursor-pointer transition-colors duration-150"
                   onpointerdown={(e) => e.stopPropagation()}
                   onclick={() => editor.addSceneNext()}
                   title="Add first scene (A)"
                 >
-                  + Add First Scene
+                  Add first scene
                 </button>
               </div>
             </div>
@@ -987,10 +980,10 @@
                   : ""}
               <!-- svelte-ignore a11y_no_static_element_interactions -->
               <div
-                class="absolute top-1.5 bottom-1.5 rounded-md border overflow-hidden flex flex-col justify-between transition-shadow cursor-pointer group {sceneColorClass(
+                class="absolute top-1.5 bottom-1.5 rounded-md border overflow-hidden flex flex-col justify-between transition-colors duration-150 cursor-pointer group {sceneColorClass(
                   scene,
                   selected
-                )} {isDrop ? 'ring-2 ring-emerald-400 brightness-125' : ''}"
+                )} {isDrop ? 'ring-2 ring-[#4cc38a] brightness-125' : ''}"
                 style:left={`${left}px`}
                 style:width={`${width}px`}
                 onpointerdown={(e) => startSceneMoveDrag(e, scene)}
@@ -1016,73 +1009,72 @@
                   />
                 {/if}
 
-                <!-- Incoming Transition Overlap Zone & Badge -->
+                <!-- Incoming Transition Overlap Zone -->
                 {#if scene.transition && scene.transition !== "none"}
                   {@const trDur = Math.min(scene.transitionDuration ?? 0.35, (scene.end - scene.start) * 0.85)}
                   {@const trW = Math.min(width, Math.max(8, timeToPx(trDur)))}
                   <div
-                    class="absolute left-0 top-0 bottom-0 bg-gradient-to-r from-amber-400/35 to-transparent border-r border-amber-400/50 pointer-events-none z-[5]"
+                    class="absolute left-0 top-0 bottom-0 bg-[#f0be2e]/18 border-r border-[#f0be2e]/45 pointer-events-none z-[5]"
                     style:width={`${trW}px`}
-                    title={`Transition In: ${scene.transition} (${trDur.toFixed(2)}s)`}
+                    title={`Transition in: ${scene.transition} (${trDur.toFixed(2)}s)`}
                   ></div>
                 {/if}
 
-                <!-- Top Row: ID + Media icon + Lock -->
-                <div class="relative z-10 flex items-center justify-between px-1.5 pt-1 text-[10px] gap-1">
+                <!-- Top Row: Media name + Lock -->
+                <div class="relative z-10 flex items-center justify-between px-2 pt-1 text-[11px] gap-1">
                   <div class="flex items-center gap-1 min-w-0">
                     {#if scene.mediaFile}
                       {#if isVideoFilename(scene.mediaFile)}
-                        <Film class="w-3 h-3 text-sky-300 shrink-0" />
+                        <Film class="w-3 h-3 text-sky-300 shrink-0" strokeWidth={1.6} />
                       {:else}
-                        <ImageIcon class="w-3 h-3 text-indigo-300 shrink-0" />
+                        <ImageIcon class="w-3 h-3 text-indigo-300 shrink-0" strokeWidth={1.6} />
                       {/if}
                     {/if}
-                    <span class="font-semibold text-zinc-100 truncate">
+                    <span class="font-medium text-[#ededed] truncate">
                       {scene.mediaFile || scene.type}
                     </span>
                   </div>
                   <div class="flex items-center gap-1 shrink-0">
                     {#if scene.bgmMuted}
                       <span
-                        class="px-1 py-0.2 rounded bg-rose-500/25 border border-rose-400/40 text-[9px] text-rose-200 flex items-center gap-0.5"
+                        class="px-1 rounded bg-rose-500/25 border border-rose-400/35 text-[10px] text-rose-200 flex items-center"
                         title="BGM muted on this scene"
                       >
                         <VolumeX class="w-2.5 h-2.5" />
                       </span>
                     {:else if typeof scene.bgmVolume === "number"}
                       <span
-                        class="px-1 py-0.2 rounded bg-purple-500/25 border border-purple-400/40 text-[9px] mono-num text-purple-200"
+                        class="px-1 rounded bg-purple-500/25 border border-purple-400/35 text-[10px] mono-num text-purple-200"
                         title={`Custom scene BGM volume: ${Math.round(scene.bgmVolume * 100)}%`}
                       >
                         {Math.round(scene.bgmVolume * 100)}%
                       </span>
                     {/if}
                     {#if scene.locked}
-                      <Lock class="w-3 h-3 text-amber-400 shrink-0" />
+                      <Lock class="w-3 h-3 text-[#f0be2e] shrink-0" strokeWidth={1.6} />
                     {/if}
                   </div>
                 </div>
 
-                <!-- Bottom Row: Arabic Label + ms Duration -->
-                <div class="relative z-10 flex items-center justify-between px-1.5 pb-1 text-[10px] gap-1">
-                  <span class="rtl-input text-zinc-300 truncate">{scene.label || scene.id}</span>
+                <!-- Bottom Row: Label + Duration -->
+                <div class="relative z-10 flex items-center justify-between px-2 pb-1 text-[11px] gap-1">
+                  <span class="rtl-input text-[#a1a1a6] truncate">{scene.label || scene.id}</span>
                   {#if width > 56}
-                    <span class="mono-num text-[9px] text-zinc-400 shrink-0">
+                    <span class="mono-num text-[10px] text-[#a1a1a6] shrink-0">
                       {(scene.end - scene.start).toFixed(2)}s
                     </span>
                   {/if}
                 </div>
 
-                <!-- Left Trim Handle -->
+                <!-- Trim Handles -->
                 {#if !scene.locked}
                   <div
-                    class="absolute left-0 top-0 bottom-0 w-2 cursor-ew-resize hover:bg-amber-400/70 z-20 transition-colors"
+                    class="absolute left-0 top-0 bottom-0 w-2 cursor-ew-resize hover:bg-[#f0be2e]/70 z-20 transition-colors duration-150"
                     onpointerdown={(e) => startSceneEdgeDrag(e, scene, "left")}
                     title="Drag to trim start (Shift = free, Alt = no snap)"
                   ></div>
-                  <!-- Right Trim Handle -->
                   <div
-                    class="absolute right-0 top-0 bottom-0 w-2 cursor-ew-resize hover:bg-amber-400/70 z-20 transition-colors"
+                    class="absolute right-0 top-0 bottom-0 w-2 cursor-ew-resize hover:bg-[#f0be2e]/70 z-20 transition-colors duration-150"
                     onpointerdown={(e) => startSceneEdgeDrag(e, scene, "right")}
                     title="Drag to trim end (Shift = free, Alt = no snap)"
                   ></div>
@@ -1095,7 +1087,7 @@
                 {@const seamX = timeToPx(scene.start)}
                 {@const trDur = scene.transitionDuration ?? 0.35}
                 <button
-                  class="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-4 h-4 rotate-45 rounded-[2px] bg-amber-400 hover:bg-amber-300 border border-zinc-950 shadow-md z-30 cursor-pointer flex items-center justify-center"
+                  class="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 rotate-45 rounded-[2px] bg-[#f0be2e] hover:bg-[#f5cd54] border border-[#0f0f10] z-30 cursor-pointer flex items-center justify-center"
                   style:left={`${seamX}px`}
                   onpointerdown={(e) => e.stopPropagation()}
                   onclick={(e) => {
@@ -1103,7 +1095,7 @@
                     editor.selectScene(scene.id);
                     editor.seek(scene.start);
                   }}
-                  title={`Transition: ${scene.transition} (${trDur.toFixed(2)}s) — click to edit`}
+                  title={`Transition: ${scene.transition} (${trDur.toFixed(2)}s)`}
                 ></button>
               {/if}
             {/each}
@@ -1113,7 +1105,7 @@
         <!-- Track 2: Captions (SRT) (44px) -->
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div
-          class="relative h-[44px] border-b border-white/8 bg-[#0e1218]/80 {editor.storyboard?.settings.enableCaptions === false ? 'opacity-40' : ''}"
+          class="relative h-[44px] border-b border-[#ededed]/[0.08] bg-[#141415]/40 {editor.storyboard?.settings.enableCaptions === false ? 'opacity-40' : ''}"
           onpointerdown={startScrub}
         >
           {#if editor.storyboard}
@@ -1123,8 +1115,8 @@
               {@const selected = editor.selectedCaptionId === cap.id}
               <!-- svelte-ignore a11y_no_static_element_interactions -->
               <div
-                class="absolute top-1.5 bottom-1.5 rounded bg-emerald-950/75 border border-emerald-500/35 px-1.5 flex items-center overflow-hidden cursor-pointer {selected
-                  ? 'ring-2 ring-amber-400 bg-emerald-900/80 z-10'
+                class="absolute top-1.5 bottom-1.5 rounded bg-emerald-950/75 border border-emerald-500/35 px-2 flex items-center overflow-hidden cursor-pointer {selected
+                  ? 'ring-2 ring-[#f0be2e] bg-emerald-900/80 z-10'
                   : 'hover:border-emerald-400/70'}"
                 style:left={`${left}px`}
                 style:width={`${width}px`}
@@ -1138,11 +1130,11 @@
                   {cap.text}
                 </span>
                 <div
-                  class="absolute left-0 top-0 bottom-0 w-1.5 cursor-ew-resize hover:bg-amber-400/70 z-20"
+                  class="absolute left-0 top-0 bottom-0 w-1.5 cursor-ew-resize hover:bg-[#f0be2e]/70 z-20"
                   onpointerdown={(e) => startCaptionEdgeDrag(e, cap, "left")}
                 ></div>
                 <div
-                  class="absolute right-0 top-0 bottom-0 w-1.5 cursor-ew-resize hover:bg-amber-400/70 z-20"
+                  class="absolute right-0 top-0 bottom-0 w-1.5 cursor-ew-resize hover:bg-[#f0be2e]/70 z-20"
                   onpointerdown={(e) => startCaptionEdgeDrag(e, cap, "right")}
                 ></div>
               </div>
@@ -1150,26 +1142,25 @@
           {/if}
         </div>
 
-        <!-- Track 3: High-Res Voiceover Waveform (58px) -->
+        <!-- Track 3: High-Res Voiceover Waveform (56px) -->
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div
-          class="sticky left-0 h-[58px] border-b border-white/8 bg-[#0a0d12] cursor-pointer"
+          class="sticky left-0 h-[56px] border-b border-[#ededed]/[0.08] bg-[#0f0f10] cursor-pointer"
           style:width={`${viewportWidth}px`}
           onpointerdown={startScrub}
         >
           <canvas bind:this={waveCanvas} class="block w-full h-full"></canvas>
         </div>
 
-        <!-- Track 4: Per-Scene BGM Envelope & SFX (38px) -->
+        <!-- Track 4: Per-Scene BGM Envelope & SFX (40px) -->
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div
-          class="relative h-[38px] bg-[#0e1017] {editor.storyboard?.settings.enableBgm === false ? 'opacity-45' : ''}"
+          class="relative h-[40px] bg-[#141415]/40 {editor.storyboard?.settings.enableBgm === false ? 'opacity-45' : ''}"
           onpointerdown={startScrub}
         >
           {#if editor.storyboard?.settings.enableBgm && editor.storyboard.settings.bgmFile}
             {@const globalBgmVol = editor.storyboard.settings.bgmVolume ?? DEFAULT_BGM_VOLUME}
             {#if editor.storyboard.scenes.length > 0}
-              <!-- Subtle full-duration backdrop showing track name -->
               <div
                 class="absolute top-1 bottom-1 left-0 rounded bg-purple-950/25 border border-purple-500/15 pointer-events-none"
                 style:width={`${timeToPx(editor.duration)}px`}
@@ -1184,12 +1175,12 @@
                 {@const selected = editor.selectedSceneId === scene.id}
                 <!-- svelte-ignore a11y_no_static_element_interactions -->
                 <div
-                  class="absolute top-1 bottom-1 rounded overflow-hidden border cursor-ns-resize transition-colors group {isMuted
+                  class="absolute top-1 bottom-1 rounded overflow-hidden border cursor-ns-resize transition-colors duration-150 group {isMuted
                     ? 'bg-rose-950/55 border-rose-500/40'
                     : isCustom
                       ? 'bg-purple-950/65 border-purple-400/55'
                       : 'bg-purple-950/45 border-purple-500/25'} {selected
-                    ? 'ring-1 ring-amber-400/90 z-10'
+                    ? 'ring-1 ring-[#f0be2e] z-10'
                     : 'hover:border-purple-300/60'}"
                   style:left={`${left}px`}
                   style:width={`${width}px`}
@@ -1200,32 +1191,30 @@
                     else editor.toggleSceneBgmMute(scene.id);
                   }}
                   title={isMuted
-                    ? `BGM Muted (${scene.id}) — drag up/down for volume, double-click to unmute`
-                    : `BGM ${pct}%${isCustom ? " (custom)" : " (global)"} — drag up/down to adjust, double-click to mute, Shift+double-click to reset`}
+                    ? `BGM muted (${scene.id}) — drag up/down for volume, double-click to unmute`
+                    : `BGM ${pct}%${isCustom ? " (custom)" : " (global)"} — drag up/down to adjust, double-click to mute`}
                 >
-                  <!-- Volume level bar rising from bottom -->
                   {#if !isMuted}
                     <div
-                      class="absolute left-0 right-0 bottom-0 pointer-events-none transition-[height] duration-75 {isCustom
-                        ? 'bg-gradient-to-t from-purple-500/55 to-fuchsia-400/35 border-t border-fuchsia-300/60'
-                        : 'bg-gradient-to-t from-purple-600/40 to-purple-400/20 border-t border-purple-400/45'}"
+                      class="absolute left-0 right-0 bottom-0 pointer-events-none {isCustom
+                        ? 'bg-purple-500/45 border-t border-purple-300/60'
+                        : 'bg-purple-600/30 border-t border-purple-400/40'}"
                       style:height={`${Math.max(8, Math.min(100, pct))}%`}
                     ></div>
                   {:else}
                     <div
                       class="absolute inset-0 pointer-events-none opacity-25"
-                      style="background-image: repeating-linear-gradient(-45deg, rgba(244,63,94,0.6) 0 3px, transparent 3px 8px);"
+                      style="background-image: repeating-linear-gradient(-45deg, rgba(229,72,77,0.6) 0 3px, transparent 3px 8px);"
                     ></div>
                   {/if}
 
-                  <!-- Controls & label overlay -->
-                  <div class="relative z-10 h-full px-1 flex items-center justify-between gap-1 text-[10px]">
+                  <div class="relative z-10 h-full px-1.5 flex items-center justify-between gap-1 text-[11px]">
                     {#if width >= 34}
                       <button
                         type="button"
-                        class="p-0.5 rounded cursor-pointer shrink-0 transition {isMuted
+                        class="p-0.5 rounded cursor-pointer shrink-0 transition-colors duration-150 {isMuted
                           ? 'bg-rose-500/30 text-rose-200 hover:bg-rose-500/50'
-                          : 'text-purple-200/75 hover:bg-black/35 hover:text-white'}"
+                          : 'text-purple-200/80 hover:bg-black/35 hover:text-white'}"
                         onpointerdown={(e) => e.stopPropagation()}
                         onclick={(e) => {
                           e.stopPropagation();
@@ -1235,9 +1224,9 @@
                         title={isMuted ? "Unmute BGM on this scene" : "Mute BGM on this scene"}
                       >
                         {#if isMuted}
-                          <VolumeX class="w-3 h-3" />
+                          <VolumeX class="w-3 h-3" strokeWidth={1.6} />
                         {:else}
-                          <Volume2 class="w-3 h-3" />
+                          <Volume2 class="w-3 h-3" strokeWidth={1.6} />
                         {/if}
                       </button>
                     {/if}
@@ -1245,16 +1234,14 @@
                       <span
                         class="mono-num truncate font-medium pointer-events-none {isMuted
                           ? 'text-rose-200'
-                          : isCustom
-                            ? 'text-fuchsia-200'
-                            : 'text-purple-200/90'}"
+                          : 'text-purple-100'}"
                       >
-                        {isMuted ? "MUTE" : `${pct}%`}
+                        {isMuted ? "Muted" : `${pct}%`}
                       </span>
                     {/if}
                     {#if width >= 130 && !isMuted}
-                      <span class="text-[9px] text-purple-300/65 truncate pointer-events-none">
-                        {hasSceneBgmOverride(scene) ? "custom" : editor.storyboard.settings.bgmFile}
+                      <span class="text-[10px] text-purple-200/70 truncate pointer-events-none">
+                        {hasSceneBgmOverride(scene) ? "Custom" : editor.storyboard.settings.bgmFile}
                       </span>
                     {/if}
                   </div>
@@ -1262,7 +1249,7 @@
               {/each}
             {:else}
               <div
-                class="absolute top-1 bottom-1 left-0 rounded bg-purple-950/70 border border-purple-500/35 px-2 flex items-center text-[10px] text-purple-200 truncate"
+                class="absolute top-1 bottom-1 left-0 rounded bg-purple-950/70 border border-purple-500/35 px-2 flex items-center text-[11px] text-purple-200 truncate"
                 style:width={`${timeToPx(editor.duration)}px`}
               >
                 BGM: {editor.storyboard.settings.bgmFile} ({Math.round(globalBgmVol * 100)}%)
@@ -1273,7 +1260,7 @@
             {#each editor.storyboard.scenes as scene}
               {#if (scene.sfx || "auto") !== "none" && scene.start > 0.01 && editor.resolveSfxPath(scene.sfx || "auto")}
                 <div
-                  class="absolute top-1 bottom-1 w-1.5 rounded-full bg-amber-400/90 pointer-events-none z-20 shadow-[0_0_4px_rgba(251,191,36,0.7)]"
+                  class="absolute top-1 bottom-1 w-1 rounded-full bg-[#f0be2e] pointer-events-none z-20"
                   style:left={`${timeToPx(scene.start)}px`}
                   title={`SFX (${scene.sfx || "auto"}) @ ${formatTimecodeMs(scene.start)}`}
                 ></div>
@@ -1284,14 +1271,14 @@
 
         <!-- Vertical Playhead Line across all tracks -->
         <div
-          class="absolute top-0 bottom-0 w-[1.5px] bg-amber-400 pointer-events-none z-40 shadow-[0_0_8px_rgba(245,197,24,0.8)]"
+          class="absolute top-0 bottom-0 w-[1.5px] bg-[#f0be2e] pointer-events-none z-40"
           style:left={`${timeToPx(editor.currentTime)}px`}
         ></div>
       </div>
     </div>
   </div>
 
-  <!-- Floating Add Scene Menu (fixed so never clipped behind main preview section) -->
+  <!-- Floating Add Scene Menu -->
   {#if showAddMenu}
     <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
     <div
@@ -1299,22 +1286,22 @@
       onclick={() => (showAddMenu = false)}
     ></div>
     <div
-      class="fixed z-[9999] w-60 bg-[#1a1d26] border border-white/20 rounded-lg shadow-2xl shadow-black/80 py-1.5"
+      class="fixed z-[9999] w-60 bg-[#19191b] border border-[#ededed]/[0.12] rounded-xl shadow-[0_12px_32px_rgba(0,0,0,0.55)] p-1"
       style:left={`${addMenuPos.left}px`}
       style:bottom={`${addMenuPos.bottom}px`}
       role="menu"
       tabindex="-1"
     >
-      <div class="px-3 py-1 text-[10px] uppercase tracking-wider text-zinc-500 font-semibold border-b border-white/8 mb-1 flex items-center justify-between gap-2">
-        <span>Append at {formatTimecodeMs(editor.nextSceneStart)}</span>
-        <span class="mono-num text-[9px] text-amber-300/80 normal-case">Key: A</span>
+      <div class="px-2.5 py-1.5 text-[11px] text-[#85858b] border-b border-[#ededed]/[0.08] mb-1 flex items-center justify-between gap-2">
+        <span class="mono-num">Append at {formatTimecodeMs(editor.nextSceneStart)}</span>
+        <kbd class="kbd-cap">A</kbd>
       </div>
       {#each CARD_TYPES as ct}
         {@const isLast = editor.lastAddedSceneType === ct.type}
         <button
-          class="w-full text-left px-3 py-1.5 text-xs hover:bg-amber-500/20 hover:text-amber-200 cursor-pointer transition-colors flex items-center justify-between gap-2 {isLast
-            ? 'text-amber-200 bg-amber-500/10'
-            : 'text-zinc-200'}"
+          class="w-full h-8 text-left px-2.5 rounded-lg text-xs hover:bg-[#232325] cursor-pointer transition-colors duration-150 flex items-center justify-between gap-2 {isLast
+            ? 'text-[#ededed] bg-[#232325]/80 font-medium'
+            : 'text-[#a1a1a6] hover:text-[#ededed]'}"
           onclick={() => {
             editor.addSceneNext(ct.type);
             showAddMenu = false;
@@ -1322,9 +1309,7 @@
         >
           <span class="truncate">{ct.label}</span>
           {#if isLast}
-            <kbd class="px-1 py-0.5 rounded bg-amber-400/20 border border-amber-400/35 text-[9px] mono-num text-amber-300 shrink-0">
-              A
-            </kbd>
+            <kbd class="kbd-cap shrink-0">A</kbd>
           {/if}
         </button>
       {/each}
@@ -1334,7 +1319,7 @@
   <!-- Floating Millisecond Precision HUD while dragging -->
   {#if dragHud}
     <div
-      class="fixed z-50 px-2 py-0.5 rounded bg-zinc-950/95 border border-amber-400/70 text-amber-300 text-[11px] mono-num shadow-lg pointer-events-none"
+      class="fixed z-50 px-2 py-1 rounded-md bg-[#19191b] border border-[#f0be2e]/50 text-[#ededed] text-[11px] mono-num shadow-[0_8px_24px_rgba(0,0,0,0.5)] pointer-events-none"
       style:left={`${dragHud.x + 12}px`}
       style:top={`${dragHud.y}px`}
     >

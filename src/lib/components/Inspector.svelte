@@ -8,7 +8,7 @@
     Plus,
     RotateCcw,
     Scissors,
-    Sparkles,
+    SlidersHorizontal,
     Trash2,
     Type,
     Unlock,
@@ -38,6 +38,7 @@
   } from "../types";
   import FontPicker from "./ui/FontPicker.svelte";
   import NumberInput from "./ui/NumberInput.svelte";
+  import PanelSection from "./ui/PanelSection.svelte";
   import Select, { type SelectOption } from "./ui/Select.svelte";
 
   let bakingSlice = $state(false);
@@ -247,36 +248,36 @@
   }
 </script>
 
-<aside class="w-[320px] shrink-0 bg-[#13151c] border-l border-white/10 flex flex-col h-full overflow-hidden select-none text-xs">
-  <div class="px-3 py-2.5 bg-[#0f1117] border-b border-white/10 flex items-center justify-between shrink-0">
-    <div class="font-semibold text-zinc-200 flex items-center gap-1.5">
+<aside class="w-[304px] shrink-0 bg-[#141415] border-l border-[#ededed]/[0.08] flex flex-col h-full overflow-hidden select-none text-xs">
+  <div class="h-12 px-4 bg-[#0f0f10] border-b border-[#ededed]/[0.08] flex items-center justify-between shrink-0">
+    <div class="font-medium text-[#ededed] flex items-center gap-2">
       {#if editor.selectedScene}
-        <Film class="w-3.5 h-3.5 text-amber-400" />
-        <span>Scene Inspector</span>
+        <Film class="w-4 h-4 text-[#f0be2e]" strokeWidth={1.6} />
+        <span>Scene inspector</span>
       {:else if editor.selectedCaption}
-        <Type class="w-3.5 h-3.5 text-emerald-400" />
-        <span>Caption Inspector</span>
+        <Type class="w-4 h-4 text-[#4cc38a]" strokeWidth={1.6} />
+        <span>Caption inspector</span>
       {:else}
-        <Sparkles class="w-3.5 h-3.5 text-zinc-500" />
+        <SlidersHorizontal class="w-4 h-4 text-[#85858b]" strokeWidth={1.6} />
         <span>Inspector</span>
       {/if}
     </div>
     {#if editor.selectedScene}
-      <span class="mono-num text-[10px] text-zinc-500">{editor.selectedScene.id}</span>
+      <span class="mono-num text-[11px] text-[#85858b]">{editor.selectedScene.id}</span>
     {:else if editor.selectedCaption}
-      <span class="mono-num text-[10px] text-zinc-500">{editor.selectedCaption.id}</span>
+      <span class="mono-num text-[11px] text-[#85858b]">{editor.selectedCaption.id}</span>
     {/if}
   </div>
 
-  <div class="flex-1 overflow-y-auto p-3 space-y-4">
+  <div class="flex-1 overflow-y-auto">
     {#if editor.selectedScene}
       {@const scene = editor.selectedScene}
       {@const isVid = isVideoFilename(scene.mediaFile)}
       {@const probe = scene.mediaFile ? editor.mediaProbes[scene.mediaFile] : undefined}
       {@const dur = roundMs(scene.end - scene.start)}
 
-      <!-- Type & Lock -->
-      <section class="space-y-2">
+      <!-- 1. Clip & Timing -->
+      <PanelSection title="Clip & timing" open={true} meta={`${dur.toFixed(3)}s`} accentMeta={true}>
         <div class="flex items-center gap-1.5">
           <div class="flex-1 min-w-0">
             <Select
@@ -288,49 +289,39 @@
           </div>
 
           <button
-            class="p-1.5 rounded border cursor-pointer {scene.locked
-              ? 'bg-amber-500/20 border-amber-400/50 text-amber-300'
-              : 'bg-zinc-900 border-white/12 text-zinc-400 hover:text-white'}"
+            class="w-7 h-7 flex items-center justify-center rounded-md border transition-colors duration-150 cursor-pointer shrink-0 {scene.locked
+              ? 'bg-[#232325] border-[#f0be2e]/50 text-[#f0be2e]'
+              : 'bg-[#19191b] border-[#ededed]/[0.1] text-[#85858b] hover:text-[#ededed] hover:bg-[#232325]'}"
             onclick={() => editor.updateScene(scene.id, { locked: !scene.locked })}
-            title="Lock scene during edits and SRT re-bootstrap"
+            title="Lock scene during edits and SRT re-sync"
           >
             {#if scene.locked}
-              <Lock class="w-3.5 h-3.5" />
+              <Lock class="w-3.5 h-3.5" strokeWidth={1.6} />
             {:else}
-              <Unlock class="w-3.5 h-3.5" />
+              <Unlock class="w-3.5 h-3.5" strokeWidth={1.6} />
             {/if}
           </button>
         </div>
 
         <label class="space-y-1 block">
-          <span class="text-[11px] text-zinc-400">Label / Cue Note</span>
+          <span class="text-[11px] text-[#a1a1a6]">Label / cue note</span>
           <input
             type="text"
-            class="w-full bg-zinc-900 border border-white/12 rounded px-2 py-1 text-xs text-white rtl-input"
+            class="w-full h-8 bg-[#19191b] border border-[#ededed]/[0.1] rounded-md px-2.5 text-xs text-[#ededed] rtl-input outline-none focus:border-[#f0be2e]/60"
             value={scene.label || ""}
             oninput={(e) =>
               editor.updateScene(scene.id, { label: (e.currentTarget as HTMLInputElement).value }, false)}
           />
         </label>
-      </section>
-
-      <!-- Millisecond Timing Control -->
-      <section class="space-y-2 pt-2.5 border-t border-white/8">
-        <div class="flex items-center justify-between">
-          <span class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">
-            Timing (Millisecond Precision)
-          </span>
-          <span class="mono-num text-[11px] text-amber-300">{dur.toFixed(3)}s</span>
-        </div>
 
         <div class="grid grid-cols-2 gap-2">
-          <div class="space-y-1">
-            <span class="text-[10px] text-zinc-400 block">Start (sec)</span>
+          <div class="space-y-1.5">
+            <span class="text-[11px] text-[#a1a1a6] block">Start (sec)</span>
             <input
               type="number"
               step="0.001"
               min="0"
-              class="w-full bg-zinc-900 border border-white/12 rounded px-2 py-1 text-xs mono-num text-white"
+              class="w-full h-7 bg-[#19191b] border border-[#ededed]/[0.1] rounded-md px-2 text-xs mono-num text-[#ededed] outline-none focus:border-[#f0be2e]/60"
               value={scene.start}
               onchange={(e) => {
                 const v = parseFloat((e.currentTarget as HTMLInputElement).value);
@@ -339,13 +330,13 @@
             />
             <div class="flex gap-1">
               <button
-                class="flex-1 py-0.5 rounded bg-white/5 hover:bg-white/12 text-[10px] mono-num cursor-pointer"
+                class="flex-1 h-6 rounded bg-[#19191b] hover:bg-[#232325] border border-[#ededed]/[0.08] text-[11px] text-[#a1a1a6] hover:text-[#ededed] mono-num transition-colors duration-150 cursor-pointer"
                 onclick={() => editor.updateScene(scene.id, { start: scene.start - 0.01 })}
               >
                 -10ms
               </button>
               <button
-                class="flex-1 py-0.5 rounded bg-white/5 hover:bg-white/12 text-[10px] mono-num cursor-pointer"
+                class="flex-1 h-6 rounded bg-[#19191b] hover:bg-[#232325] border border-[#ededed]/[0.08] text-[11px] text-[#a1a1a6] hover:text-[#ededed] mono-num transition-colors duration-150 cursor-pointer"
                 onclick={() => editor.updateScene(scene.id, { start: scene.start + 0.01 })}
               >
                 +10ms
@@ -353,13 +344,13 @@
             </div>
           </div>
 
-          <div class="space-y-1">
-            <span class="text-[10px] text-zinc-400 block">End (sec)</span>
+          <div class="space-y-1.5">
+            <span class="text-[11px] text-[#a1a1a6] block">End (sec)</span>
             <input
               type="number"
               step="0.001"
               min="0.05"
-              class="w-full bg-zinc-900 border border-white/12 rounded px-2 py-1 text-xs mono-num text-white"
+              class="w-full h-7 bg-[#19191b] border border-[#ededed]/[0.1] rounded-md px-2 text-xs mono-num text-[#ededed] outline-none focus:border-[#f0be2e]/60"
               value={scene.end}
               onchange={(e) => {
                 const v = parseFloat((e.currentTarget as HTMLInputElement).value);
@@ -368,13 +359,13 @@
             />
             <div class="flex gap-1">
               <button
-                class="flex-1 py-0.5 rounded bg-white/5 hover:bg-white/12 text-[10px] mono-num cursor-pointer"
+                class="flex-1 h-6 rounded bg-[#19191b] hover:bg-[#232325] border border-[#ededed]/[0.08] text-[11px] text-[#a1a1a6] hover:text-[#ededed] mono-num transition-colors duration-150 cursor-pointer"
                 onclick={() => editor.updateScene(scene.id, { end: scene.end - 0.01 })}
               >
                 -10ms
               </button>
               <button
-                class="flex-1 py-0.5 rounded bg-white/5 hover:bg-white/12 text-[10px] mono-num cursor-pointer"
+                class="flex-1 h-6 rounded bg-[#19191b] hover:bg-[#232325] border border-[#ededed]/[0.08] text-[11px] text-[#a1a1a6] hover:text-[#ededed] mono-num transition-colors duration-150 cursor-pointer"
                 onclick={() => editor.updateScene(scene.id, { end: scene.end + 0.01 })}
               >
                 +10ms
@@ -382,83 +373,27 @@
             </div>
           </div>
         </div>
-      </section>
+      </PanelSection>
 
-      <!-- Incoming Scene Transition -->
-      <section class="space-y-2 pt-2.5 border-t border-white/8">
-        <div class="flex items-center justify-between">
-          <span class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">
-            Transition In
-          </span>
-          {#if scene.transition && scene.transition !== "none"}
-            <button
-              class="text-[10px] text-amber-300 hover:text-amber-200 flex items-center gap-0.5 cursor-pointer"
-              onclick={() => {
-                editor.seek(Math.max(0, scene.start - 0.25));
-                editor.isPlaying = true;
-              }}
-              title="Jump 250ms before cut and play transition"
-            >
-              <Play class="w-2.5 h-2.5 fill-current" />
-              <span>Preview</span>
-            </button>
-          {/if}
-        </div>
-
-        <Select
-          size="xs"
-          value={scene.transition || "none"}
-          options={TRANSITIONS}
-          onchange={(v) => {
-            editor.updateScene(scene.id, {
-              transition: v as TransitionType,
-              transitionDuration: scene.transitionDuration ?? 0.35
-            });
-          }}
-        />
-
-        {#if scene.transition && scene.transition !== "none"}
-          {@const trDur = scene.transitionDuration ?? 0.35}
-          <NumberInput
-            label="Transition Duration"
-            unit="s"
-            min={0.05}
-            max={2.0}
-            step={0.05}
-            precision={2}
-            value={trDur}
-            onchange={(v) => editor.updateScene(scene.id, { transitionDuration: v }, false)}
-          />
-        {/if}
-
-        <button
-          class="w-full py-1 rounded bg-white/5 hover:bg-amber-500/15 hover:text-amber-200 border border-white/10 text-[11px] text-zinc-300 cursor-pointer transition"
-          onclick={() =>
-            editor.applyTransitionToAll(
-              scene.transition || "none",
-              scene.transitionDuration ?? 0.35
-            )}
-          title="Apply this transition and duration to all scenes in the episode"
-        >
-          Apply to All Scenes
-        </button>
-      </section>
-
-      <!-- Media Assignment & Video Trim -->
+      <!-- 2. Media & Framing -->
       {#if scene.type === "media-slot" || scene.type === "pinned-photo"}
-        <section class="space-y-2 pt-2.5 border-t border-white/8">
-          <div class="flex items-center justify-between">
-            <span class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Assigned Media</span>
+        <PanelSection
+          title="Media & framing"
+          open={true}
+          meta={scene.mediaFile ? (isVid ? "Video" : "Image") : "Empty"}
+        >
+          {#snippet actions()}
             {#if scene.mediaFile}
               <button
-                class="text-[10px] text-rose-400 hover:text-rose-300 flex items-center gap-0.5 cursor-pointer"
+                class="text-[11px] text-[#85858b] hover:text-[#e5484d] flex items-center gap-0.5 transition-colors duration-150 cursor-pointer"
                 onclick={() => editor.updateScene(scene.id, { mediaFile: "" })}
+                title="Clear assigned media"
               >
-                <X class="w-3 h-3" />
-                Clear
+                <X class="w-3 h-3" strokeWidth={1.6} />
+                <span>Clear</span>
               </button>
             {/if}
-          </div>
+          {/snippet}
 
           <Select
             size="xs"
@@ -471,20 +406,20 @@
             {@const clipDur = probe?.duration || 15}
             {@const tStart = Number(scene.props?.trimStart) || 0}
             {@const tEnd = Number(scene.props?.trimEnd) || roundMs(clipDur)}
-            <div class="p-2.5 rounded-lg bg-sky-950/30 border border-sky-500/25 space-y-2">
-              <div class="flex items-center justify-between text-[11px] text-sky-200">
-                <span class="font-medium">Video Clip Trim</span>
-                <span class="mono-num text-[10px] text-sky-300">Clip: {clipDur.toFixed(2)}s</span>
+            <div class="p-2.5 rounded-lg bg-[#0f0f10] border border-[#ededed]/[0.08] space-y-2.5">
+              <div class="flex items-center justify-between text-[11px]">
+                <span class="font-medium text-[#ededed]">Video clip trim</span>
+                <span class="mono-num text-[#85858b]">{clipDur.toFixed(2)}s</span>
               </div>
               <div class="grid grid-cols-2 gap-2">
-                <label class="space-y-0.5">
-                  <span class="text-[10px] text-zinc-400">Trim In (s)</span>
+                <label class="space-y-1">
+                  <span class="text-[11px] text-[#a1a1a6]">Trim in (s)</span>
                   <input
                     type="number"
                     step="0.01"
                     min="0"
                     max={clipDur}
-                    class="w-full bg-zinc-950 border border-white/12 rounded px-1.5 py-1 text-xs mono-num"
+                    class="w-full h-7 bg-[#19191b] border border-[#ededed]/[0.1] rounded-md px-2 text-xs mono-num text-[#ededed] outline-none focus:border-[#f0be2e]/60"
                     value={tStart}
                     oninput={(e) =>
                       editor.updateSceneProps(scene.id, {
@@ -492,14 +427,14 @@
                       })}
                   />
                 </label>
-                <label class="space-y-0.5">
-                  <span class="text-[10px] text-zinc-400">Trim Out (s)</span>
+                <label class="space-y-1">
+                  <span class="text-[11px] text-[#a1a1a6]">Trim out (s)</span>
                   <input
                     type="number"
                     step="0.01"
                     min="0.05"
                     max={clipDur}
-                    class="w-full bg-zinc-950 border border-white/12 rounded px-1.5 py-1 text-xs mono-num"
+                    class="w-full h-7 bg-[#19191b] border border-[#ededed]/[0.1] rounded-md px-2 text-xs mono-num text-[#ededed] outline-none focus:border-[#f0be2e]/60"
                     value={tEnd}
                     oninput={(e) =>
                       editor.updateSceneProps(scene.id, {
@@ -508,9 +443,9 @@
                   />
                 </label>
               </div>
-              <label class="space-y-0.5 block">
-                <div class="flex justify-between text-[10px] text-zinc-400">
-                  <span>Playback Speed</span>
+              <label class="space-y-1 block">
+                <div class="flex justify-between text-[11px] text-[#a1a1a6]">
+                  <span>Playback speed</span>
                   <span class="mono-num">{Number(scene.props?.playbackRate) || 1}x</span>
                 </div>
                 <input
@@ -523,33 +458,31 @@
                     editor.updateSceneProps(scene.id, {
                       playbackRate: Number((e.currentTarget as HTMLInputElement).value)
                     })}
-                  class="w-full accent-sky-400"
+                  class="w-full"
                 />
               </label>
               <button
-                class="w-full py-1 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/30 text-sky-200 text-[11px] flex items-center justify-center gap-1 cursor-pointer disabled:opacity-40"
+                class="w-full h-7 rounded-md bg-[#19191b] hover:bg-[#232325] border border-[#ededed]/[0.1] text-[#ededed] text-xs flex items-center justify-center gap-1.5 transition-colors duration-150 cursor-pointer disabled:opacity-40"
                 disabled={bakingSlice}
                 onclick={bakeVideoSlice}
-                title="Creates a clean sliced MP4 file in 03_ai-visuals/ via FFmpeg"
+                title="Creates a trimmed MP4 file in 03_ai-visuals/ via FFmpeg"
               >
-                <Scissors class="w-3 h-3" />
-                <span>{bakingSlice ? "Slicing via FFmpeg..." : "Bake Slice MP4 (FFmpeg)"}</span>
+                <Scissors class="w-3.5 h-3.5 text-[#a1a1a6]" strokeWidth={1.6} />
+                <span>{bakingSlice ? "Slicing clip" : "Bake trimmed MP4"}</span>
               </button>
             </div>
           {/if}
 
           <!-- Framing & Motion -->
-          <div class="space-y-2 pt-1">
+          <div class="space-y-2.5 pt-1">
             <div class="flex items-center justify-between">
-              <span class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">
-                Framing & Ken Burns
-              </span>
+              <span class="text-[11px] font-medium text-[#a1a1a6]">Motion &amp; crop</span>
               <button
-                class="text-[10px] text-zinc-400 hover:text-amber-300 flex items-center gap-0.5 cursor-pointer"
+                class="text-[11px] text-[#85858b] hover:text-[#ededed] flex items-center gap-1 transition-colors duration-150 cursor-pointer"
                 onclick={() => editor.updateSceneProps(scene.id, { cropX: 0, cropY: 0, cropScale: 1 })}
               >
-                <RotateCcw class="w-3 h-3" />
-                Reset
+                <RotateCcw class="w-3 h-3" strokeWidth={1.6} />
+                <span>Reset</span>
               </button>
             </div>
 
@@ -560,9 +493,9 @@
               onchange={(v) => editor.updateScene(scene.id, { motion: v as MotionPreset })}
             />
 
-            <label class="space-y-0.5 block">
-              <div class="flex justify-between text-[11px] text-zinc-400">
-                <span>Zoom Scale</span>
+            <label class="space-y-1 block">
+              <div class="flex justify-between text-[11px] text-[#a1a1a6]">
+                <span>Zoom scale</span>
                 <span class="mono-num">{(Number(scene.props?.cropScale) || 1).toFixed(2)}x</span>
               </div>
               <input
@@ -577,7 +510,7 @@
                     { cropScale: Number((e.currentTarget as HTMLInputElement).value) },
                     false
                   )}
-                class="w-full accent-amber-400"
+                class="w-full"
               />
             </label>
 
@@ -602,9 +535,9 @@
               />
             </div>
 
-            <label class="space-y-0.5 block">
-              <div class="flex justify-between text-[11px] text-zinc-400">
-                <span>Scene Scrim Dim Override</span>
+            <label class="space-y-1 block">
+              <div class="flex justify-between text-[11px] text-[#a1a1a6]">
+                <span>Scrim dim override</span>
                 <span class="mono-num">
                   {typeof scene.props?.dimOpacity === "number"
                     ? `${Math.round(scene.props.dimOpacity * 100)}%`
@@ -625,34 +558,33 @@
                     { dimOpacity: Number((e.currentTarget as HTMLInputElement).value) },
                     false
                   )}
-                class="w-full accent-amber-400"
+                class="w-full"
               />
             </label>
           </div>
-        </section>
+        </PanelSection>
       {/if}
 
+      <!-- 3. Evidence Wall Pin (conditional) -->
       {#if editor.activeProfile.framing?.mode === "evidence-wall" && scene.type !== "brand-outro"}
-        <section class="space-y-2.5 p-2.5 rounded-lg bg-rose-950/20 border border-rose-500/25">
-          <div class="flex items-center justify-between">
-            <span class="text-[10px] uppercase tracking-wider text-rose-300 font-semibold">
-              Evidence Wall Pin
-            </span>
+        <PanelSection title="Evidence wall pin" open={true}>
+          {#snippet actions()}
             <button
               type="button"
-              class="text-[10px] text-zinc-400 hover:text-amber-300 flex items-center gap-0.5 cursor-pointer"
+              class="text-[11px] text-[#85858b] hover:text-[#ededed] flex items-center gap-1 transition-colors duration-150 cursor-pointer"
               onclick={() => editor.updateSceneProps(scene.id, { boardX: 0, boardY: 0, stickyNote: "" })}
             >
-              <RotateCcw class="w-3 h-3" />
-              Reset
+              <RotateCcw class="w-3 h-3" strokeWidth={1.6} />
+              <span>Reset</span>
             </button>
-          </div>
+          {/snippet}
+
           <label class="space-y-1 block">
-            <span class="text-[10px] text-zinc-400 block">Sticky Note Label</span>
+            <span class="text-[11px] text-[#a1a1a6] block">Sticky note label</span>
             <input
               type="text"
               placeholder="e.g. 1967 · دليل 02"
-              class="w-full bg-zinc-900 border border-white/10 rounded px-2 py-1 text-xs text-zinc-100 rtl-input outline-none focus:border-amber-400"
+              class="w-full h-8 bg-[#19191b] border border-[#ededed]/[0.1] rounded-md px-2.5 text-xs text-[#ededed] rtl-input outline-none focus:border-[#f0be2e]/60"
               value={String(scene.props?.stickyNote ?? "")}
               oninput={(e) =>
                 editor.updateSceneProps(
@@ -664,7 +596,7 @@
           </label>
           <div class="grid grid-cols-2 gap-2">
             <NumberInput
-              label="Pin Offset X"
+              label="Pin offset X"
               unit="px"
               min={-1200}
               max={1200}
@@ -673,7 +605,7 @@
               onchange={(v) => editor.updateSceneProps(scene.id, { boardX: v }, false)}
             />
             <NumberInput
-              label="Pin Offset Y"
+              label="Pin offset Y"
               unit="px"
               min={-1200}
               max={1200}
@@ -682,87 +614,82 @@
               onchange={(v) => editor.updateSceneProps(scene.id, { boardY: v }, false)}
             />
           </div>
-        </section>
+        </PanelSection>
       {/if}
 
-      <!-- Card-Specific Text Fields -->
+      <!-- 4. Card-Specific Text Fields -->
       {#if scene.type === "pinned-photo"}
-        <section class="space-y-2 pt-2.5 border-t border-white/8">
-          <span class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Polaroid Caption</span>
+        <PanelSection title="Polaroid caption" open={true}>
           <input
             type="text"
-            placeholder="Shown on bottom torn paper (or photo chin when SRT is active)..."
-            class="w-full bg-zinc-900 border border-white/12 rounded px-2 py-1.5 text-xs text-white rtl-input"
+            placeholder="Shown on photo chin or torn paper"
+            class="w-full h-8 bg-[#19191b] border border-[#ededed]/[0.1] rounded-md px-2.5 text-xs text-[#ededed] rtl-input outline-none focus:border-[#f0be2e]/60"
             value={String(scene.props?.caption || "")}
             oninput={(e) =>
               editor.updateSceneProps(scene.id, { caption: (e.currentTarget as HTMLInputElement).value }, false)}
           />
-        </section>
+        </PanelSection>
       {:else if scene.type === "document-highlight"}
-        <section class="space-y-2 pt-2.5 border-t border-white/8">
-          <span class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Archival Document</span>
+        <PanelSection title="Archival document" open={true}>
           <textarea
             rows="4"
-            class="w-full bg-zinc-900 border border-white/12 rounded px-2 py-1.5 text-xs text-white rtl-input"
+            class="w-full bg-[#19191b] border border-[#ededed]/[0.1] rounded-md px-2.5 py-2 text-xs text-[#ededed] rtl-input outline-none focus:border-[#f0be2e]/60"
             value={String(scene.props?.excerpt || scene.cueText || "")}
             oninput={(e) =>
               editor.updateSceneProps(scene.id, { excerpt: (e.currentTarget as HTMLTextAreaElement).value }, false)}
           ></textarea>
           <input
             type="text"
-            placeholder="Source citation..."
-            class="w-full bg-zinc-900 border border-white/12 rounded px-2 py-1 text-xs text-white rtl-input"
+            placeholder="Source citation"
+            class="w-full h-8 bg-[#19191b] border border-[#ededed]/[0.1] rounded-md px-2.5 text-xs text-[#ededed] rtl-input outline-none focus:border-[#f0be2e]/60"
             value={String(scene.props?.source || "")}
             oninput={(e) =>
               editor.updateSceneProps(scene.id, { source: (e.currentTarget as HTMLInputElement).value }, false)}
           />
-        </section>
+        </PanelSection>
       {:else if scene.type === "quote-card"}
-        <section class="space-y-2 pt-2.5 border-t border-white/8">
-          <span class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Quote Card</span>
+        <PanelSection title="Quote card" open={true}>
           <textarea
             rows="3"
-            class="w-full bg-zinc-900 border border-white/12 rounded px-2 py-1.5 text-xs text-white rtl-input"
+            class="w-full bg-[#19191b] border border-[#ededed]/[0.1] rounded-md px-2.5 py-2 text-xs text-[#ededed] rtl-input outline-none focus:border-[#f0be2e]/60"
             value={String(scene.props?.quote || scene.cueText || "")}
             oninput={(e) =>
               editor.updateSceneProps(scene.id, { quote: (e.currentTarget as HTMLTextAreaElement).value }, false)}
           ></textarea>
           <input
             type="text"
-            placeholder="Author..."
-            class="w-full bg-zinc-900 border border-white/12 rounded px-2 py-1 text-xs text-white rtl-input"
+            placeholder="Author"
+            class="w-full h-8 bg-[#19191b] border border-[#ededed]/[0.1] rounded-md px-2.5 text-xs text-[#ededed] rtl-input outline-none focus:border-[#f0be2e]/60"
             value={String(scene.props?.author || "")}
             oninput={(e) =>
               editor.updateSceneProps(scene.id, { author: (e.currentTarget as HTMLInputElement).value }, false)}
           />
-        </section>
+        </PanelSection>
       {:else if scene.type === "stat-callout"}
-        <section class="space-y-2 pt-2.5 border-t border-white/8">
-          <span class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Stat Callout</span>
+        <PanelSection title="Stat callout" open={true}>
           <input
             type="text"
             placeholder="85%"
-            class="w-full bg-zinc-900 border border-white/12 rounded px-2 py-1 text-xs text-amber-300 mono-num"
+            class="w-full h-8 bg-[#19191b] border border-[#ededed]/[0.1] rounded-md px-2.5 text-xs text-[#f0be2e] mono-num outline-none focus:border-[#f0be2e]/60"
             value={String(scene.props?.statValue || "")}
             oninput={(e) =>
               editor.updateSceneProps(scene.id, { statValue: (e.currentTarget as HTMLInputElement).value }, false)}
           />
           <input
             type="text"
-            placeholder="Stat description..."
-            class="w-full bg-zinc-900 border border-white/12 rounded px-2 py-1 text-xs text-white rtl-input"
+            placeholder="Stat description"
+            class="w-full h-8 bg-[#19191b] border border-[#ededed]/[0.1] rounded-md px-2.5 text-xs text-[#ededed] rtl-input outline-none focus:border-[#f0be2e]/60"
             value={String(scene.props?.statLabel || "")}
             oninput={(e) =>
               editor.updateSceneProps(scene.id, { statLabel: (e.currentTarget as HTMLInputElement).value }, false)}
           />
-        </section>
+        </PanelSection>
       {:else if scene.type !== "media-slot" && scene.type !== "brand-outro"}
-        <section class="space-y-2 pt-2.5 border-t border-white/8">
-          <span class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Card Content</span>
+        <PanelSection title="Card content" open={true}>
           <input
             type="text"
             placeholder="Kicker"
-            class="w-full bg-zinc-900 border border-white/12 rounded px-2 py-1 text-xs text-white rtl-input"
+            class="w-full h-8 bg-[#19191b] border border-[#ededed]/[0.1] rounded-md px-2.5 text-xs text-[#ededed] rtl-input outline-none focus:border-[#f0be2e]/60"
             value={String(scene.props?.kicker || "")}
             oninput={(e) =>
               editor.updateSceneProps(scene.id, { kicker: (e.currentTarget as HTMLInputElement).value }, false)}
@@ -770,7 +697,7 @@
           <textarea
             rows="2"
             placeholder="Title"
-            class="w-full bg-zinc-900 border border-white/12 rounded px-2 py-1 text-xs text-white rtl-input"
+            class="w-full bg-[#19191b] border border-[#ededed]/[0.1] rounded-md px-2.5 py-2 text-xs text-[#ededed] rtl-input outline-none focus:border-[#f0be2e]/60"
             value={String(scene.props?.title || scene.label || "")}
             oninput={(e) =>
               editor.updateSceneProps(scene.id, { title: (e.currentTarget as HTMLTextAreaElement).value }, false)}
@@ -778,95 +705,112 @@
           <input
             type="text"
             placeholder="Subtitle / CTA"
-            class="w-full bg-zinc-900 border border-white/12 rounded px-2 py-1 text-xs text-white rtl-input"
+            class="w-full h-8 bg-[#19191b] border border-[#ededed]/[0.1] rounded-md px-2.5 text-xs text-[#ededed] rtl-input outline-none focus:border-[#f0be2e]/60"
             value={String(scene.props?.subtitle || "")}
             oninput={(e) =>
               editor.updateSceneProps(scene.id, { subtitle: (e.currentTarget as HTMLInputElement).value }, false)}
           />
-        </section>
+        </PanelSection>
       {/if}
 
-      <!-- Extras: Captions Visibility, Badge, SFX -->
-      <section class="space-y-2 pt-2.5 border-t border-white/8">
-        <label class="flex items-center justify-between cursor-pointer">
-          <span class="text-zinc-300">Hide Captions During Scene</span>
-          <input
-            type="checkbox"
-            class="accent-amber-400"
-            checked={Boolean(scene.hideCaptions)}
-            onchange={(e) =>
-              editor.updateScene(scene.id, { hideCaptions: (e.currentTarget as HTMLInputElement).checked })}
-          />
-        </label>
+      <!-- 5. Incoming Scene Transition -->
+      <PanelSection
+        title="Transition in"
+        open={false}
+        meta={scene.transition && scene.transition !== "none" ? scene.transition : "None"}
+      >
+        {#snippet actions()}
+          {#if scene.transition && scene.transition !== "none"}
+            <button
+              class="text-[11px] text-[#f0be2e] hover:text-[#f5cd54] flex items-center gap-1 cursor-pointer transition-colors duration-150"
+              onclick={() => {
+                editor.seek(Math.max(0, scene.start - 0.25));
+                editor.isPlaying = true;
+              }}
+              title="Preview transition from 250ms before cut"
+            >
+              <Play class="w-2.5 h-2.5 fill-current" />
+              <span>Preview</span>
+            </button>
+          {/if}
+        {/snippet}
 
-        <label class="flex items-center justify-between cursor-pointer">
-          <span class="text-zinc-300">Show Corner Badge</span>
-          <input
-            type="checkbox"
-            class="accent-amber-400"
-            checked={Boolean(scene.props?.showBadge)}
-            onchange={(e) =>
-              editor.updateSceneProps(scene.id, { showBadge: (e.currentTarget as HTMLInputElement).checked })}
-          />
-        </label>
+        <Select
+          size="xs"
+          value={scene.transition || "none"}
+          options={TRANSITIONS}
+          onchange={(v) => {
+            editor.updateScene(scene.id, {
+              transition: v as TransitionType,
+              transitionDuration: scene.transitionDuration ?? 0.35
+            });
+          }}
+        />
 
-        {#if scene.props?.showBadge}
-          <div class="grid grid-cols-3 gap-1.5">
-            <input
-              type="text"
-              placeholder="01"
-              class="bg-zinc-900 border border-white/12 rounded px-2 py-1 text-xs mono-num"
-              value={String(scene.props?.badgeNum || "")}
-              oninput={(e) =>
-                editor.updateSceneProps(scene.id, { badgeNum: (e.currentTarget as HTMLInputElement).value }, false)}
-            />
-            <input
-              type="text"
-              placeholder="Badge text"
-              class="col-span-2 bg-zinc-900 border border-white/12 rounded px-2 py-1 text-xs rtl-input"
-              value={String(scene.props?.badgeText || "")}
-              oninput={(e) =>
-                editor.updateSceneProps(scene.id, { badgeText: (e.currentTarget as HTMLInputElement).value }, false)}
-            />
-          </div>
+        {#if scene.transition && scene.transition !== "none"}
+          {@const trDur = scene.transitionDuration ?? 0.35}
+          <NumberInput
+            label="Duration"
+            unit="s"
+            min={0.05}
+            max={2.0}
+            step={0.05}
+            precision={2}
+            value={trDur}
+            onchange={(v) => editor.updateScene(scene.id, { transitionDuration: v }, false)}
+          />
         {/if}
 
-        <!-- Per-Scene BGM Control -->
+        <button
+          class="w-full h-7 rounded-md bg-[#19191b] hover:bg-[#232325] border border-[#ededed]/[0.08] text-xs text-[#a1a1a6] hover:text-[#ededed] cursor-pointer transition-colors duration-150"
+          onclick={() =>
+            editor.applyTransitionToAll(
+              scene.transition || "none",
+              scene.transitionDuration ?? 0.35
+            )}
+          title="Apply this transition and duration to all scenes"
+        >
+          Apply to all scenes
+        </button>
+      </PanelSection>
+
+      <!-- 6. Audio (Per-Scene BGM & SFX) -->
+      <PanelSection
+        title="Audio & SFX"
+        open={false}
+        meta={scene.bgmMuted
+          ? "Muted"
+          : typeof scene.bgmVolume === "number"
+            ? `${Math.round(scene.bgmVolume * 100)}%`
+            : "Global"}
+      >
         {#if editor.storyboard}
           {@const globalBgmVol = editor.storyboard.settings.bgmVolume ?? DEFAULT_BGM_VOLUME}
           {@const effBgmVol = resolveSceneBgmVolume(scene, globalBgmVol)}
           {@const bgmOverridden = hasSceneBgmOverride(scene)}
           {@const boostPresetVol = Math.round((editor.activeProfile.audio?.bgmIntroOutroVolume ?? 0.45) * 100)}
-          <div class="space-y-2 pt-2 border-t border-white/8">
-            <div class="flex items-center justify-between gap-1.5">
-              <div class="flex items-center gap-1.5">
-                <Music class="w-3.5 h-3.5 text-purple-400" />
-                <span class="text-[10px] uppercase tracking-wider text-zinc-400 font-semibold">
-                  Scene BGM
-                </span>
+          <div class="space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5 text-[#a1a1a6]">
+                <Music class="w-3.5 h-3.5 text-[#85858b]" strokeWidth={1.6} />
+                <span class="text-[11px] font-medium text-[#ededed]">Scene BGM</span>
               </div>
               <div class="flex items-center gap-1.5">
-                {#if scene.bgmMuted}
-                  <span class="px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-500/35 text-[10px] text-rose-300 font-medium">
-                    Muted
-                  </span>
-                {:else if typeof scene.bgmVolume === "number"}
-                  <span class="px-1.5 py-0.5 rounded bg-purple-500/20 border border-purple-400/40 text-[10px] text-purple-200 mono-num font-medium">
-                    Custom {Math.round(effBgmVol * 100)}%
-                  </span>
-                {:else}
-                  <span class="px-1.5 py-0.5 rounded bg-white/5 border border-white/10 text-[10px] text-zinc-400 mono-num">
-                    Global {Math.round(globalBgmVol * 100)}%
-                  </span>
-                {/if}
+                <span class="text-[11px] mono-num {scene.bgmMuted ? 'text-[#e5484d]' : 'text-[#85858b]'}">
+                  {scene.bgmMuted
+                    ? "Muted"
+                    : typeof scene.bgmVolume === "number"
+                      ? `Custom ${Math.round(effBgmVol * 100)}%`
+                      : `Global ${Math.round(globalBgmVol * 100)}%`}
+                </span>
                 {#if bgmOverridden}
                   <button
                     type="button"
-                    class="text-[10px] text-zinc-400 hover:text-amber-300 flex items-center gap-0.5 cursor-pointer"
+                    class="text-[#85858b] hover:text-[#ededed] transition-colors duration-150 cursor-pointer"
                     onclick={() => editor.resetSceneBgm(scene.id)}
-                    title="Reset scene BGM back to global volume"
+                    title="Reset scene BGM to global volume"
                   >
-                    <RotateCcw class="w-2.5 h-2.5" />
+                    <RotateCcw class="w-3 h-3" strokeWidth={1.6} />
                   </button>
                 {/if}
               </div>
@@ -874,29 +818,29 @@
 
             <button
               type="button"
-              class="w-full py-1.5 px-2.5 rounded-md border text-[11px] font-medium flex items-center justify-between cursor-pointer transition {scene.bgmMuted
-                ? 'bg-rose-500/20 border-rose-500/45 text-rose-200 hover:bg-rose-500/25'
-                : 'bg-zinc-900/90 border-white/12 text-zinc-200 hover:border-purple-400/45'}"
+              class="w-full h-8 px-2.5 rounded-md border text-xs flex items-center justify-between cursor-pointer transition-colors duration-150 {scene.bgmMuted
+                ? 'bg-[#1f1516] border-[#e5484d]/40 text-[#ededed]'
+                : 'bg-[#19191b] border-[#ededed]/[0.08] text-[#ededed] hover:bg-[#232325]'}"
               onclick={() => editor.toggleSceneBgmMute(scene.id)}
             >
-              <span class="flex items-center gap-1.5">
+              <span class="flex items-center gap-2">
                 {#if scene.bgmMuted}
-                  <VolumeX class="w-3.5 h-3.5 text-rose-400" />
-                  <span>BGM Muted on This Scene</span>
+                  <VolumeX class="w-3.5 h-3.5 text-[#e5484d]" strokeWidth={1.6} />
+                  <span>BGM muted on scene</span>
                 {:else}
-                  <Volume2 class="w-3.5 h-3.5 text-purple-400" />
-                  <span>Mute BGM on This Scene</span>
+                  <Volume2 class="w-3.5 h-3.5 text-[#a1a1a6]" strokeWidth={1.6} />
+                  <span>Mute BGM on scene</span>
                 {/if}
               </span>
-              <span class="text-[10px] mono-num opacity-75">
+              <span class="text-[11px] mono-num text-[#85858b]">
                 {scene.bgmMuted ? "0%" : `${Math.round(effBgmVol * 100)}%`}
               </span>
             </button>
 
             <label class="space-y-1 block">
-              <div class="flex justify-between text-[11px] text-zinc-400">
-                <span>Scene BGM Volume</span>
-                <span class="mono-num {scene.bgmMuted ? 'text-rose-300' : typeof scene.bgmVolume === 'number' ? 'text-purple-200' : 'text-zinc-300'}">
+              <div class="flex justify-between text-[11px] text-[#a1a1a6]">
+                <span>Volume</span>
+                <span class="mono-num text-[#ededed]">
                   {Math.round(effBgmVol * 100)}%
                 </span>
               </div>
@@ -915,45 +859,45 @@
                     editor.setSceneBgmVolume(scene.id, v, false);
                   }
                 }}
-                class="w-full accent-purple-400"
+                class="w-full"
               />
             </label>
 
             <div class="grid grid-cols-4 gap-1">
               <button
                 type="button"
-                class="py-1 rounded border text-[10px] cursor-pointer transition {scene.bgmMuted
-                  ? 'bg-rose-500/20 border-rose-500/45 text-rose-200 font-medium'
-                  : 'bg-white/5 border-white/10 text-zinc-300 hover:bg-rose-500/15 hover:text-rose-200'}"
+                class="h-7 rounded border text-[11px] cursor-pointer transition-colors duration-150 {scene.bgmMuted
+                  ? 'bg-[#232325] border-[#e5484d]/50 text-[#ededed] font-medium'
+                  : 'bg-[#19191b] border-[#ededed]/[0.08] text-[#a1a1a6] hover:bg-[#232325] hover:text-[#ededed]'}"
                 onclick={() => editor.updateScene(scene.id, { bgmMuted: true })}
               >
                 Mute
               </button>
               <button
                 type="button"
-                class="py-1 rounded border text-[10px] mono-num cursor-pointer transition {!scene.bgmMuted && typeof scene.bgmVolume === 'number' && Math.round(scene.bgmVolume * 100) === 10
-                  ? 'bg-purple-500/25 border-purple-400/50 text-purple-200 font-medium'
-                  : 'bg-white/5 border-white/10 text-zinc-300 hover:bg-purple-500/15 hover:text-purple-200'}"
+                class="h-7 rounded border text-[11px] mono-num cursor-pointer transition-colors duration-150 {!scene.bgmMuted && typeof scene.bgmVolume === 'number' && Math.round(scene.bgmVolume * 100) === 10
+                  ? 'bg-[#232325] border-[#f0be2e]/45 text-[#ededed] font-medium'
+                  : 'bg-[#19191b] border-[#ededed]/[0.08] text-[#a1a1a6] hover:bg-[#232325] hover:text-[#ededed]'}"
                 onclick={() => editor.setSceneBgmVolume(scene.id, 0.1)}
-                title="Duck BGM down to 10%"
+                title="Duck BGM to 10%"
               >
-                Duck 10%
+                10%
               </button>
               <button
                 type="button"
-                class="py-1 rounded border text-[10px] cursor-pointer transition {!bgmOverridden
-                  ? 'bg-amber-500/20 border-amber-400/45 text-amber-200 font-medium'
-                  : 'bg-white/5 border-white/10 text-zinc-300 hover:bg-white/10'}"
+                class="h-7 rounded border text-[11px] cursor-pointer transition-colors duration-150 {!bgmOverridden
+                  ? 'bg-[#232325] border-[#f0be2e]/45 text-[#ededed] font-medium'
+                  : 'bg-[#19191b] border-[#ededed]/[0.08] text-[#a1a1a6] hover:bg-[#232325] hover:text-[#ededed]'}"
                 onclick={() => editor.resetSceneBgm(scene.id)}
-                title={`Inherit global BGM volume (${Math.round(globalBgmVol * 100)}%)`}
+                title={`Inherit global BGM (${Math.round(globalBgmVol * 100)}%)`}
               >
                 Global
               </button>
               <button
                 type="button"
-                class="py-1 rounded border text-[10px] mono-num cursor-pointer transition {!scene.bgmMuted && typeof scene.bgmVolume === 'number' && Math.round(scene.bgmVolume * 100) === boostPresetVol
-                  ? 'bg-purple-500/25 border-purple-400/50 text-purple-200 font-medium'
-                  : 'bg-white/5 border-white/10 text-zinc-300 hover:bg-purple-500/15 hover:text-purple-200'}"
+                class="h-7 rounded border text-[11px] mono-num cursor-pointer transition-colors duration-150 {!scene.bgmMuted && typeof scene.bgmVolume === 'number' && Math.round(scene.bgmVolume * 100) === boostPresetVol
+                  ? 'bg-[#232325] border-[#f0be2e]/45 text-[#ededed] font-medium'
+                  : 'bg-[#19191b] border-[#ededed]/[0.08] text-[#a1a1a6] hover:bg-[#232325] hover:text-[#ededed]'}"
                 onclick={() => editor.setSceneBgmVolume(scene.id, boostPresetVol / 100)}
                 title={`Boost BGM to ${boostPresetVol}%`}
               >
@@ -963,24 +907,23 @@
 
             <button
               type="button"
-              class="w-full py-1 rounded bg-white/5 hover:bg-purple-500/15 hover:text-purple-200 border border-white/10 text-[11px] text-zinc-300 cursor-pointer transition"
+              class="w-full h-7 rounded-md bg-[#19191b] hover:bg-[#232325] border border-[#ededed]/[0.08] text-xs text-[#a1a1a6] hover:text-[#ededed] cursor-pointer transition-colors duration-150"
               onclick={() => editor.applySceneBgmToAll(Boolean(scene.bgmMuted), scene.bgmVolume)}
-              title="Apply this scene's BGM mute/volume setting to all scenes"
             >
-              Apply BGM Setting to All Scenes
+              Apply BGM to all scenes
             </button>
 
             {#if !editor.storyboard.settings.enableBgm || !editor.storyboard.settings.bgmFile}
-              <div class="flex items-center justify-between gap-2 text-[10px] text-amber-300/85 bg-amber-500/10 border border-amber-500/25 rounded px-2 py-1">
+              <div class="flex items-center justify-between gap-2 text-[11px] text-[#a1a1a6] bg-[#19191b] border border-[#ededed]/[0.08] rounded-md px-2.5 py-1.5">
                 <span>
                   {!editor.storyboard.settings.bgmFile
-                    ? "No BGM track selected (Settings tab)"
-                    : "Global BGM is currently disabled"}
+                    ? "No BGM track selected (Brand tab)"
+                    : "Global BGM is disabled"}
                 </span>
                 {#if editor.storyboard.settings.bgmFile && !editor.storyboard.settings.enableBgm}
                   <button
                     type="button"
-                    class="px-1.5 py-0.5 rounded bg-amber-400/20 hover:bg-amber-400/35 text-amber-200 font-medium cursor-pointer shrink-0"
+                    class="px-2 py-0.5 rounded bg-[#232325] hover:bg-[#2b2b2e] text-[#ededed] font-medium cursor-pointer shrink-0"
                     onclick={() => editor.updateSettings({ enableBgm: true })}
                   >
                     Enable
@@ -991,8 +934,8 @@
           </div>
         {/if}
 
-        <div class="space-y-1.5 block pt-2 border-t border-white/8">
-          <span class="text-[11px] text-zinc-400 block">Transition SFX</span>
+        <div class="space-y-2 pt-3 border-t border-[#ededed]/[0.08]">
+          <span class="text-[11px] font-medium text-[#ededed] block">Transition SFX</span>
           <div class="flex items-center gap-1.5">
             <Select
               size="xs"
@@ -1006,36 +949,35 @@
             />
             <button
               type="button"
-              class="p-1.5 rounded bg-white/6 hover:bg-amber-400/20 text-zinc-300 hover:text-amber-300 border border-white/10 transition cursor-pointer disabled:opacity-35 shrink-0"
+              class="w-7 h-7 flex items-center justify-center rounded-md bg-[#19191b] hover:bg-[#232325] text-[#a1a1a6] hover:text-[#ededed] border border-[#ededed]/[0.1] transition-colors duration-150 cursor-pointer disabled:opacity-35 shrink-0"
               disabled={!editor.resolveSfxPath(scene.sfx || "auto")}
               onclick={() => editor.previewSfx(scene.sfx || "auto")}
-              title="Preview transition SFX"
+              title="Preview SFX"
             >
               <Play class="w-3 h-3 fill-current" />
             </button>
             <button
               type="button"
-              class="p-1.5 rounded bg-white/6 hover:bg-amber-400/20 text-zinc-300 hover:text-amber-300 border border-white/10 transition cursor-pointer shrink-0"
+              class="w-7 h-7 flex items-center justify-center rounded-md bg-[#19191b] hover:bg-[#232325] text-[#a1a1a6] hover:text-[#ededed] border border-[#ededed]/[0.1] transition-colors duration-150 cursor-pointer shrink-0"
               onclick={() => pickAndAssignSfx(scene.id)}
-              title="Import new SFX file into _assets/sfx/"
+              title="Import SFX file"
             >
-              <Plus class="w-3 h-3" />
+              <Plus class="w-3.5 h-3.5" strokeWidth={1.6} />
             </button>
           </div>
           <button
             type="button"
-            class="w-full py-1 rounded bg-white/5 hover:bg-amber-500/15 hover:text-amber-200 border border-white/10 text-[11px] text-zinc-300 cursor-pointer transition"
+            class="w-full h-7 rounded-md bg-[#19191b] hover:bg-[#232325] border border-[#ededed]/[0.08] text-xs text-[#a1a1a6] hover:text-[#ededed] cursor-pointer transition-colors duration-150"
             onclick={() => editor.applySfxToAll(scene.sfx || "auto")}
-            title="Apply this transition SFX to all scenes in the episode"
           >
-            Apply SFX to All Scenes
+            Apply SFX to all scenes
           </button>
           {#if editor.storyboard && !editor.storyboard.settings.enableSfx}
-            <div class="flex items-center justify-between gap-2 text-[10px] text-amber-300/85 bg-amber-500/10 border border-amber-500/25 rounded px-2 py-1">
-              <span>Transition SFX is currently muted</span>
+            <div class="flex items-center justify-between gap-2 text-[11px] text-[#a1a1a6] bg-[#19191b] border border-[#ededed]/[0.08] rounded-md px-2.5 py-1.5">
+              <span>Transition SFX is muted</span>
               <button
                 type="button"
-                class="px-1.5 py-0.5 rounded bg-amber-400/20 hover:bg-amber-400/35 text-amber-200 font-medium cursor-pointer shrink-0"
+                class="px-2 py-0.5 rounded bg-[#232325] hover:bg-[#2b2b2e] text-[#ededed] font-medium cursor-pointer shrink-0"
                 onclick={() => editor.updateSettings({ enableSfx: true })}
               >
                 Enable
@@ -1043,7 +985,53 @@
             </div>
           {/if}
         </div>
-      </section>
+      </PanelSection>
+
+      <!-- 7. Overlays -->
+      <PanelSection title="Overlays" open={false}>
+        <label class="flex items-center justify-between cursor-pointer">
+          <span class="text-[#ededed]">Hide captions during scene</span>
+          <input
+            type="checkbox"
+            class="accent-[#f0be2e]"
+            checked={Boolean(scene.hideCaptions)}
+            onchange={(e) =>
+              editor.updateScene(scene.id, { hideCaptions: (e.currentTarget as HTMLInputElement).checked })}
+          />
+        </label>
+
+        <label class="flex items-center justify-between cursor-pointer">
+          <span class="text-[#ededed]">Show corner badge</span>
+          <input
+            type="checkbox"
+            class="accent-[#f0be2e]"
+            checked={Boolean(scene.props?.showBadge)}
+            onchange={(e) =>
+              editor.updateSceneProps(scene.id, { showBadge: (e.currentTarget as HTMLInputElement).checked })}
+          />
+        </label>
+
+        {#if scene.props?.showBadge}
+          <div class="grid grid-cols-3 gap-1.5">
+            <input
+              type="text"
+              placeholder="01"
+              class="h-8 bg-[#19191b] border border-[#ededed]/[0.1] rounded-md px-2 text-xs mono-num text-[#ededed] outline-none focus:border-[#f0be2e]/60"
+              value={String(scene.props?.badgeNum || "")}
+              oninput={(e) =>
+                editor.updateSceneProps(scene.id, { badgeNum: (e.currentTarget as HTMLInputElement).value }, false)}
+            />
+            <input
+              type="text"
+              placeholder="Badge text"
+              class="col-span-2 h-8 bg-[#19191b] border border-[#ededed]/[0.1] rounded-md px-2 text-xs text-[#ededed] rtl-input outline-none focus:border-[#f0be2e]/60"
+              value={String(scene.props?.badgeText || "")}
+              oninput={(e) =>
+                editor.updateSceneProps(scene.id, { badgeText: (e.currentTarget as HTMLInputElement).value }, false)}
+            />
+          </div>
+        {/if}
+      </PanelSection>
 
     <!-- Caption Inspector -->
     {:else if editor.selectedCaption}
@@ -1055,27 +1043,29 @@
       {@const overrideCount = TYPOGRAPHY_OVERRIDE_KEYS.filter((k) => cap[k] !== undefined).length}
       {@const highlightOn = cap.highlightEnabled ?? true}
 
-      <section class="space-y-2">
-        <span class="text-[11px] text-zinc-400 block">Caption Text (RTL / Bilingual)</span>
-        <textarea
-          rows="3"
-          class="w-full bg-zinc-900 border border-white/15 rounded-md px-2.5 py-2 text-sm text-white rtl-input leading-relaxed outline-none focus:border-amber-400"
-          value={cap.text}
-          oninput={(e) =>
-            editor.updateCaption(cap.id, { text: (e.currentTarget as HTMLTextAreaElement).value })}
-        ></textarea>
+      <PanelSection title="Text & timing" open={true} meta={`${capDur.toFixed(3)}s`} accentMeta={true}>
+        <label class="space-y-1 block">
+          <span class="text-[11px] text-[#a1a1a6] block">Caption text</span>
+          <textarea
+            rows="3"
+            class="w-full bg-[#19191b] border border-[#ededed]/[0.1] rounded-md px-2.5 py-2 text-sm text-[#ededed] rtl-input leading-relaxed outline-none focus:border-[#f0be2e]/60"
+            value={cap.text}
+            oninput={(e) =>
+              editor.updateCaption(cap.id, { text: (e.currentTarget as HTMLTextAreaElement).value })}
+          ></textarea>
+        </label>
 
-        <div class="space-y-1">
-          <span class="text-[10px] text-zinc-400 block">Tap a word to highlight in gold:</span>
+        <div class="space-y-1.5">
+          <span class="text-[11px] text-[#85858b] block">Tap a word to highlight</span>
           <div
             class="flex flex-wrap items-baseline gap-1"
             dir={/[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/.test(cap.text) ? "rtl" : "ltr"}
           >
             {#each words as w}
               <button
-                class="px-2 py-0.5 rounded text-xs rtl-input border cursor-pointer transition {cap.highlight === w
-                  ? 'bg-amber-400 text-zinc-950 font-semibold border-amber-300'
-                  : 'bg-zinc-900 text-zinc-300 border-white/10 hover:border-amber-400/50'}"
+                class="px-2 py-0.5 rounded text-xs rtl-input border cursor-pointer transition-colors duration-150 {cap.highlight === w
+                  ? 'bg-[#f0be2e] text-[#0f0f10] font-semibold border-[#f0be2e]'
+                  : 'bg-[#19191b] text-[#ededed] border-[#ededed]/[0.1] hover:border-[#ededed]/[0.24]'}"
                 onclick={() =>
                   editor.updateCaption(cap.id, { highlight: cap.highlight === w ? "" : w })}
               >
@@ -1084,30 +1074,93 @@
             {/each}
           </div>
         </div>
-      </section>
 
-      <!-- Per-caption word highlight: on/off, mode & colors (independent of profile) -->
-      <section class="space-y-2 pt-2.5 border-t border-white/8">
-        <div class="flex items-center justify-between">
-          <span class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">
-            Word Highlight
-          </span>
-          <button
-            class="text-[10px] text-zinc-400 hover:text-amber-300 flex items-center gap-0.5 cursor-pointer"
-            onclick={() => clearOverrideKeys(cap, HIGHLIGHT_OVERRIDE_KEYS)}
-          >
-            <RotateCcw class="w-3 h-3" />
-            Reset
-          </button>
+        <div class="grid grid-cols-2 gap-2 pt-1">
+          <div class="space-y-1.5">
+            <span class="text-[11px] text-[#a1a1a6] block">Start (sec)</span>
+            <input
+              type="number"
+              step="0.001"
+              min="0"
+              class="w-full h-7 bg-[#19191b] border border-[#ededed]/[0.1] rounded-md px-2 text-xs mono-num text-[#ededed] outline-none focus:border-[#f0be2e]/60"
+              value={cap.start}
+              onchange={(e) => {
+                const v = parseFloat((e.currentTarget as HTMLInputElement).value);
+                if (!Number.isNaN(v)) editor.updateCaption(cap.id, { start: v });
+              }}
+            />
+            <div class="flex gap-1">
+              <button
+                class="flex-1 h-6 rounded bg-[#19191b] hover:bg-[#232325] border border-[#ededed]/[0.08] text-[11px] text-[#a1a1a6] hover:text-[#ededed] mono-num cursor-pointer"
+                onclick={() => editor.updateCaption(cap.id, { start: cap.start - 0.01 })}
+              >
+                -10ms
+              </button>
+              <button
+                class="flex-1 h-6 rounded bg-[#19191b] hover:bg-[#232325] border border-[#ededed]/[0.08] text-[11px] text-[#a1a1a6] hover:text-[#ededed] mono-num cursor-pointer"
+                onclick={() => editor.updateCaption(cap.id, { start: cap.start + 0.01 })}
+              >
+                +10ms
+              </button>
+            </div>
+          </div>
+          <div class="space-y-1.5">
+            <span class="text-[11px] text-[#a1a1a6] block">End (sec)</span>
+            <input
+              type="number"
+              step="0.001"
+              min="0.05"
+              class="w-full h-7 bg-[#19191b] border border-[#ededed]/[0.1] rounded-md px-2 text-xs mono-num text-[#ededed] outline-none focus:border-[#f0be2e]/60"
+              value={cap.end}
+              onchange={(e) => {
+                const v = parseFloat((e.currentTarget as HTMLInputElement).value);
+                if (!Number.isNaN(v)) editor.updateCaption(cap.id, { end: v });
+              }}
+            />
+            <div class="flex gap-1">
+              <button
+                class="flex-1 h-6 rounded bg-[#19191b] hover:bg-[#232325] border border-[#ededed]/[0.08] text-[11px] text-[#a1a1a6] hover:text-[#ededed] mono-num cursor-pointer"
+                onclick={() => editor.updateCaption(cap.id, { end: cap.end - 0.01 })}
+              >
+                -10ms
+              </button>
+              <button
+                class="flex-1 h-6 rounded bg-[#19191b] hover:bg-[#232325] border border-[#ededed]/[0.08] text-[11px] text-[#a1a1a6] hover:text-[#ededed] mono-num cursor-pointer"
+                onclick={() => editor.updateCaption(cap.id, { end: cap.end + 0.01 })}
+              >
+                +10ms
+              </button>
+            </div>
+          </div>
         </div>
 
-        <label
-          class="flex items-center justify-between px-2 py-1.5 rounded-md bg-white/[0.03] border border-white/8 cursor-pointer"
+        <button
+          class="w-full h-8 rounded-md bg-[#19191b] hover:bg-[#232325] border border-[#ededed]/[0.08] text-[#ededed] flex items-center justify-center gap-1.5 transition-colors duration-150 cursor-pointer"
+          onclick={() => editor.splitCaptionAt(cap.id, editor.currentTime)}
         >
-          <span class="text-[11px] text-zinc-200">Highlight words on this caption</span>
+          <Scissors class="w-3.5 h-3.5 text-[#a1a1a6]" strokeWidth={1.6} />
+          <span>Split caption at playhead</span>
+        </button>
+      </PanelSection>
+
+      <PanelSection title="Word highlight" open={false} meta={highlightOn ? (cap.highlight || "On") : "Off"}>
+        {#snippet actions()}
+          <button
+            class="text-[11px] text-[#85858b] hover:text-[#ededed] flex items-center gap-1 cursor-pointer transition-colors duration-150"
+            onclick={() => clearOverrideKeys(cap, HIGHLIGHT_OVERRIDE_KEYS)}
+          >
+            <RotateCcw class="w-3 h-3" strokeWidth={1.6} />
+            <span>Reset</span>
+          </button>
+        {/snippet}
+
+        <label
+          class="flex items-center justify-between px-2.5 py-2 rounded-md bg-[#19191b] border border-[#ededed]/[0.08] cursor-pointer"
+        >
+          <span class="text-xs text-[#ededed]">Highlight words on caption</span>
           <input
             type="checkbox"
-            class="accent-amber-400"
+            class="accent-[#f0be2e]"
             checked={highlightOn}
             onchange={(e) =>
               editor.updateCaption(cap.id, {
@@ -1119,7 +1172,7 @@
         {#if highlightOn}
           <div class="grid grid-cols-2 gap-2">
             <div class="space-y-1">
-              <span class="text-[11px] text-zinc-400 block">Mode</span>
+              <span class="text-[11px] text-[#a1a1a6] block">Mode</span>
               <Select
                 size="xs"
                 value={cap.highlightMode ?? editor.activeProfile.captions.highlightMode ?? "color"}
@@ -1129,19 +1182,19 @@
               />
             </div>
             <div class="space-y-1">
-              <span class="text-[11px] text-zinc-400 block">Highlighted word</span>
+              <span class="text-[11px] text-[#a1a1a6] block">Highlighted word</span>
               <div
-                class="h-7 flex items-center px-2 rounded-md bg-[#151821] border border-white/12 text-[11px] text-zinc-300 truncate rtl-input"
-                title="Tap a word in the text box above to change it"
+                class="h-7 flex items-center px-2 rounded-md bg-[#19191b] border border-[#ededed]/[0.1] text-xs text-[#ededed] truncate rtl-input"
+                title="Tap a word above to change"
               >
-                {cap.highlight || "— none selected —"}
+                {cap.highlight || "None"}
               </div>
             </div>
           </div>
 
           <div class="grid grid-cols-2 gap-2">
             <label class="space-y-1">
-              <span class="text-[10px] text-zinc-400">Highlight Color</span>
+              <span class="text-[11px] text-[#85858b]">Highlight color</span>
               <input
                 type="color"
                 value={colorSwatch(capStyle.highlightBg, "#F5C518")}
@@ -1151,11 +1204,11 @@
                     { highlightBg: (e.currentTarget as HTMLInputElement).value },
                     false
                   )}
-                class="w-full h-7 rounded bg-zinc-900 border border-white/15 cursor-pointer"
+                class="w-full h-7 rounded bg-[#19191b] border border-[#ededed]/[0.12] cursor-pointer"
               />
             </label>
             <label class="space-y-1">
-              <span class="text-[10px] text-zinc-400">Highlight Text</span>
+              <span class="text-[11px] text-[#85858b]">Highlight text</span>
               <input
                 type="color"
                 value={colorSwatch(capStyle.highlightText, "#141413")}
@@ -1165,45 +1218,43 @@
                     { highlightText: (e.currentTarget as HTMLInputElement).value },
                     false
                   )}
-                class="w-full h-7 rounded bg-zinc-900 border border-white/15 cursor-pointer"
+                class="w-full h-7 rounded bg-[#19191b] border border-[#ededed]/[0.12] cursor-pointer"
               />
             </label>
           </div>
         {/if}
-      </section>
+      </PanelSection>
 
       {#if timedWords.length > 0}
-        <section class="space-y-1.5 pt-2.5 border-t border-white/8">
-          <div class="flex items-center justify-between">
-            <span class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">
-              Spoken Word Sync
-            </span>
+        <PanelSection title="Spoken word sync" open={false} meta={`${timedWords.length}w`}>
+          {#snippet actions()}
             <button
-              class="text-[10px] text-zinc-400 hover:text-amber-300 flex items-center gap-0.5 cursor-pointer"
+              class="text-[11px] text-[#85858b] hover:text-[#ededed] flex items-center gap-1 cursor-pointer transition-colors duration-150"
               onclick={() =>
                 editor.updateCaption(cap.id, {
                   words: buildTimedWords(cap.text, cap.start, cap.end)
                 })}
-              title="Auto-distribute word timings evenly across caption duration"
+              title="Distribute word timings evenly across caption"
             >
-              <RotateCcw class="w-2.5 h-2.5" />
-              Auto
+              <RotateCcw class="w-3 h-3" strokeWidth={1.6} />
+              <span>Auto</span>
             </button>
-          </div>
-          <div class="space-y-1 max-h-36 overflow-y-auto pr-0.5">
+          {/snippet}
+
+          <div class="space-y-1 max-h-40 overflow-y-auto pr-0.5">
             {#each timedWords as tw, wi}
               {@const isWordActive = editor.currentTime >= tw.start && editor.currentTime < tw.end}
               <div
-                class="flex items-center gap-1.5 px-1.5 py-1 rounded border text-[11px] {isWordActive
-                  ? 'bg-amber-400/15 border-amber-400/45'
-                  : 'bg-zinc-900/70 border-white/8'}"
+                class="flex items-center gap-1.5 px-2 py-1 rounded-md border text-xs {isWordActive
+                  ? 'bg-[#232325] border-[#f0be2e]/45'
+                  : 'bg-[#19191b] border-[#ededed]/[0.08]'}"
               >
                 <button
                   class="flex-1 text-right rtl-input truncate cursor-pointer {isWordActive
-                    ? 'text-amber-300 font-semibold'
-                    : 'text-zinc-200 hover:text-white'}"
+                    ? 'text-[#f0be2e] font-medium'
+                    : 'text-[#ededed]'}"
                   onclick={() => editor.seek(tw.start)}
-                  title="Seek playhead to this word"
+                  title="Seek playhead to word"
                 >
                   {tw.word}
                 </button>
@@ -1212,7 +1263,7 @@
                   step="0.01"
                   min={cap.start}
                   max={cap.end}
-                  class="w-16 bg-zinc-950 border border-white/10 rounded px-1 py-0.5 text-[10px] mono-num text-zinc-200 text-center"
+                  class="w-16 h-6 bg-[#141415] border border-[#ededed]/[0.1] rounded px-1 text-[11px] mono-num text-[#ededed] text-center"
                   value={tw.start}
                   onchange={(e) => {
                     const v = parseFloat((e.currentTarget as HTMLInputElement).value);
@@ -1220,116 +1271,38 @@
                   }}
                 />
                 <button
-                  class="px-1.5 py-0.5 rounded bg-white/6 hover:bg-amber-400/20 hover:text-amber-200 text-[9px] text-zinc-400 cursor-pointer shrink-0"
+                  class="h-6 px-1.5 rounded bg-[#232325] hover:bg-[#2b2b2e] text-[10px] text-[#a1a1a6] hover:text-[#ededed] cursor-pointer shrink-0 transition-colors duration-150"
                   onclick={() => updateCaptionWordStart(cap, wi, editor.currentTime)}
-                  title="Set this word's spoken start time to current playhead"
+                  title="Set word start to playhead"
                 >
                   Now
                 </button>
               </div>
             {/each}
           </div>
-        </section>
+        </PanelSection>
       {/if}
 
-      <section class="space-y-2 pt-2.5 border-t border-white/8">
-        <div class="flex items-center justify-between">
-          <span class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">
-            Timing (ms)
-          </span>
-          <span class="mono-num text-[11px] text-emerald-300">{capDur.toFixed(3)}s</span>
-        </div>
-
-        <div class="grid grid-cols-2 gap-2">
-          <div class="space-y-1">
-            <span class="text-[10px] text-zinc-400 block">Start (sec)</span>
-            <input
-              type="number"
-              step="0.001"
-              min="0"
-              class="w-full bg-zinc-900 border border-white/12 rounded px-2 py-1 text-xs mono-num text-white"
-              value={cap.start}
-              onchange={(e) => {
-                const v = parseFloat((e.currentTarget as HTMLInputElement).value);
-                if (!Number.isNaN(v)) editor.updateCaption(cap.id, { start: v });
-              }}
-            />
-            <div class="flex gap-1">
-              <button
-                class="flex-1 py-0.5 rounded bg-white/5 hover:bg-white/12 text-[10px] mono-num cursor-pointer"
-                onclick={() => editor.updateCaption(cap.id, { start: cap.start - 0.01 })}
-              >
-                -10ms
-              </button>
-              <button
-                class="flex-1 py-0.5 rounded bg-white/5 hover:bg-white/12 text-[10px] mono-num cursor-pointer"
-                onclick={() => editor.updateCaption(cap.id, { start: cap.start + 0.01 })}
-              >
-                +10ms
-              </button>
-            </div>
-          </div>
-          <div class="space-y-1">
-            <span class="text-[10px] text-zinc-400 block">End (sec)</span>
-            <input
-              type="number"
-              step="0.001"
-              min="0.05"
-              class="w-full bg-zinc-900 border border-white/12 rounded px-2 py-1 text-xs mono-num text-white"
-              value={cap.end}
-              onchange={(e) => {
-                const v = parseFloat((e.currentTarget as HTMLInputElement).value);
-                if (!Number.isNaN(v)) editor.updateCaption(cap.id, { end: v });
-              }}
-            />
-            <div class="flex gap-1">
-              <button
-                class="flex-1 py-0.5 rounded bg-white/5 hover:bg-white/12 text-[10px] mono-num cursor-pointer"
-                onclick={() => editor.updateCaption(cap.id, { end: cap.end - 0.01 })}
-              >
-                -10ms
-              </button>
-              <button
-                class="flex-1 py-0.5 rounded bg-white/5 hover:bg-white/12 text-[10px] mono-num cursor-pointer"
-                onclick={() => editor.updateCaption(cap.id, { end: cap.end + 0.01 })}
-              >
-                +10ms
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <button
-          class="w-full py-1.5 rounded bg-white/6 hover:bg-white/12 text-zinc-200 flex items-center justify-center gap-1 cursor-pointer"
-          onclick={() => editor.splitCaptionAt(cap.id, editor.currentTime)}
-        >
-          <Scissors class="w-3.5 h-3.5 text-amber-400" />
-          <span>Split Caption at Playhead</span>
-        </button>
-      </section>
-
-      <!-- Per-caption typography & color overrides -->
-      <section class="space-y-2 pt-2.5 border-t border-white/8">
-        <div class="flex items-center justify-between">
-          <span class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">
-            Typography &amp; Style
-            {#if overrideCount > 0}
-              <span class="text-amber-300 normal-case font-normal">· {overrideCount} custom</span>
-            {/if}
-          </span>
+      <PanelSection
+        title="Typography & colors"
+        open={false}
+        meta={overrideCount > 0 ? `${overrideCount} custom` : "Profile"}
+        accentMeta={overrideCount > 0}
+      >
+        {#snippet actions()}
           <button
-            class="text-[10px] text-zinc-400 hover:text-amber-300 flex items-center gap-0.5 cursor-pointer"
+            class="text-[11px] text-[#85858b] hover:text-[#ededed] flex items-center gap-1 cursor-pointer transition-colors duration-150"
             onclick={() => editor.updateCaption(cap.id, clearCaptionOverrides())}
-            title="Revert every style override on this caption back to the profile"
+            title="Revert all overrides back to profile"
           >
-            <RotateCcw class="w-3 h-3" />
-            Reset all
+            <RotateCcw class="w-3 h-3" strokeWidth={1.6} />
+            <span>Reset</span>
           </button>
-        </div>
+        {/snippet}
 
         <div class="grid grid-cols-2 gap-2">
           <div class="space-y-1">
-            <span class="text-[11px] text-zinc-400 block">Style</span>
+            <span class="text-[11px] text-[#a1a1a6] block">Style</span>
             <Select
               size="xs"
               value={cap.style ?? ""}
@@ -1339,7 +1312,7 @@
             />
           </div>
           <div class="space-y-1">
-            <span class="text-[11px] text-zinc-400 block">Weight</span>
+            <span class="text-[11px] text-[#a1a1a6] block">Weight</span>
             <Select
               size="xs"
               value={cap.fontWeight ? String(cap.fontWeight) : ""}
@@ -1351,11 +1324,11 @@
         </div>
 
         <div class="space-y-1">
-          <span class="text-[11px] text-zinc-400 block">Font</span>
+          <span class="text-[11px] text-[#a1a1a6] block">Font</span>
           <FontPicker
             size="xs"
             allowEmpty={true}
-            emptyLabel="Profile Default"
+            emptyLabel="Profile default"
             value={cap.fontFamily ?? ""}
             families={editor.availableFontFamilies}
             onchange={(v) => editor.updateCaption(cap.id, { fontFamily: v || undefined })}
@@ -1364,7 +1337,7 @@
 
         <div class="grid grid-cols-3 gap-2">
           <NumberInput
-            label="Line Height"
+            label="Line height"
             min={0.95}
             max={2}
             step={0.05}
@@ -1373,7 +1346,7 @@
             onchange={(v) => editor.updateCaption(cap.id, { lineHeight: v }, false)}
           />
           <NumberInput
-            label="Letter Sp"
+            label="Tracking"
             unit="px"
             min={-4}
             max={16}
@@ -1388,7 +1361,7 @@
             min={0}
             max={24}
             step={1}
-            title="Outline width (0 = no outline)"
+            title="Outline width (0 = none)"
             value={cap.strokeWidth ?? capStyle.strokeWidth ?? 0}
             onchange={(v) => editor.updateCaption(cap.id, { strokeWidth: v }, false)}
           />
@@ -1396,7 +1369,7 @@
 
         <div class="grid grid-cols-2 gap-2">
           <div class="space-y-1">
-            <span class="text-[11px] text-zinc-400 block">Animation</span>
+            <span class="text-[11px] text-[#a1a1a6] block">Animation</span>
             <Select
               size="xs"
               value={cap.animation ?? ""}
@@ -1406,12 +1379,12 @@
             />
           </div>
           <label
-            class="flex items-center justify-between px-2 py-1.5 rounded-md bg-white/[0.03] border border-white/8 cursor-pointer self-end"
+            class="h-7 flex items-center justify-between px-2 rounded-md bg-[#19191b] border border-[#ededed]/[0.08] cursor-pointer self-end"
           >
-            <span class="text-[11px] text-zinc-200">UPPERCASE</span>
+            <span class="text-[11px] text-[#ededed]">Uppercase</span>
             <input
               type="checkbox"
-              class="accent-amber-400"
+              class="accent-[#f0be2e]"
               checked={cap.uppercase ?? false}
               onchange={(e) => {
                 const on = (e.currentTarget as HTMLInputElement).checked;
@@ -1429,7 +1402,7 @@
 
         <div class="grid grid-cols-4 gap-1.5">
           <label class="space-y-1 min-w-0">
-            <span class="text-[10px] text-zinc-400 block truncate">Text</span>
+            <span class="text-[11px] text-[#85858b] block truncate">Text</span>
             <input
               type="color"
               value={colorSwatch(capStyle.pillText, "#FAF4E8")}
@@ -1439,11 +1412,11 @@
                   { pillText: (e.currentTarget as HTMLInputElement).value },
                   false
                 )}
-              class="w-full h-7 rounded bg-zinc-900 border border-white/15 cursor-pointer"
+              class="w-full h-7 rounded bg-[#19191b] border border-[#ededed]/[0.12] cursor-pointer"
             />
           </label>
           <label class="space-y-1 min-w-0">
-            <span class="text-[10px] text-zinc-400 block truncate">Box BG</span>
+            <span class="text-[11px] text-[#85858b] block truncate">Box</span>
             <input
               type="color"
               value={colorSwatch(capStyle.pillBg, "#141413")}
@@ -1453,11 +1426,11 @@
                   { pillBg: (e.currentTarget as HTMLInputElement).value },
                   false
                 )}
-              class="w-full h-7 rounded bg-zinc-900 border border-white/15 cursor-pointer"
+              class="w-full h-7 rounded bg-[#19191b] border border-[#ededed]/[0.12] cursor-pointer"
             />
           </label>
           <label class="space-y-1 min-w-0">
-            <span class="text-[10px] text-zinc-400 block truncate">Upcoming</span>
+            <span class="text-[11px] text-[#85858b] block truncate">Next</span>
             <input
               type="color"
               value={colorSwatch(capStyle.upcomingText, "#8F8A7E")}
@@ -1467,11 +1440,11 @@
                   { upcomingText: (e.currentTarget as HTMLInputElement).value },
                   false
                 )}
-              class="w-full h-7 rounded bg-zinc-900 border border-white/15 cursor-pointer"
+              class="w-full h-7 rounded bg-[#19191b] border border-[#ededed]/[0.12] cursor-pointer"
             />
           </label>
           <label class="space-y-1 min-w-0">
-            <span class="text-[10px] text-zinc-400 block truncate">Stroke</span>
+            <span class="text-[11px] text-[#85858b] block truncate">Stroke</span>
             <input
               type="color"
               value={colorSwatch(capStyle.strokeColor, "#141413")}
@@ -1481,24 +1454,23 @@
                   { strokeColor: (e.currentTarget as HTMLInputElement).value },
                   false
                 )}
-              class="w-full h-7 rounded bg-zinc-900 border border-white/15 cursor-pointer"
+              class="w-full h-7 rounded bg-[#19191b] border border-[#ededed]/[0.12] cursor-pointer"
             />
           </label>
         </div>
-      </section>
+      </PanelSection>
 
-      <section class="space-y-2 pt-2.5 border-t border-white/8">
-        <div class="flex items-center justify-between">
-          <span class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Position & Size Override</span>
+      <PanelSection title="Position & size" open={false}>
+        {#snippet actions()}
           <button
-            class="text-[10px] text-zinc-400 hover:text-amber-300 flex items-center gap-0.5 cursor-pointer"
+            class="text-[11px] text-[#85858b] hover:text-[#ededed] flex items-center gap-1 cursor-pointer transition-colors duration-150"
             onclick={() =>
               editor.updateCaption(cap.id, { offsetX: 0, offsetY: 0, fontSizeOverride: undefined })}
           >
-            <RotateCcw class="w-3 h-3" />
-            Reset
+            <RotateCcw class="w-3 h-3" strokeWidth={1.6} />
+            <span>Reset</span>
           </button>
-        </div>
+        {/snippet}
 
         <div class="grid grid-cols-2 gap-2">
           <NumberInput
@@ -1522,7 +1494,7 @@
         </div>
 
         <NumberInput
-          label={`Font Size Override (${cap.fontSizeOverride ? "Custom" : "Profile Default"})`}
+          label={cap.fontSizeOverride ? "Font size (custom)" : "Font size (profile default)"}
           unit="px"
           min={20}
           max={160}
@@ -1535,16 +1507,17 @@
         />
 
         <button
-          class="w-full py-1.5 rounded bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 flex items-center justify-center gap-1 cursor-pointer mt-2"
+          class="w-full h-8 rounded-md bg-[#1f1516] hover:bg-[#e5484d]/20 border border-[#e5484d]/30 text-[#e5484d] flex items-center justify-center gap-1.5 cursor-pointer transition-colors duration-150 mt-1"
           onclick={() => editor.deleteCaption(cap.id)}
         >
-          <Trash2 class="w-3.5 h-3.5" />
-          <span>Delete Caption</span>
+          <Trash2 class="w-3.5 h-3.5" strokeWidth={1.6} />
+          <span>Delete caption</span>
         </button>
-      </section>
+      </PanelSection>
     {:else}
-      <div class="h-full flex flex-col items-center justify-center text-center text-zinc-500 px-4 gap-2">
-        <p>Select any visual scene or caption beat on the timeline to inspect & tweak it with millisecond precision.</p>
+      <div class="h-full flex flex-col items-center justify-center text-center text-[#85858b] px-6 gap-2">
+        <SlidersHorizontal class="w-5 h-5 text-[#85858b]" strokeWidth={1.5} />
+        <p class="text-xs leading-relaxed">Select a scene or caption on the timeline to edit its timing, framing, and audio.</p>
       </div>
     {/if}
   </div>

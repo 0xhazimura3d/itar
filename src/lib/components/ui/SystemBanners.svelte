@@ -12,85 +12,86 @@
 </script>
 
 {#if editor.hasPendingUpdate && !editor.updateBannerDismissed && editor.updateInfo}
-  <div class="px-4 py-1.5 bg-[#171d2c] border-b border-amber-400/35 text-zinc-100 text-xs flex flex-wrap items-center justify-between gap-2 shrink-0 z-40">
+  <div class="px-4 py-2 bg-[#19191b] border-b border-[#ededed]/[0.08] text-[#ededed] text-xs flex flex-wrap items-center justify-between gap-2 shrink-0 z-40">
     <div class="flex items-center gap-2 min-w-0">
-      <ArrowUpCircle class="w-4 h-4 text-amber-300 shrink-0" />
+      <ArrowUpCircle class="w-4 h-4 text-[#f0be2e] shrink-0" strokeWidth={1.6} />
       <span class="truncate">
-        <strong class="text-amber-200">Update available:</strong>
-        Itar <span class="mono-num font-semibold text-white">v{editor.updateInfo.latestVersion}</span>
-        <span class="text-zinc-400">(current v{editor.updateInfo.currentVersion})</span>
+        <span class="font-medium text-[#ededed]">Update available</span>
+        <span class="text-[#85858b] mx-1">·</span>
+        <span class="mono-num text-[#ededed]">v{editor.updateInfo.latestVersion}</span>
+        <span class="text-[#85858b] ml-1">(current v{editor.updateInfo.currentVersion})</span>
       </span>
     </div>
     <div class="flex items-center gap-2 shrink-0">
       <button
         type="button"
-        class="px-2.5 py-1 rounded-md bg-amber-400 hover:bg-amber-300 text-zinc-950 font-semibold text-[11px] transition cursor-pointer"
+        class="h-7 px-3 rounded-md bg-[#f0be2e] hover:bg-[#f5cd54] text-[#0f0f10] font-medium text-xs transition-colors duration-150 cursor-pointer"
         onclick={() => (editor.updateModalOpen = true)}
       >
-        What’s New &amp; Update
+        Review update
       </button>
       <button
         type="button"
-        class="px-2 py-1 rounded-md bg-white/6 hover:bg-white/12 text-zinc-300 text-[11px] transition cursor-pointer"
+        class="h-7 px-2.5 rounded-md bg-[#232325] hover:bg-[#2b2b2e] border border-[#ededed]/[0.08] text-[#a1a1a6] hover:text-[#ededed] text-xs transition-colors duration-150 cursor-pointer"
         onclick={() => editor.skipCurrentUpdate()}
       >
         Skip
       </button>
       <button
         type="button"
-        class="p-0.5 hover:bg-white/10 rounded text-zinc-400 hover:text-white cursor-pointer"
+        class="w-7 h-7 flex items-center justify-center hover:bg-[#232325] rounded-md text-[#85858b] hover:text-[#ededed] transition-colors duration-150 cursor-pointer"
         onclick={() => (editor.updateBannerDismissed = true)}
         title="Remind me later"
       >
-        <X class="w-3.5 h-3.5" />
+        <X class="w-3.5 h-3.5" strokeWidth={1.6} />
       </button>
     </div>
   </div>
 {/if}
 
 {#if missingFfmpeg}
-  <div class="px-4 py-1.5 bg-amber-950/90 border-b border-amber-500/40 text-amber-100 text-xs flex flex-wrap items-center justify-between gap-2 shrink-0 z-40">
+  <div class="px-4 py-2 bg-[#1c1914] border-b border-[#f0be2e]/25 text-[#ededed] text-xs flex flex-wrap items-center justify-between gap-2 shrink-0 z-40">
     <div class="flex items-center gap-2 min-w-0">
-      <AlertTriangle class="w-4 h-4 text-amber-400 shrink-0" />
-      <span>
-        <strong>FFmpeg / FFprobe not found.</strong>
+      <AlertTriangle class="w-4 h-4 text-[#f0be2e] shrink-0" strokeWidth={1.6} />
+      <span class="text-[#a1a1a6]">
+        <span class="font-medium text-[#ededed]">FFmpeg not found.</span>
         Video previews, waveforms, and MP4 export require FFmpeg. Install via
-        <code class="px-1.5 py-0.5 rounded bg-black/40 text-amber-200 mono-num">sudo apt/dnf install ffmpeg</code>
-        (Linux) or
-        <code class="px-1.5 py-0.5 rounded bg-black/40 text-amber-200 mono-num">winget install Gyan.FFmpeg</code>
-        (Windows), then click Re-check.
+        <code class="px-1.5 py-0.5 rounded bg-[#0f0f10] border border-[#ededed]/[0.08] text-[#ededed] mono-num">sudo apt/dnf install ffmpeg</code>
+        or
+        <code class="px-1.5 py-0.5 rounded bg-[#0f0f10] border border-[#ededed]/[0.08] text-[#ededed] mono-num">winget install Gyan.FFmpeg</code>.
       </span>
     </div>
-    <div class="flex items-center gap-1.5 shrink-0">
+    <div class="flex items-center gap-2 shrink-0">
       <button
-        class="px-2 py-0.5 rounded bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/40 text-amber-200 text-[11px] font-medium flex items-center gap-1 cursor-pointer"
+        class="h-7 px-2.5 rounded-md bg-[#232325] hover:bg-[#2b2b2e] border border-[#ededed]/[0.1] text-[#ededed] text-xs font-medium flex items-center gap-1.5 transition-colors duration-150 cursor-pointer"
         onclick={() => editor.checkSystemDependencies()}
       >
-        <RefreshCw class="w-3 h-3" />
+        <RefreshCw class="w-3.5 h-3.5 text-[#a1a1a6]" strokeWidth={1.6} />
         <span>Re-check</span>
       </button>
       <button
-        class="p-0.5 hover:bg-white/10 rounded cursor-pointer text-amber-300"
+        class="w-7 h-7 flex items-center justify-center hover:bg-[#232325] rounded-md cursor-pointer text-[#85858b] hover:text-[#ededed] transition-colors duration-150"
         onclick={() => (editor.dependencyBannerDismissed = true)}
         title="Dismiss"
       >
-        <X class="w-3.5 h-3.5" />
+        <X class="w-3.5 h-3.5" strokeWidth={1.6} />
       </button>
     </div>
   </div>
 {/if}
 
 {#if editor.errorMessage}
-  <div class="px-4 py-1.5 bg-rose-950/90 border-b border-rose-500/40 text-rose-200 text-xs flex items-center justify-between shrink-0 z-40">
-    <div class="flex items-center gap-2">
-      <AlertCircle class="w-4 h-4 text-rose-400 shrink-0" />
-      <span>{editor.errorMessage}</span>
+  <div class="px-4 py-2 bg-[#1f1516] border-b border-[#e5484d]/30 text-[#ededed] text-xs flex items-center justify-between gap-2 shrink-0 z-40">
+    <div class="flex items-center gap-2 min-w-0">
+      <AlertCircle class="w-4 h-4 text-[#e5484d] shrink-0" strokeWidth={1.6} />
+      <span class="truncate text-[#ededed]">{editor.errorMessage}</span>
     </div>
     <button
-      class="p-0.5 hover:bg-white/10 rounded cursor-pointer"
+      class="w-7 h-7 flex items-center justify-center hover:bg-[#ededed]/[0.08] rounded-md text-[#a1a1a6] hover:text-[#ededed] transition-colors duration-150 cursor-pointer shrink-0"
       onclick={() => (editor.errorMessage = null)}
+      title="Dismiss"
     >
-      <X class="w-3.5 h-3.5" />
+      <X class="w-3.5 h-3.5" strokeWidth={1.6} />
     </button>
   </div>
 {/if}
