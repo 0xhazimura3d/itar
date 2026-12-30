@@ -176,15 +176,14 @@
   ];
 
   const PLACEMENT_ROWS: Array<{
-    key: "badgePlacement" | "subtitlePlacement" | "logoPlacement";
+    key: "badgePlacement" | "subtitlePlacement";
     label: string;
   }> = [
     { key: "badgePlacement", label: "Badge Pill" },
-    { key: "subtitlePlacement", label: "Subtitle / Hook" },
-    { key: "logoPlacement", label: "Brand Logo" }
+    { key: "subtitlePlacement", label: "Subtitle / Hook" }
   ];
 
-  function placementOptions(key: (typeof PLACEMENT_ROWS)[number]["key"]): SelectOption[] {
+  function placementOptions(key: "badgePlacement" | "subtitlePlacement" | "logoPlacement"): SelectOption[] {
     return PLACEMENT_ANCHOR_OPTIONS.map((o) =>
       o.value === "block"
         ? { ...o, label: key === "logoPlacement" ? "Profile default" : "In text lockup" }
@@ -1366,6 +1365,42 @@
                 editor.updateThumbnail({ showLogo: (e.currentTarget as HTMLInputElement).checked })}
             />
           </label>
+          {#if thumb.showLogo}
+            <div class="p-2 rounded-md bg-black/25 border border-white/8 space-y-1.5">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[11px] text-zinc-300 shrink-0">Logo Position</span>
+                <Select
+                  size="xs"
+                  class="w-36 shrink-0"
+                  value={thumb.logoPlacement.anchor}
+                  options={placementOptions("logoPlacement")}
+                  onchange={(v) => setPlacement("logoPlacement", { anchor: v })}
+                />
+              </div>
+              {#if thumb.logoPlacement.anchor !== "block"}
+                <div class="grid grid-cols-2 gap-2">
+                  <NumberInput
+                    label="Offset X"
+                    unit="px"
+                    min={-900}
+                    max={900}
+                    step={5}
+                    value={Math.round(thumb.logoPlacement.offsetX)}
+                    onchange={(v) => setPlacement("logoPlacement", { offsetX: v })}
+                  />
+                  <NumberInput
+                    label="Offset Y"
+                    unit="px"
+                    min={-900}
+                    max={900}
+                    step={5}
+                    value={Math.round(thumb.logoPlacement.offsetY)}
+                    onchange={(v) => setPlacement("logoPlacement", { offsetY: v })}
+                  />
+                </div>
+              {/if}
+            </div>
+          {/if}
           <label class="flex items-center justify-between cursor-pointer">
             <span class="text-zinc-300">Accent Frame Border</span>
             <input
