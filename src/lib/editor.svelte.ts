@@ -11,7 +11,11 @@ import {
   hasSceneBgmOverride,
   type BgmSpan
 } from "./bgm";
-import { normalizeProfile, prepareProfileForSave } from "./profileModel";
+import {
+  createSamplePosterThumbnailPreset,
+  normalizeProfile,
+  prepareProfileForSave
+} from "./profileModel";
 import {
   bootstrapScenesFromCaptions,
   buildTimedWords,
@@ -27,6 +31,7 @@ import type {
   ExportProgress,
   LoadedEpisode,
   MediaProbe,
+  PersistentTitleConfig,
   SceneItem,
   SceneProps,
   SceneType,
@@ -1814,7 +1819,41 @@ class EditorStore {
     if (patch.bgMediaFile && isVideoFilename(patch.bgMediaFile)) {
       void this.ensureVideoPreview(patch.bgMediaFile);
     }
+    if (patch.cardImageFile && isVideoFilename(patch.cardImageFile)) {
+      void this.ensureVideoPreview(patch.cardImageFile);
+    }
     this.markDirty();
+  }
+
+  applySamplePosterCover() {
+    if (!this.storyboard) return;
+    const preset = createSamplePosterThumbnailPreset(this.storyboard.format);
+    this.updateThumbnail(preset, true);
+    this.isPlaying = false;
+    this.previewingThumbnail = true;
+    this.statusMessage = "Applied Crimson Poster Card cover preset";
+  }
+
+  updatePersistentTitle(patch: Partial<PersistentTitleConfig>, recordHistory = true) {
+    if (!this.storyboard) return;
+    if (recordHistory) this.pushHistory();
+    const prev = this.storyboard.meta?.persistentTitle ?? {};
+    const next: PersistentTitleConfig = { ...prev, ...patch };
+    this.storyboard.meta = {
+      ...(this.storyboard.meta || {}),
+      persistentTitle: next
+    };
+    this.markDirty();
+  }
+
+  resetPersistentTitle() {
+    if (!this.storyboard) return;
+    this.pushHistory();
+    const nextMeta = { ...(this.storyboard.meta || {}) };
+    delete nextMeta.persistentTitle;
+    this.storyboard.meta = nextMeta;
+    this.markDirty();
+    this.statusMessage = "Reset persistent title to profile defaults";
   }
 
   setCoverFrame0(enabled: boolean) {

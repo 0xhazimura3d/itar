@@ -113,10 +113,92 @@ export interface ProfileCornerTagConfig {
   opacity: number; // 0.1..1
 }
 
+export type PersistentTitlePosition =
+  | "below-logo"
+  | "top-center"
+  | "bottom-center"
+  | "top-left"
+  | "top-right";
+
+export interface PersistentTitleConfig {
+  enabled?: boolean;
+  /** Optional override text; when blank, inherits episode cover/series title */
+  text?: string;
+  fontFamily?: string;
+  fontWeight?: number;
+  fontSize9x16?: number;
+  fontSize16x9?: number;
+  color?: string;
+  strokeColor?: string;
+  strokeWidth?: number;
+  shadowOpacity?: number;
+  glowColor?: string;
+  glowBlur?: number;
+  position?: PersistentTitlePosition;
+  offsetX?: number;
+  offsetY?: number;
+  opacity?: number;
+  showAccentLine?: boolean;
+  accentLineColor?: string;
+  maxWidthPct?: number;
+}
+
 export interface ProfileHudConfig {
   logo: BrandLogoConfig;
   progressBar: ProfileProgressBarConfig;
   cornerTag: ProfileCornerTagConfig;
+  persistentTitle?: PersistentTitleConfig;
+}
+
+export type SocialPlatformId =
+  | "youtube"
+  | "tiktok"
+  | "instagram"
+  | "x"
+  | "facebook"
+  | "telegram"
+  | "whatsapp"
+  | "snapchat"
+  | "threads"
+  | "linkedin"
+  | "reddit"
+  | "discord"
+  | "twitch"
+  | "spotify"
+  | "website"
+  | "podcast";
+
+export type SocialIconStyle =
+  | "brand-circle"
+  | "brand-rounded"
+  | "glass-circle"
+  | "outline-circle"
+  | "solid-accent"
+  | "monochrome-clean"
+  | "pill-handle";
+
+export type SocialIconAnimation = "stagger-pop" | "slide-up" | "fade" | "none";
+export type SocialIconLayout = "row" | "grid-2" | "stacked";
+
+export interface OutroSocialItem {
+  platform: SocialPlatformId;
+  handle?: string;
+}
+
+export interface OutroSocialConfig {
+  enabled: boolean;
+  items: OutroSocialItem[];
+  style: SocialIconStyle;
+  layout: SocialIconLayout;
+  animation: SocialIconAnimation;
+  sizePx: number;
+  gapPx: number;
+  showHandles: boolean;
+  sharedHandle?: string;
+  headerText?: string;
+  color?: string;
+  offsetY?: number;
+  delaySec?: number;
 }
 
 export type ProfileOutroMode = "none" | "logo-cta" | "builtin-montasiron";
@@ -131,6 +213,7 @@ export interface ProfileOutroConfig {
   ctaText?: string;
   showHandle: boolean;
   showTagline: boolean;
+  socials?: OutroSocialConfig;
 }
 
 export interface ProfileMotionConfig {
@@ -443,6 +526,7 @@ export interface ThumbnailElementPlacement {
 }
 export type ThumbnailLayout =
   | "cinematic"
+  | "poster-card"
   | "editorial-box"
   | "magazine-bottom"
   | "evidence-dossier"
@@ -450,6 +534,8 @@ export type ThumbnailLayout =
   | "breaking-banner"
   | "split-card"
   | "minimal-top";
+export type ThumbnailCardFrameStyle = "torn-paper" | "polaroid" | "clean-rounded" | "none";
+export type ThumbnailCardAspect = "16:10" | "4:3" | "16:9" | "1:1";
 export type ThumbnailPositionY = "top" | "center" | "bottom";
 export type ThumbnailAlign = "center" | "right" | "left";
 export type ThumbnailHighlightStyle = "text-color" | "marker-pill" | "underline";
@@ -510,6 +596,31 @@ export interface ThumbnailConfig {
   shadowStrength?: number;
   titleGlowColor?: string;
   titleGlowBlur?: number;
+  /** Vertical gradient fill on cover title letters (e.g. luminous gold-to-amber) */
+  titleGradientEnabled?: boolean;
+  titleGradientTop?: string;
+  titleGradientBottom?: string;
+  /** Tapered accent divider line between headline and subtitle */
+  showDivider?: boolean;
+  dividerColor?: string;
+  dividerWidthPct?: number;
+  /** Subtle vertical light streaks & floating dust particles over background */
+  bgAtmosphere?: boolean;
+  bgAtmosphereOpacity?: number;
+  /** Featured inset photo card settings (for poster-card layout) */
+  cardImageFile?: string;
+  cardFrameStyle?: ThumbnailCardFrameStyle;
+  cardTapeEnabled?: boolean;
+  cardTapeColor?: string;
+  cardBorderColor?: string;
+  cardTiltDeg?: number;
+  cardWidthPct?: number;
+  cardAspect?: ThumbnailCardAspect;
+  cardOffsetY?: number;
+  cardImageScale?: number;
+  cardImageCropX?: number;
+  cardImageCropY?: number;
+  cardGrayscale?: boolean;
   titleBoxEnabled?: boolean;
   titleBoxColor?: string;
   titleBoxOpacity?: number;
@@ -535,6 +646,7 @@ export interface EpisodeMeta {
   brandTitle?: string;
   brandSubtitle?: string;
   thumbnail?: ThumbnailConfig;
+  persistentTitle?: PersistentTitleConfig;
 }
 
 export interface EpisodeSettings {

@@ -526,17 +526,39 @@
         isExport: true
       };
 
-      // Preload custom thumbnail media if Cover Frame 0 uses custom media
+      // Preload custom thumbnail media & poster-card image if Cover Frame 0 is enabled
       let preloadedThumbImg: HTMLImageElement | null = null;
+      let preloadedThumbCardImg: HTMLImageElement | null = null;
       if (shouldRenderThumbnail(renderData, 0)) {
         const thumbCfg = resolveThumbnailConfig(sb, prof, Boolean(editor.showCoverFrame0));
-        if (thumbCfg.bgMode === "media" && thumbCfg.bgMediaFile) {
+        if (thumbCfg.bgMode === "image" && thumbCfg.bgImageFile) {
+          const absThumb = editor.resolveVisualPath(thumbCfg.bgImageFile);
+          if (absThumb) {
+            preloadedThumbImg = await exportCache.ensureImageLoaded(editor.fileUrl(absThumb));
+          }
+        } else if (thumbCfg.bgMode === "media" && thumbCfg.bgMediaFile) {
           const absThumb = editor.resolveVisualPath(thumbCfg.bgMediaFile);
           if (absThumb && isVideoFilename(thumbCfg.bgMediaFile)) {
             const vfUrl = videoFrameUrl(serverPort, absThumb, thumbCfg.bgVideoTimeSec, outW);
             preloadedThumbImg = await exportCache.ensureImageLoaded(vfUrl);
           } else if (absThumb) {
             preloadedThumbImg = await exportCache.ensureImageLoaded(editor.fileUrl(absThumb));
+          }
+        }
+
+        if (thumbCfg.layout === "poster-card") {
+          const cardFile =
+            thumbCfg.cardImageFile.trim() ||
+            sb.scenes.find((s) => Boolean(s.mediaFile))?.mediaFile ||
+            "";
+          if (cardFile) {
+            const absCard = editor.resolveVisualPath(cardFile);
+            if (absCard && isVideoFilename(cardFile)) {
+              const vfUrl = videoFrameUrl(serverPort, absCard, thumbCfg.bgVideoTimeSec, outW);
+              preloadedThumbCardImg = await exportCache.ensureImageLoaded(vfUrl);
+            } else if (absCard) {
+              preloadedThumbCardImg = await exportCache.ensureImageLoaded(editor.fileUrl(absCard));
+            }
           }
         }
       }
@@ -623,6 +645,7 @@
           renderData.overrideVideoImages = perSceneFrames;
           renderData.overrideVideoImage = null;
           renderData.overrideThumbnailImage = t < 0.04 ? preloadedThumbImg : null;
+          renderData.overrideThumbnailCardImage = t < 0.04 ? preloadedThumbCardImg : null;
           renderFrame(ctx, renderData, t, exportCache);
           ctx.restore();
 

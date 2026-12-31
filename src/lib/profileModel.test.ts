@@ -1,13 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import {
   createProfileFromRecipe,
+  createSamplePosterThumbnailPreset,
   DEFAULT_EVIDENCE_WALL_CONFIG,
   normalizeProfile,
   prepareProfileForSave,
   PROFILE_SCHEMA_VERSION,
   PROFILE_STARTER_RECIPES
 } from "./profileModel";
+import { resolvePersistentTitleConfig } from "./renderer/canvasRenderer";
 import { computeEvidenceWallLayout, computeWallCamera } from "./renderer/evidenceWallRenderer";
+import { SOCIAL_PLATFORM_MAP, SOCIAL_PLATFORMS } from "./renderer/socialIcons";
 import { resolveThumbnailConfig } from "./renderer/thumbnailRenderer";
 import { bootstrapScenesFromCaptions } from "./srt";
 import type { BrandProfile, SceneItem, Storyboard } from "./types";
@@ -195,5 +198,146 @@ describe("v2 Composable Profile Model & Migration", () => {
     const outroCam = computeWallCamera(nodes, scenes, 10.5, 1080, 1920, wallCfg, true);
     expect(outroCam.isOutroOverview).toBe(true);
     expect(outroCam.zoom).toBeLessThan(0.75);
+  });
+
+  test("persistent video title inherits profile defaults and respects episode size/color overrides", () => {
+    const profile = createProfileFromRecipe("cinematic-shorts", "shorts", "Shorts");
+    expect(profile.hud?.persistentTitle?.enabled).toBe(false);
+    profile.hud!.persistentTitle = {
+      ...profile.hud!.persistentTitle,
+      enabled: true,
+      fontSize9x16: 58,
+      fontSize16x9: 42,
+      color: "#FFD639"
+    };
+
+    const sb: Storyboard = {
+      schemaVersion: 1,
+      episodeId: "002_pt",
+      slug: "pt",
+      createdAt: "2026-12-31",
+      format: "9x16",
+      profileId: profile.id,
+      fps: 30,
+      duration: 12,
+      meta: {
+        seriesTitle: "حكم العيش في الغرب",
+        persistentTitle: {
+          fontSize9x16: 72,
+          color: "#FFAA22"
+        }
+      },
+      settings: {
+        showSafeZones: false,
+        enableCaptions: true,
+        enableBgm: false,
+        enableSfx: false,
+        bgmFile: "",
+        bgmVolume: 0.2,
+        sfxVolume: 0.35
+      },
+      scenes: [],
+      captions: []
+    };
+
+    const resolved = resolvePersistentTitleConfig(sb, profile);
+    expect(resolved.enabled).toBe(true);
+    expect(resolved.text).toBe("حكم العيش في الغرب");
+    expect(resolved.fontSize).toBe(72);
+    expect(resolved.color).toBe("#FFAA22");
+
+    // 16:9 picks fontSize16x9 from profile when not overridden per episode
+    const resolved16x9 = resolvePersistentTitleConfig({ ...sb, format: "16x9" }, profile);
+    expect(resolved16x9.fontSize).toBe(42);
+  });
+
+  test("outro social media icons normalize cleanly with rich platform catalog", () => {
+    expect(SOCIAL_PLATFORMS.length).toBeGreaterThanOrEqual(16);
+    for (const sp of SOCIAL_PLATFORMS) {
+      expect(SOCIAL_PLATFORM_MAP[sp.id]).toBe(sp);
+      expect(sp.paths.length).toBeGreaterThan(0);
+    }
+
+    const profile = normalizeProfile({
+      id: "social-test",
+      name: "Social Test",
+      outro: {
+        mode: "builtin-montasiron",
+        autoAppend: true,
+        durationSec: 3.5,
+        transparentBg: true,
+        dimOpacity: 0.5,
+        blurPx: 4,
+        showHandle: true,
+        showTagline: true,
+        socials: {
+          enabled: true,
+          items: [
+            { platform: "youtube", handle: "@muntasirun" },
+            { platform: "telegram" }
+          ],
+          style: "pill-handle",
+          layout: "grid-2",
+          animation: "stagger-pop",
+          sizePx: 64,
+          gapPx: 24,
+          showHandles: true,
+          headerText: "تابعونا على"
+        }
+      }
+    });
+
+    expect(profile.outro?.socials?.enabled).toBe(true);
+    expect(profile.outro?.socials?.items.length).toBe(2);
+    expect(profile.outro?.socials?.style).toBe("pill-handle");
+    expect(profile.outro?.socials?.headerText).toBe("تابعونا على");
+  });
+
+  test("poster-card sample cover preset resolves crimson/gold/torn-card defaults and stays configurable", () => {
+    const profile = createProfileFromRecipe("cinematic-shorts", "poster", "Poster");
+    const preset = createSamplePosterThumbnailPreset("9x16");
+    const sb: Storyboard = {
+      schemaVersion: 1,
+      episodeId: "003_cover",
+      slug: "cover",
+      createdAt: "2026-12-31",
+      format: "9x16",
+      profileId: profile.id,
+      fps: 30,
+      duration: 10,
+      meta: {
+        seriesTitle: "حكم العيش\nفي الغرب",
+        thumbnail: {
+          ...preset,
+          subtitle: "الجزء الأول",
+          cardTiltDeg: -2.5,
+          cardTapeEnabled: false
+        }
+      },
+      settings: {
+        showSafeZones: false,
+        enableCaptions: true,
+        enableBgm: false,
+        enableSfx: false,
+        bgmFile: "",
+        bgmVolume: 0.2,
+        sfxVolume: 0.35
+      },
+      scenes: [],
+      captions: []
+    };
+
+    const resolved = resolveThumbnailConfig(sb, profile, true);
+    expect(resolved.layout).toBe("poster-card");
+    expect(resolved.bgMode).toBe("gradient");
+    expect(resolved.bgGradientType).toBe("radial");
+    expect(resolved.bgAtmosphere).toBe(true);
+    expect(resolved.titleGradientEnabled).toBe(true);
+    expect(resolved.showDivider).toBe(true);
+    expect(resolved.cardFrameStyle).toBe("torn-paper");
+    // Custom episode overrides take precedence
+    expect(resolved.cardTiltDeg).toBe(-2.5);
+    expect(resolved.cardTapeEnabled).toBe(false);
+    expect(resolved.subtitle).toBe("الجزء الأول");
   });
 });

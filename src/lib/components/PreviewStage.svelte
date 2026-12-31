@@ -65,7 +65,8 @@
   function buildRenderData(
     overrideVideoImage?: HTMLImageElement | null,
     overrideThumbnailImage?: HTMLImageElement | null,
-    forceThumb?: boolean
+    forceThumb?: boolean,
+    overrideThumbnailCardImage?: HTMLImageElement | null
   ): RenderContextData | null {
     if (!editor.storyboard) return null;
     const { width, height, fps } = editor.canvasSize;
@@ -93,16 +94,21 @@
       showCoverFrame0: editor.showCoverFrame0,
       forceThumbnailPreview: forceThumb ?? editor.previewingThumbnail,
       overrideThumbnailImage: overrideThumbnailImage ?? null,
+      overrideThumbnailCardImage: overrideThumbnailCardImage ?? null,
       isExport: false,
       overrideVideoImage: overrideVideoImage ?? null
     };
   }
 
-  // Ensure any active video scene (including custom thumbnail video) has its cached JPEG filmstrip ready
+  // Ensure any active video scene (including custom thumbnail/card video) has its cached JPEG filmstrip ready
   $effect(() => {
     const thumbBgFile = editor.storyboard?.meta?.thumbnail?.bgMediaFile;
     if (thumbBgFile && isVideoFilename(thumbBgFile)) {
       void editor.ensureVideoPreview(thumbBgFile);
+    }
+    const cardFile = editor.storyboard?.meta?.thumbnail?.cardImageFile;
+    if (cardFile && isVideoFilename(cardFile)) {
+      void editor.ensureVideoPreview(cardFile);
     }
     const activeScene = editor.activeSceneAtPlayhead;
     if (activeScene?.mediaFile && isVideoFilename(activeScene.mediaFile)) {
@@ -143,6 +149,7 @@
     void editor.storyboard?.meta?.brandTitle;
     void editor.storyboard?.meta?.brandSubtitle;
     void JSON.stringify(editor.storyboard?.meta?.thumbnail);
+    void JSON.stringify(editor.storyboard?.meta?.persistentTitle);
     void JSON.stringify(editor.storyboard?.scenes);
     void JSON.stringify(editor.storyboard?.captions);
     void JSON.stringify(editor.activeProfile);
@@ -667,6 +674,7 @@
 
       let overrideVidImg: HTMLImageElement | null = null;
       let overrideThumbImg: HTMLImageElement | null = null;
+      let overrideCardImg: HTMLImageElement | null = null;
 
       if (thumbCfg.bgMode === "image" && thumbCfg.bgImageFile) {
         const absPath = editor.resolveVisualPath(thumbCfg.bgImageFile);
@@ -699,7 +707,28 @@
         }
       }
 
-      const data = buildRenderData(overrideVidImg, overrideThumbImg, true);
+      if (thumbCfg.layout === "poster-card") {
+        const cardFile =
+          thumbCfg.cardImageFile.trim() ||
+          editor.storyboard.scenes.find((s) => Boolean(s.mediaFile))?.mediaFile ||
+          "";
+        if (cardFile) {
+          const absCard = editor.resolveVisualPath(cardFile);
+          if (absCard && isVideoFilename(cardFile) && editor.workspace) {
+            const vfUrl = videoFrameUrl(
+              editor.workspace.serverPort,
+              absCard,
+              thumbCfg.bgVideoTimeSec,
+              editor.canvasSize.width
+            );
+            overrideCardImg = await mediaCache.ensureImageLoaded(vfUrl);
+          } else if (absCard) {
+            overrideCardImg = await mediaCache.ensureImageLoaded(editor.fileUrl(absCard));
+          }
+        }
+      }
+
+      const data = buildRenderData(overrideVidImg, overrideThumbImg, true, overrideCardImg);
       if (!data) return;
       const off = document.createElement("canvas");
       off.width = data.width;

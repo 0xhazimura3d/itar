@@ -27,6 +27,8 @@ import {
   resolveThumbnailConfig,
   shouldRenderThumbnail
 } from "./thumbnailRenderer";
+import { drawOutroSocialIcons } from "./socialIcons";
+import type { PersistentTitlePosition } from "../types";
 
 export interface RenderContextData {
   storyboard: Storyboard;
@@ -51,6 +53,8 @@ export interface RenderContextData {
   forceThumbnailPreview?: boolean;
   /** Pre-decoded image for thumbnail background video during export / PNG snapshot */
   overrideThumbnailImage?: HTMLImageElement | null;
+  /** Pre-decoded image for poster-card cover inset image during export / PNG snapshot */
+  overrideThumbnailCardImage?: HTMLImageElement | null;
   isExport?: boolean;
   /** FFmpeg-decoded video frame image for 100% reliable Canvas2D drawing (export / snapshot) */
   overrideVideoImage?: HTMLImageElement | null;
@@ -3357,13 +3361,14 @@ function drawGenericBrandOutro(
   data: RenderContextData,
   cache: MediaCache,
   localSec: number
-) {
+): number {
   const { width, height, profile, storyboard } = data;
   const isPortrait = storyboard.format === "9x16";
   const outro = profile.outro;
   const accent = profile.color.accentPrimary || "#F5C518";
   const ink = profile.color.inkOnDark || "#FAF4E8";
   const muted = profile.color.inkOnDarkSecondary || "#D8CFC0";
+  const hasSocials = Boolean(outro?.socials?.enabled && (outro.socials.items?.length ?? 0) > 0);
 
   const logoP = easeOutCubic(clamp(localSec / 0.52, 0, 1));
   const titleP = easeOutCubic(clamp((localSec - 0.2) / 0.52, 0, 1));
@@ -3400,7 +3405,7 @@ function drawGenericBrandOutro(
   const cta = (outro?.ctaText || "").trim();
 
   const cx = width / 2;
-  let cursorY = height * (isPortrait ? 0.42 : 0.36);
+  let cursorY = height * (hasSocials ? (isPortrait ? 0.34 : 0.28) : isPortrait ? 0.42 : 0.36);
 
   // 1. Custom Logo Mark (if configured)
   if (customLogoImg) {
@@ -3478,7 +3483,12 @@ function drawGenericBrandOutro(
     ctx.textAlign = "center";
     fillTextCenteredY(ctx, badgeLine, cx, py + 1, pillFontSize);
     ctx.restore();
+    cursorY += pillH * 0.72 + (isPortrait ? 44 : 32);
+  } else {
+    cursorY += isPortrait ? 24 : 18;
   }
+
+  return cursorY;
 }
 
 function drawHudProgressBar(
@@ -3509,6 +3519,217 @@ function drawHudProgressBar(
   ctx.fillStyle = pb?.color || profile.color.accentPrimary || "#F5C518";
   drawRoundedRect(ctx, fillX, barY, fillW, barH, barH / 2);
   ctx.fill();
+  ctx.restore();
+}
+
+export interface ResolvedPersistentTitleConfig {
+  enabled: boolean;
+  text: string;
+  fontFamily: string;
+  fontWeight: number;
+  fontSize9x16: number;
+  fontSize16x9: number;
+  fontSize: number;
+  color: string;
+  strokeColor: string;
+  strokeWidth: number;
+  shadowOpacity: number;
+  glowColor: string;
+  glowBlur: number;
+  position: PersistentTitlePosition;
+  offsetX: number;
+  offsetY: number;
+  opacity: number;
+  showAccentLine: boolean;
+  accentLineColor: string;
+  maxWidthPct: number;
+}
+
+export function resolvePersistentTitleConfig(
+  storyboard: Storyboard,
+  profile: BrandProfile
+): ResolvedPersistentTitleConfig {
+  const isPortrait = storyboard.format === "9x16";
+  const profPt = profile.hud?.persistentTitle;
+  const epPt = storyboard.meta?.persistentTitle;
+
+  const enabled = epPt?.enabled ?? profPt?.enabled ?? false;
+  const fallbackTitle = (
+    storyboard.meta?.thumbnail?.title ||
+    storyboard.meta?.seriesTitle ||
+    ""
+  ).trim();
+  const text = (epPt?.text?.trim() || profPt?.text?.trim() || fallbackTitle).trim();
+  const fontFamily =
+    epPt?.fontFamily?.trim() ||
+    profPt?.fontFamily?.trim() ||
+    profile.typography?.displayAr ||
+    profile.typography?.bodyUi ||
+    "Cairo";
+  const fontWeight = clamp(epPt?.fontWeight ?? profPt?.fontWeight ?? 800, 400, 900);
+  const fontSize9x16 = clamp(epPt?.fontSize9x16 ?? profPt?.fontSize9x16 ?? 54, 18, 140);
+  const fontSize16x9 = clamp(epPt?.fontSize16x9 ?? profPt?.fontSize16x9 ?? 40, 16, 110);
+  const color =
+    epPt?.color?.trim() ||
+    profPt?.color?.trim() ||
+    profile.color.accentPrimary ||
+    "#FFD639";
+  const strokeColor = epPt?.strokeColor?.trim() || profPt?.strokeColor?.trim() || "#0C0C0B";
+  const strokeWidth = clamp(epPt?.strokeWidth ?? profPt?.strokeWidth ?? 3, 0, 14);
+  const shadowOpacity = clamp(epPt?.shadowOpacity ?? profPt?.shadowOpacity ?? 0.82, 0, 1);
+  const glowColor = epPt?.glowColor?.trim() || profPt?.glowColor?.trim() || color;
+  const glowBlur = clamp(epPt?.glowBlur ?? profPt?.glowBlur ?? 12, 0, 48);
+  const position: PersistentTitlePosition = epPt?.position ?? profPt?.position ?? "below-logo";
+  const offsetX = clamp(epPt?.offsetX ?? profPt?.offsetX ?? 0, -500, 500);
+  const offsetY = clamp(epPt?.offsetY ?? profPt?.offsetY ?? 0, -600, 600);
+  const opacity = clamp(epPt?.opacity ?? profPt?.opacity ?? 1, 0.05, 1);
+  const showAccentLine = epPt?.showAccentLine ?? profPt?.showAccentLine ?? false;
+  const accentLineColor = epPt?.accentLineColor?.trim() || profPt?.accentLineColor?.trim() || color;
+  const maxWidthPct = clamp(epPt?.maxWidthPct ?? profPt?.maxWidthPct ?? 84, 30, 96);
+
+  return {
+    enabled,
+    text,
+    fontFamily,
+    fontWeight,
+    fontSize9x16,
+    fontSize16x9,
+    fontSize: isPortrait ? fontSize9x16 : fontSize16x9,
+    color,
+    strokeColor,
+    strokeWidth,
+    shadowOpacity,
+    glowColor,
+    glowBlur,
+    position,
+    offsetX,
+    offsetY,
+    opacity,
+    showAccentLine,
+    accentLineColor,
+    maxWidthPct
+  };
+}
+
+function drawHudPersistentTitle(
+  ctx: CanvasRenderingContext2D,
+  data: RenderContextData,
+  cache: MediaCache
+) {
+  const { width, height, profile, storyboard } = data;
+  const cfg = resolvePersistentTitleConfig(storyboard, profile);
+  if (!cfg.enabled || !cfg.text) return;
+
+  const isPortrait = storyboard.format === "9x16";
+  const fontSize = cfg.fontSize;
+  const maxW = Math.max(220, (width * cfg.maxWidthPct) / 100);
+  const marginX = isPortrait ? 64 : 84;
+  const rtl = isRtlText(cfg.text, profile.locale?.direction === "rtl" || isEpisodeRtl(storyboard));
+
+  ctx.save();
+  ctx.globalAlpha = cfg.opacity;
+  ctx.font = `${cfg.fontWeight} ${Math.round(fontSize)}px "${cfg.fontFamily}", "${profile.typography?.displayAr || "Cairo"}", "Tajawal", "Cairo", "Amiri", sans-serif`;
+  ctx.direction = rtl ? "rtl" : "ltr";
+
+  // Support explicit line breaks + automatic wrapping
+  const lines: string[] = [];
+  for (const para of cfg.text.split(/\r?\n/)) {
+    const wrapped = wrapTextLines(ctx, para, maxW);
+    lines.push(...wrapped);
+  }
+  if (lines.length === 0) {
+    ctx.restore();
+    return;
+  }
+
+  const lineH = fontSize * 1.24;
+  const totalH = lines.length * lineH;
+  const maxLineW = lines.reduce((m, l) => Math.max(m, ctx.measureText(l).width), 0);
+
+  let anchorX = width / 2;
+  let align: CanvasTextAlign = "center";
+  let topY = isPortrait ? 132 : 56;
+
+  if (cfg.position === "below-logo") {
+    const logoMode = profileLogoMode(profile);
+    const logoRect = logoMode !== "none" ? profileLogoRect(data, cache) : null;
+    if (logoRect && logoMode === "builtin-montasiron") {
+      // Built-in Montasiron visual ends cleanly around y = 1440 / 2048 (~0.705) inside its square viewBox
+      topY = logoRect.y + logoRect.h * 0.72 + (isPortrait ? 24 : 14);
+    } else if (logoRect && (profile.hud?.logo?.position ?? "top-center") === "top-center") {
+      topY = logoRect.y + logoRect.h + (isPortrait ? 26 : 16);
+    } else {
+      topY = isPortrait ? 148 : 58;
+    }
+  } else if (cfg.position === "top-center") {
+    topY = isPortrait ? 110 : 48;
+  } else if (cfg.position === "top-left") {
+    align = "left";
+    anchorX = marginX;
+    topY = isPortrait ? 110 : 48;
+  } else if (cfg.position === "top-right") {
+    align = "right";
+    anchorX = width - marginX;
+    topY = isPortrait ? 110 : 48;
+  } else if (cfg.position === "bottom-center") {
+    topY = height - (isPortrait ? 210 : 120) - totalH;
+  }
+
+  anchorX += cfg.offsetX;
+  topY += cfg.offsetY;
+
+  ctx.textAlign = align;
+  const baseOff = getAlphabeticBaselineOffset(ctx, fontSize);
+
+  for (let i = 0; i < lines.length; i++) {
+    const lineY = topY + i * lineH + lineH / 2;
+    const baselineY = lineY + baseOff;
+
+    if (cfg.strokeWidth > 0) {
+      ctx.save();
+      ctx.shadowColor = "transparent";
+      ctx.lineWidth = cfg.strokeWidth * 2;
+      ctx.lineJoin = "round";
+      ctx.strokeStyle = cfg.strokeColor;
+      strokeTextOnBaseline(ctx, lines[i], anchorX, baselineY);
+      ctx.restore();
+    }
+
+    ctx.save();
+    if (cfg.glowBlur > 0.5) {
+      ctx.shadowColor = cfg.glowColor;
+      ctx.shadowBlur = cfg.glowBlur;
+      ctx.shadowOffsetY = 0;
+    } else if (cfg.shadowOpacity > 0.01) {
+      ctx.shadowColor = `rgba(0, 0, 0, ${cfg.shadowOpacity.toFixed(2)})`;
+      ctx.shadowBlur = 18;
+      ctx.shadowOffsetY = 4;
+    }
+    ctx.fillStyle = cfg.color;
+    fillTextOnBaseline(ctx, lines[i], anchorX, baselineY);
+    ctx.restore();
+  }
+
+  if (cfg.showAccentLine) {
+    const lineW = Math.min(maxW, Math.max(120, maxLineW * 0.72));
+    const ly = topY + totalH + Math.round(fontSize * 0.22);
+    let lx = anchorX - lineW / 2;
+    if (align === "left") lx = anchorX;
+    else if (align === "right") lx = anchorX - lineW;
+    ctx.save();
+    const grad = ctx.createLinearGradient(lx, ly, lx + lineW, ly);
+    grad.addColorStop(0, "rgba(255, 255, 255, 0)");
+    grad.addColorStop(0.25, cfg.accentLineColor);
+    grad.addColorStop(0.5, cfg.accentLineColor);
+    grad.addColorStop(0.75, cfg.accentLineColor);
+    grad.addColorStop(1, "rgba(255, 255, 255, 0)");
+    ctx.fillStyle = grad;
+    ctx.shadowColor = cfg.accentLineColor;
+    ctx.shadowBlur = 10;
+    ctx.fillRect(lx, ly, lineW, Math.max(3, Math.round(fontSize * 0.07)));
+    ctx.restore();
+  }
+
   ctx.restore();
 }
 
@@ -3610,12 +3831,38 @@ function renderSingleScene(
       drawEvidenceBoardBackdrop(ctx, data, cache, true);
     }
 
+    const hasSocials = Boolean(
+      profile.outro?.socials?.enabled && (profile.outro.socials.items?.length ?? 0) > 0
+    );
     if (outroMode === "builtin-montasiron") {
+      const baseBox = Math.min(width, height);
+      const isPortrait = storyboard.format === "9x16";
+      const boxSize = hasSocials && !isPortrait ? baseBox * 0.86 : baseBox;
+      const offsetX = (width - boxSize) / 2;
+      const offsetY = hasSocials
+        ? isPortrait
+          ? (height - boxSize) / 2 - height * 0.06
+          : (height - boxSize) / 2 - height * 0.1
+        : (height - boxSize) / 2;
+
       drawMontasironBrandOutro(ctx, width, height, localSec, {
-        extendStringsToTop: true
+        extendStringsToTop: true,
+        boxSize,
+        offsetX,
+        offsetY
       });
+
+      if (hasSocials) {
+        // Subtitle sits around y=1420 in 2048-space; anchor social icons gracefully underneath
+        const subtitleBottomY = offsetY + boxSize * (1450 / 2048);
+        const socialAnchorY = subtitleBottomY + (isPortrait ? 86 : 44);
+        drawOutroSocialIcons(ctx, width, height, localSec, profile, storyboard, socialAnchorY, 1.35);
+      }
     } else if (outroMode === "logo-cta") {
-      drawGenericBrandOutro(ctx, data, cache, localSec);
+      const nextY = drawGenericBrandOutro(ctx, data, cache, localSec);
+      if (hasSocials) {
+        drawOutroSocialIcons(ctx, width, height, localSec, profile, storyboard, nextY, 0.9);
+      }
     }
   } else if (profile.framing?.mode === "evidence-wall") {
     drawEvidenceWallFrame(ctx, data, cache, timeSec, (s, t) =>
@@ -3830,6 +4077,7 @@ export function renderFrame(
     if (hasLogo) {
       drawProfileLogo(ctx, data, cache);
     }
+    drawHudPersistentTitle(ctx, data, cache);
     drawHudProgressBar(ctx, data, timeSec);
     drawHudCornerTag(ctx, data);
   }

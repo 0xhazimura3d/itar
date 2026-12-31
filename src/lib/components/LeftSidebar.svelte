@@ -41,15 +41,31 @@
     isWordHighlightEnabled
   } from "../captionStyle";
   import { editor, parseFontAssetInfo } from "../editor.svelte";
+  import { DEFAULT_OUTRO_SOCIALS_CONFIG } from "../profileModel";
+  import { resolvePersistentTitleConfig } from "../renderer/canvasRenderer";
   import { isVideoFilename } from "../renderer/mediaCache";
+  import {
+    SOCIAL_ANIMATION_OPTIONS,
+    SOCIAL_LAYOUT_OPTIONS,
+    SOCIAL_PLATFORMS,
+    SOCIAL_STYLE_OPTIONS
+  } from "../renderer/socialIcons";
   import { resolveThumbnailConfig } from "../renderer/thumbnailRenderer";
   import { formatTimecodeMs } from "../srt";
   import type {
     AssetFile,
     CaptionAnimationMode,
     CaptionHighlightMode,
+    OutroSocialConfig,
+    PersistentTitlePosition,
+    SocialIconAnimation,
+    SocialIconLayout,
+    SocialIconStyle,
+    SocialPlatformId,
     ThumbnailAlign,
     ThumbnailBgMode,
+    ThumbnailCardAspect,
+    ThumbnailCardFrameStyle,
     ThumbnailElementAnchor,
     ThumbnailGradientType,
     ThumbnailHighlightStyle,
@@ -88,6 +104,7 @@
 
   const THUMB_LAYOUT_OPTIONS: SelectOption[] = [
     { value: "cinematic", label: "Cinematic Full-Bleed" },
+    { value: "poster-card", label: "Crimson Poster Card (Sample)" },
     { value: "youtube-impact", label: "YouTube Impact Bold" },
     { value: "breaking-banner", label: "Breaking News Banner" },
     { value: "split-card", label: "Editorial Split Card" },
@@ -95,6 +112,28 @@
     { value: "editorial-box", label: "Editorial Framed Card" },
     { value: "magazine-bottom", label: "Magazine Accent Rail" },
     { value: "evidence-dossier", label: "Evidence Paper Strip" }
+  ];
+
+  const CARD_FRAME_OPTIONS: SelectOption[] = [
+    { value: "torn-paper", label: "Torn Paper (4-Sided)" },
+    { value: "polaroid", label: "Classic Polaroid" },
+    { value: "clean-rounded", label: "Clean Framed Card" },
+    { value: "none", label: "Borderless Rounded" }
+  ];
+
+  const CARD_ASPECT_OPTIONS: SelectOption[] = [
+    { value: "16:10", label: "16:10 (Poster Sample)" },
+    { value: "4:3", label: "4:3 (Classic Photo)" },
+    { value: "16:9", label: "16:9 (Widescreen)" },
+    { value: "1:1", label: "1:1 (Square)" }
+  ];
+
+  const PERSISTENT_TITLE_POS_OPTIONS: SelectOption[] = [
+    { value: "below-logo", label: "Below Top Logo" },
+    { value: "top-center", label: "Top Center" },
+    { value: "bottom-center", label: "Bottom Center" },
+    { value: "top-left", label: "Top Left" },
+    { value: "top-right", label: "Top Right" }
   ];
 
   const THUMB_SCRIM_OPTIONS: SelectOption[] = [
@@ -241,6 +280,42 @@
     if (!editor.storyboard) return null;
     return resolveThumbnailConfig(editor.storyboard, editor.activeProfile, editor.showCoverFrame0);
   });
+
+  let resolvedPersistentTitle = $derived.by(() => {
+    if (!editor.storyboard) return null;
+    return resolvePersistentTitleConfig(editor.storyboard, editor.activeProfile);
+  });
+
+  let cardMediaOptions = $derived<SelectOption[]>([
+    { value: "", label: "Auto (First Scene Media)" },
+    ...(editor.episode?.visualFiles ?? [])
+      .filter((f) => !f.name.toLowerCase().endsWith(".svg"))
+      .map((f) => ({ value: f.name, label: f.name }))
+  ]);
+
+  function mutateOutroSocials(fn: (s: OutroSocialConfig) => void) {
+    editor.mutateActiveProfile((p) => {
+      if (!p.outro) return;
+      if (!p.outro.socials) {
+        p.outro.socials = {
+          ...DEFAULT_OUTRO_SOCIALS_CONFIG,
+          items: DEFAULT_OUTRO_SOCIALS_CONFIG.items.map((it) => ({ ...it }))
+        };
+      }
+      fn(p.outro.socials);
+    });
+  }
+
+  function toggleOutroSocialPlatform(platform: SocialPlatformId) {
+    mutateOutroSocials((s) => {
+      const idx = s.items.findIndex((it) => it.platform === platform);
+      if (idx >= 0) {
+        s.items = s.items.filter((it) => it.platform !== platform);
+      } else {
+        s.items = [...s.items, { platform }];
+      }
+    });
+  }
 
   function toggleThumbHighlightWord(word: string) {
     if (!resolvedThumb) return;
@@ -1130,6 +1205,62 @@
             onchange={(e) => editor.setCoverFrame0((e.currentTarget as HTMLInputElement).checked)}
           />
         </label>
+
+        {#if resolvedPersistentTitle}
+          <div class="rounded-md bg-[#19191b] border border-[#ededed]/[0.08] px-2.5 py-2 space-y-2">
+            <label class="flex items-center justify-between cursor-pointer">
+              <span class="text-xs text-[#ededed]">Keep title visible during video</span>
+              <input
+                type="checkbox"
+                class="accent-[#f0be2e]"
+                checked={resolvedPersistentTitle.enabled}
+                onchange={(e) =>
+                  editor.updatePersistentTitle({ enabled: (e.currentTarget as HTMLInputElement).checked })}
+              />
+            </label>
+            {#if resolvedPersistentTitle.enabled && editor.storyboard}
+              {@const isPort = editor.storyboard.format === "9x16"}
+              <div class="grid grid-cols-2 gap-2 pt-1 border-t border-[#ededed]/[0.06] items-end">
+                <NumberInput
+                  label="Title size"
+                  unit="px"
+                  min={16}
+                  max={140}
+                  step={2}
+                  value={Math.round(resolvedPersistentTitle.fontSize)}
+                  onchange={(v) =>
+                    editor.updatePersistentTitle(
+                      isPort ? { fontSize9x16: v } : { fontSize16x9: v },
+                      false
+                    )}
+                />
+                <label class="space-y-1">
+                  <span class="text-[11px] text-[#a1a1a6] block">Title color</span>
+                  <input
+                    type="color"
+                    value={resolvedPersistentTitle.color.startsWith("#") ? resolvedPersistentTitle.color : "#FFD639"}
+                    oninput={(e) =>
+                      editor.updatePersistentTitle(
+                        { color: (e.currentTarget as HTMLInputElement).value },
+                        false
+                      )}
+                    class="w-full h-7 rounded bg-[#141415] border border-[#ededed]/[0.12] cursor-pointer"
+                  />
+                </label>
+              </div>
+            {/if}
+          </div>
+        {/if}
+
+        <button
+          type="button"
+          class="w-full h-8 px-2.5 rounded-md bg-[#232325] hover:bg-[#2b2b2e] border border-[#f0be2e]/35 text-[#f0be2e] text-xs font-medium flex items-center justify-center gap-1.5 transition-colors duration-150 cursor-pointer"
+          onclick={() => editor.applySamplePosterCover()}
+          title="Apply the Crimson & Gold Poster Card style from cover-sample.jpg (fully customizable)"
+        >
+          <Wand2 class="w-3.5 h-3.5" strokeWidth={1.6} />
+          <span>Apply Crimson Poster Preset</span>
+        </button>
       </div>
 
       <!-- Scrollable Collapsible Cover Sections -->
@@ -1191,6 +1322,149 @@
             />
           </label>
         </PanelSection>
+
+        {#if thumb.layout === "poster-card"}
+          <PanelSection title="Poster photo card" open={true} meta={thumb.cardFrameStyle}>
+            <div class="space-y-1">
+              <span class="text-[11px] text-[#a1a1a6] block">Card image / media</span>
+              <Select
+                size="xs"
+                value={thumb.cardImageFile}
+                options={cardMediaOptions}
+                onchange={(v) => editor.updateThumbnail({ cardImageFile: v })}
+              />
+            </div>
+
+            <div class="grid grid-cols-2 gap-2">
+              <div class="space-y-1">
+                <span class="text-[11px] text-[#a1a1a6] block">Frame style</span>
+                <Select
+                  size="xs"
+                  value={thumb.cardFrameStyle}
+                  options={CARD_FRAME_OPTIONS}
+                  onchange={(v) =>
+                    editor.updateThumbnail({ cardFrameStyle: v as ThumbnailCardFrameStyle })}
+                />
+              </div>
+              <div class="space-y-1">
+                <span class="text-[11px] text-[#a1a1a6] block">Aspect ratio</span>
+                <Select
+                  size="xs"
+                  value={thumb.cardAspect}
+                  options={CARD_ASPECT_OPTIONS}
+                  onchange={(v) =>
+                    editor.updateThumbnail({ cardAspect: v as ThumbnailCardAspect })}
+                />
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2">
+              <NumberInput
+                label="Card width"
+                unit="%"
+                min={30}
+                max={94}
+                step={1}
+                value={Math.round(thumb.cardWidthPct)}
+                onchange={(v) => editor.updateThumbnail({ cardWidthPct: v }, false)}
+              />
+              <NumberInput
+                label="Tilt"
+                unit="°"
+                min={-12}
+                max={12}
+                step={0.2}
+                precision={1}
+                value={thumb.cardTiltDeg}
+                onchange={(v) => editor.updateThumbnail({ cardTiltDeg: v }, false)}
+              />
+              <NumberInput
+                label="Card offset Y"
+                unit="px"
+                min={-320}
+                max={320}
+                step={5}
+                value={Math.round(thumb.cardOffsetY)}
+                onchange={(v) => editor.updateThumbnail({ cardOffsetY: v }, false)}
+              />
+              <NumberInput
+                label="Image zoom"
+                unit="%"
+                min={50}
+                max={300}
+                step={5}
+                value={Math.round(thumb.cardImageScale * 100)}
+                onchange={(v) => editor.updateThumbnail({ cardImageScale: v / 100 }, false)}
+              />
+              <NumberInput
+                label="Image pan X"
+                unit="px"
+                min={-450}
+                max={450}
+                step={5}
+                value={Math.round(thumb.cardImageCropX)}
+                onchange={(v) => editor.updateThumbnail({ cardImageCropX: v }, false)}
+              />
+              <NumberInput
+                label="Image pan Y"
+                unit="px"
+                min={-450}
+                max={450}
+                step={5}
+                value={Math.round(thumb.cardImageCropY)}
+                onchange={(v) => editor.updateThumbnail({ cardImageCropY: v }, false)}
+              />
+            </div>
+
+            <div class="grid grid-cols-2 gap-2 items-center">
+              <label class="flex items-center justify-between gap-2 px-2 py-1.5 rounded bg-[#0f0f10] border border-[#ededed]/[0.08] cursor-pointer">
+                <span class="text-[11px] text-[#ededed]">Masking tape</span>
+                <input
+                  type="checkbox"
+                  class="accent-[#f0be2e]"
+                  checked={thumb.cardTapeEnabled}
+                  onchange={(e) =>
+                    editor.updateThumbnail({ cardTapeEnabled: (e.currentTarget as HTMLInputElement).checked })}
+                />
+              </label>
+              <label class="flex items-center justify-between gap-2 px-2 py-1.5 rounded bg-[#0f0f10] border border-[#ededed]/[0.08] cursor-pointer">
+                <span class="text-[11px] text-[#ededed]">B&amp;W Sketch</span>
+                <input
+                  type="checkbox"
+                  class="accent-[#f0be2e]"
+                  checked={thumb.cardGrayscale}
+                  onchange={(e) =>
+                    editor.updateThumbnail({ cardGrayscale: (e.currentTarget as HTMLInputElement).checked })}
+                />
+              </label>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2">
+              <label class="space-y-1">
+                <span class="text-[11px] text-[#85858b]">Paper border</span>
+                <input
+                  type="color"
+                  value={thumb.cardBorderColor.startsWith("#") ? thumb.cardBorderColor : "#F2EAE0"}
+                  oninput={(e) =>
+                    editor.updateThumbnail({ cardBorderColor: (e.currentTarget as HTMLInputElement).value }, false)}
+                  class="w-full h-7 rounded bg-[#19191b] border border-[#ededed]/[0.12] cursor-pointer"
+                />
+              </label>
+              {#if thumb.cardTapeEnabled}
+                <label class="space-y-1">
+                  <span class="text-[11px] text-[#85858b]">Tape color</span>
+                  <input
+                    type="color"
+                    value={thumb.cardTapeColor.startsWith("#") ? thumb.cardTapeColor : "#D6AE91"}
+                    oninput={(e) =>
+                      editor.updateThumbnail({ cardTapeColor: (e.currentTarget as HTMLInputElement).value }, false)}
+                    class="w-full h-7 rounded bg-[#19191b] border border-[#ededed]/[0.12] cursor-pointer"
+                  />
+                </label>
+              {/if}
+            </div>
+          </PanelSection>
+        {/if}
 
         <PanelSection title="Layout & placement" open={false} meta={thumb.layout}>
           <div class="space-y-1">
@@ -1757,6 +2031,40 @@
                 />
               </label>
             </div>
+
+            <div class="pt-2 border-t border-[#ededed]/[0.06] space-y-2">
+              <label class="flex items-center justify-between cursor-pointer">
+                <span class="text-[11px] text-[#ededed]">Light streaks &amp; dust FX</span>
+                <input
+                  type="checkbox"
+                  class="accent-[#f0be2e]"
+                  checked={thumb.bgAtmosphere}
+                  onchange={(e) =>
+                    editor.updateThumbnail({ bgAtmosphere: (e.currentTarget as HTMLInputElement).checked })}
+                />
+              </label>
+              {#if thumb.bgAtmosphere}
+                <label class="space-y-0.5 block">
+                  <div class="flex justify-between text-[11px] text-[#85858b]">
+                    <span>Atmosphere intensity</span>
+                    <span class="mono-num">{Math.round(thumb.bgAtmosphereOpacity * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0.1"
+                    max="1"
+                    step="0.05"
+                    value={thumb.bgAtmosphereOpacity}
+                    oninput={(e) =>
+                      editor.updateThumbnail(
+                        { bgAtmosphereOpacity: Number((e.currentTarget as HTMLInputElement).value) },
+                        false
+                      )}
+                    class="w-full"
+                  />
+                </label>
+              {/if}
+            </div>
           </div>
         </PanelSection>
 
@@ -1911,6 +2219,77 @@
               onchange={(v) => editor.updateThumbnail({ titleGlowBlur: v }, false)}
             />
           </div>
+
+          <label class="flex items-center justify-between cursor-pointer pt-0.5">
+            <span class="text-[#ededed]">Title gradient fill</span>
+            <input
+              type="checkbox"
+              class="accent-[#f0be2e]"
+              checked={thumb.titleGradientEnabled}
+              onchange={(e) =>
+                editor.updateThumbnail({ titleGradientEnabled: (e.currentTarget as HTMLInputElement).checked })}
+            />
+          </label>
+
+          {#if thumb.titleGradientEnabled}
+            <div class="grid grid-cols-2 gap-2 p-2.5 rounded-lg bg-[#0f0f10] border border-[#ededed]/[0.08]">
+              <label class="space-y-1">
+                <span class="text-[11px] text-[#a1a1a6]">Top color</span>
+                <input
+                  type="color"
+                  value={thumb.titleGradientTop.startsWith("#") ? thumb.titleGradientTop : "#FFE868"}
+                  oninput={(e) =>
+                    editor.updateThumbnail({ titleGradientTop: (e.currentTarget as HTMLInputElement).value }, false)}
+                  class="w-full h-7 rounded bg-[#19191b] border border-[#ededed]/[0.12] cursor-pointer"
+                />
+              </label>
+              <label class="space-y-1">
+                <span class="text-[11px] text-[#a1a1a6]">Bottom color</span>
+                <input
+                  type="color"
+                  value={thumb.titleGradientBottom.startsWith("#") ? thumb.titleGradientBottom : "#F09B0E"}
+                  oninput={(e) =>
+                    editor.updateThumbnail({ titleGradientBottom: (e.currentTarget as HTMLInputElement).value }, false)}
+                  class="w-full h-7 rounded bg-[#19191b] border border-[#ededed]/[0.12] cursor-pointer"
+                />
+              </label>
+            </div>
+          {/if}
+
+          <label class="flex items-center justify-between cursor-pointer pt-0.5">
+            <span class="text-[#ededed]">Golden divider line</span>
+            <input
+              type="checkbox"
+              class="accent-[#f0be2e]"
+              checked={thumb.showDivider}
+              onchange={(e) =>
+                editor.updateThumbnail({ showDivider: (e.currentTarget as HTMLInputElement).checked })}
+            />
+          </label>
+
+          {#if thumb.showDivider}
+            <div class="grid grid-cols-2 gap-2 p-2.5 rounded-lg bg-[#0f0f10] border border-[#ededed]/[0.08] items-end">
+              <label class="space-y-1">
+                <span class="text-[11px] text-[#a1a1a6]">Divider color</span>
+                <input
+                  type="color"
+                  value={thumb.dividerColor.startsWith("#") ? thumb.dividerColor : "#FFD94A"}
+                  oninput={(e) =>
+                    editor.updateThumbnail({ dividerColor: (e.currentTarget as HTMLInputElement).value }, false)}
+                  class="w-full h-7 rounded bg-[#19191b] border border-[#ededed]/[0.12] cursor-pointer"
+                />
+              </label>
+              <NumberInput
+                label="Width"
+                unit="%"
+                min={15}
+                max={95}
+                step={2}
+                value={Math.round(thumb.dividerWidthPct)}
+                onchange={(v) => editor.updateThumbnail({ dividerWidthPct: v }, false)}
+              />
+            </div>
+          {/if}
 
           <label class="flex items-center justify-between cursor-pointer pt-0.5">
             <span class="text-[#ededed]">Title backdrop box</span>
@@ -2555,6 +2934,323 @@
               });
             }}
           />
+
+          <!-- Persistent Video Title -->
+          {#if resolvedPersistentTitle && editor.storyboard}
+            {@const pt = resolvedPersistentTitle}
+            {@const isPort = editor.storyboard.format === "9x16"}
+            <div class="p-2.5 rounded-lg bg-[#0f0f10] border border-[#ededed]/[0.08] space-y-2.5">
+              <div class="flex items-center justify-between gap-2">
+                <label class="flex items-center gap-2 cursor-pointer flex-1">
+                  <input
+                    type="checkbox"
+                    class="accent-[#f0be2e]"
+                    checked={pt.enabled}
+                    onchange={(e) =>
+                      editor.updatePersistentTitle({ enabled: (e.currentTarget as HTMLInputElement).checked })}
+                  />
+                  <span class="text-xs font-medium text-[#ededed]">Persistent video title</span>
+                </label>
+                {#if editor.storyboard.meta?.persistentTitle}
+                  <button
+                    type="button"
+                    class="text-[11px] text-[#85858b] hover:text-[#ededed] cursor-pointer"
+                    onclick={() => editor.resetPersistentTitle()}
+                    title="Reset to profile defaults"
+                  >
+                    Reset
+                  </button>
+                {/if}
+              </div>
+
+              {#if pt.enabled}
+                <div class="space-y-2 pt-2 border-t border-[#ededed]/[0.06]">
+                  <label class="space-y-1 block">
+                    <span class="text-[11px] text-[#a1a1a6]">Custom text (blank = cover title)</span>
+                    <input
+                      type="text"
+                      placeholder={editor.storyboard.meta?.seriesTitle || "Inherits episode title"}
+                      class="w-full h-7 bg-[#19191b] border border-[#ededed]/[0.1] rounded-md px-2 text-xs text-[#ededed] placeholder:text-[#85858b] rtl-input outline-none focus:border-[#f0be2e]/60"
+                      value={editor.storyboard.meta?.persistentTitle?.text ?? ""}
+                      oninput={(e) =>
+                        editor.updatePersistentTitle(
+                          { text: (e.currentTarget as HTMLInputElement).value },
+                          false
+                        )}
+                    />
+                  </label>
+
+                  <div class="space-y-1">
+                    <span class="text-[11px] text-[#a1a1a6] block">Font family</span>
+                    <FontPicker
+                      size="xs"
+                      value={pt.fontFamily}
+                      families={fontFamilies}
+                      onImport={() => pickWorkspaceAssets("fonts")}
+                      onchange={(v) => editor.updatePersistentTitle({ fontFamily: v })}
+                    />
+                  </div>
+
+                  <div class="grid grid-cols-2 gap-2 items-end">
+                    <NumberInput
+                      label={isPort ? "Font size (9:16)" : "Font size (16:9)"}
+                      unit="px"
+                      min={16}
+                      max={140}
+                      step={2}
+                      value={Math.round(pt.fontSize)}
+                      onchange={(v) =>
+                        editor.updatePersistentTitle(
+                          isPort ? { fontSize9x16: v } : { fontSize16x9: v },
+                          false
+                        )}
+                    />
+                    <label class="space-y-1">
+                      <span class="text-[11px] text-[#a1a1a6] block">Title color</span>
+                      <input
+                        type="color"
+                        value={pt.color.startsWith("#") ? pt.color : "#FFD639"}
+                        oninput={(e) =>
+                          editor.updatePersistentTitle(
+                            { color: (e.currentTarget as HTMLInputElement).value },
+                            false
+                          )}
+                        class="w-full h-7 rounded bg-[#19191b] border border-[#ededed]/[0.12] cursor-pointer"
+                      />
+                    </label>
+                  </div>
+
+                  <div class="grid grid-cols-2 gap-2 items-end">
+                    <div class="space-y-1">
+                      <span class="text-[11px] text-[#a1a1a6] block">Position</span>
+                      <Select
+                        size="xs"
+                        value={pt.position}
+                        options={PERSISTENT_TITLE_POS_OPTIONS}
+                        onchange={(v) =>
+                          editor.updatePersistentTitle({ position: v as PersistentTitlePosition })}
+                      />
+                    </div>
+                    <NumberInput
+                      label="Offset Y"
+                      unit="px"
+                      min={-600}
+                      max={600}
+                      step={4}
+                      value={Math.round(pt.offsetY)}
+                      onchange={(v) => editor.updatePersistentTitle({ offsetY: v }, false)}
+                    />
+                  </div>
+
+                  <div class="grid grid-cols-3 gap-2 items-end">
+                    <NumberInput
+                      label="Outline"
+                      unit="px"
+                      min={0}
+                      max={14}
+                      step={1}
+                      value={Math.round(pt.strokeWidth)}
+                      onchange={(v) => editor.updatePersistentTitle({ strokeWidth: v }, false)}
+                    />
+                    <NumberInput
+                      label="Glow"
+                      unit="px"
+                      min={0}
+                      max={48}
+                      step={2}
+                      value={Math.round(pt.glowBlur)}
+                      onchange={(v) => editor.updatePersistentTitle({ glowBlur: v }, false)}
+                    />
+                    <label class="space-y-1">
+                      <span class="text-[11px] text-[#85858b] block">Outline</span>
+                      <input
+                        type="color"
+                        value={pt.strokeColor.startsWith("#") ? pt.strokeColor : "#0C0C0B"}
+                        oninput={(e) =>
+                          editor.updatePersistentTitle(
+                            { strokeColor: (e.currentTarget as HTMLInputElement).value },
+                            false
+                          )}
+                        class="w-full h-7 rounded bg-[#19191b] border border-[#ededed]/[0.12] cursor-pointer"
+                      />
+                    </label>
+                  </div>
+
+                  <label class="flex items-center justify-between cursor-pointer pt-0.5">
+                    <span class="text-[11px] text-[#ededed]">Golden accent divider</span>
+                    <input
+                      type="checkbox"
+                      class="accent-[#f0be2e]"
+                      checked={pt.showAccentLine}
+                      onchange={(e) =>
+                        editor.updatePersistentTitle({
+                          showAccentLine: (e.currentTarget as HTMLInputElement).checked
+                        })}
+                    />
+                  </label>
+                </div>
+              {/if}
+            </div>
+          {/if}
+
+          <!-- Outro Social Media Icons -->
+          {@const socials = prof.outro?.socials ?? DEFAULT_OUTRO_SOCIALS_CONFIG}
+          {@const enabledPlatforms = new Set(socials.items.map((it) => it.platform))}
+          <div class="p-2.5 rounded-lg bg-[#0f0f10] border border-[#ededed]/[0.08] space-y-2.5">
+            <label class="flex items-center justify-between gap-2 cursor-pointer">
+              <span class="text-xs font-medium text-[#ededed]">Outro social media icons</span>
+              <input
+                type="checkbox"
+                class="accent-[#f0be2e]"
+                checked={socials.enabled}
+                onchange={(e) => {
+                  const checked = (e.currentTarget as HTMLInputElement).checked;
+                  mutateOutroSocials((s) => {
+                    s.enabled = checked;
+                  });
+                }}
+              />
+            </label>
+
+            {#if socials.enabled}
+              <div class="space-y-2.5 pt-2 border-t border-[#ededed]/[0.06]">
+                <div class="space-y-1">
+                  <div class="flex items-center justify-between text-[11px] text-[#a1a1a6]">
+                    <span>Platforms</span>
+                    <span class="mono-num text-[#85858b]">{socials.items.length} active</span>
+                  </div>
+                  <div class="grid grid-cols-4 gap-1">
+                    {#each SOCIAL_PLATFORMS as sp (sp.id)}
+                      {@const active = enabledPlatforms.has(sp.id)}
+                      <button
+                        type="button"
+                        class="h-8 px-1 rounded-md border flex items-center justify-center gap-1 transition-colors duration-150 cursor-pointer {active
+                          ? 'bg-[#232325] border-[#f0be2e]/60 text-[#ededed]'
+                          : 'bg-[#19191b] border-[#ededed]/[0.08] text-[#85858b] hover:text-[#ededed]'}"
+                        onclick={() => toggleOutroSocialPlatform(sp.id)}
+                        title={sp.label}
+                      >
+                        <svg viewBox="0 0 24 24" class="w-3.5 h-3.5 shrink-0 fill-current" style:color={active ? sp.brandColor === '#111113' || sp.brandColor === '#141416' ? '#ededed' : sp.brandColor : undefined}>
+                          {#each sp.paths as d}
+                            <path {d} fill-rule={sp.fillRule ?? "nonzero"} />
+                          {/each}
+                        </svg>
+                      </button>
+                    {/each}
+                  </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2">
+                  <div class="space-y-1">
+                    <span class="text-[11px] text-[#a1a1a6] block">Icon style</span>
+                    <Select
+                      size="xs"
+                      value={socials.style}
+                      options={SOCIAL_STYLE_OPTIONS}
+                      onchange={(v) =>
+                        mutateOutroSocials((s) => {
+                          s.style = v as SocialIconStyle;
+                        })}
+                    />
+                  </div>
+                  <div class="space-y-1">
+                    <span class="text-[11px] text-[#a1a1a6] block">Layout</span>
+                    <Select
+                      size="xs"
+                      value={socials.layout}
+                      options={SOCIAL_LAYOUT_OPTIONS}
+                      onchange={(v) =>
+                        mutateOutroSocials((s) => {
+                          s.layout = v as SocialIconLayout;
+                        })}
+                    />
+                  </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2">
+                  <div class="space-y-1">
+                    <span class="text-[11px] text-[#a1a1a6] block">Animation</span>
+                    <Select
+                      size="xs"
+                      value={socials.animation}
+                      options={SOCIAL_ANIMATION_OPTIONS}
+                      onchange={(v) =>
+                        mutateOutroSocials((s) => {
+                          s.animation = v as SocialIconAnimation;
+                        })}
+                    />
+                  </div>
+                  <NumberInput
+                    label="Icon size"
+                    unit="px"
+                    min={32}
+                    max={96}
+                    step={2}
+                    value={Math.round(socials.sizePx)}
+                    onchange={(v) =>
+                      mutateOutroSocials((s) => {
+                        s.sizePx = v;
+                      })}
+                  />
+                </div>
+
+                <label class="space-y-1 block">
+                  <span class="text-[11px] text-[#a1a1a6]">Header label (optional)</span>
+                  <input
+                    type="text"
+                    placeholder="مثال: تابعونا على  or  Follow us"
+                    class="w-full h-7 bg-[#19191b] border border-[#ededed]/[0.1] rounded-md px-2 text-xs text-[#ededed] placeholder:text-[#85858b] rtl-input outline-none focus:border-[#f0be2e]/60"
+                    value={socials.headerText || ""}
+                    oninput={(e) =>
+                      mutateOutroSocials((s) => {
+                        s.headerText = (e.currentTarget as HTMLInputElement).value;
+                      })}
+                  />
+                </label>
+
+                <label class="space-y-1 block">
+                  <span class="text-[11px] text-[#a1a1a6]">Shared @handle (blank = profile handle)</span>
+                  <input
+                    type="text"
+                    placeholder={prof.handle || "@itar"}
+                    class="w-full h-7 bg-[#19191b] border border-[#ededed]/[0.1] rounded-md px-2 text-xs text-[#ededed] placeholder:text-[#85858b] outline-none focus:border-[#f0be2e]/60"
+                    value={socials.sharedHandle || ""}
+                    oninput={(e) =>
+                      mutateOutroSocials((s) => {
+                        s.sharedHandle = (e.currentTarget as HTMLInputElement).value;
+                      })}
+                  />
+                </label>
+
+                <div class="grid grid-cols-2 gap-2 items-end">
+                  <label class="flex items-center justify-between gap-2 px-2 py-1.5 rounded bg-[#19191b] border border-[#ededed]/[0.08] cursor-pointer">
+                    <span class="text-[11px] text-[#ededed]">Show handle</span>
+                    <input
+                      type="checkbox"
+                      class="accent-[#f0be2e]"
+                      checked={socials.showHandles}
+                      onchange={(e) =>
+                        mutateOutroSocials((s) => {
+                          s.showHandles = (e.currentTarget as HTMLInputElement).checked;
+                        })}
+                    />
+                  </label>
+                  <NumberInput
+                    label="Offset Y"
+                    unit="px"
+                    min={-300}
+                    max={300}
+                    step={6}
+                    value={Math.round(socials.offsetY ?? 0)}
+                    onchange={(v) =>
+                      mutateOutroSocials((s) => {
+                        s.offsetY = v;
+                      })}
+                  />
+                </div>
+              </div>
+            {/if}
+          </div>
         </PanelSection>
 
         {#if editor.storyboard}

@@ -3,6 +3,8 @@ import type {
   Storyboard,
   ThumbnailAlign,
   ThumbnailBgMode,
+  ThumbnailCardAspect,
+  ThumbnailCardFrameStyle,
   ThumbnailConfig,
   ThumbnailElementPlacement,
   ThumbnailGradientType,
@@ -75,6 +77,27 @@ export interface ResolvedThumbnailConfig {
   shadowStrength: number;
   titleGlowColor: string;
   titleGlowBlur: number;
+  titleGradientEnabled: boolean;
+  titleGradientTop: string;
+  titleGradientBottom: string;
+  showDivider: boolean;
+  dividerColor: string;
+  dividerWidthPct: number;
+  bgAtmosphere: boolean;
+  bgAtmosphereOpacity: number;
+  cardImageFile: string;
+  cardFrameStyle: ThumbnailCardFrameStyle;
+  cardTapeEnabled: boolean;
+  cardTapeColor: string;
+  cardBorderColor: string;
+  cardTiltDeg: number;
+  cardWidthPct: number;
+  cardAspect: ThumbnailCardAspect;
+  cardOffsetY: number;
+  cardImageScale: number;
+  cardImageCropX: number;
+  cardImageCropY: number;
+  cardGrayscale: boolean;
   titleBoxEnabled: boolean;
   titleBoxColor: string;
   titleBoxOpacity: number;
@@ -193,16 +216,24 @@ export function resolveThumbnailConfig(
     ...(profile.thumbnailDefaults ?? {}),
     ...(storyboard.meta?.thumbnail ?? {})
   };
+  const layout: ThumbnailLayout = raw.layout ?? "cinematic";
+  const isPoster = layout === "poster-card";
   const title = (raw.title ?? storyboard.meta?.seriesTitle ?? "").trim();
   const badgeText = (raw.badgeText ?? storyboard.meta?.partBadge ?? "").trim();
-  const accent = raw.accentColor ?? profile.color.accentPrimary ?? "#F5C518";
-  const defaultTitleFont = raw.fontFamily ?? (profile.typography?.displayAr || profile.typography?.bodyUi || "Cairo");
-  const subtitleSize = clamp(raw.subtitleSize ?? (isPortrait ? 38 : 28), 16, 96);
+  const accent = raw.accentColor ?? (isPoster ? "#FFD639" : profile.color.accentPrimary ?? "#F5C518");
+  const defaultTitleFont =
+    raw.fontFamily ??
+    (isPoster ? "Alexandria" : profile.typography?.displayAr || profile.typography?.bodyUi || "Cairo");
+  const subtitleSize = clamp(
+    raw.subtitleSize ?? (isPoster ? (isPortrait ? 58 : 38) : isPortrait ? 38 : 28),
+    16,
+    96
+  );
   const logoCfg = profile.hud?.logo ?? profile.logo;
 
   return {
     enabled: raw.enabled ?? showCoverFrame0Fallback,
-    layout: raw.layout ?? "cinematic",
+    layout,
     title,
     highlightText: (raw.highlightText ?? "").trim(),
     highlightStyle: raw.highlightStyle ?? "text-color",
@@ -210,15 +241,17 @@ export function resolveThumbnailConfig(
       raw.highlightTextColor ?? (hexLuminance(accent) > 0.55 ? "#0C0C0B" : "#FAF4E8"),
     subtitle: (raw.subtitle ?? "").trim(),
     badgeText,
-    bgMode: raw.bgMode ?? "frame0",
+    bgMode: raw.bgMode ?? (isPoster ? "gradient" : "frame0"),
     bgMediaFile: raw.bgMediaFile ?? "",
     bgImageFile: raw.bgImageFile ?? "",
     bgVideoTimeSec: raw.bgVideoTimeSec ?? 0.5,
-    bgColor: raw.bgColor ?? profile.color.carbon ?? "#0C0C0B",
-    bgGradientStart: raw.bgGradientStart ?? (profile.color.carbon || "#101423"),
-    bgGradientEnd: raw.bgGradientEnd ?? (profile.color.accentSecondary || "#3B0D18"),
+    bgColor: raw.bgColor ?? (isPoster ? "#5C0910" : profile.color.carbon ?? "#0C0C0B"),
+    bgGradientStart:
+      raw.bgGradientStart ?? (isPoster ? "#8A1019" : profile.color.carbon || "#101423"),
+    bgGradientEnd:
+      raw.bgGradientEnd ?? (isPoster ? "#3E0409" : profile.color.accentSecondary || "#3B0D18"),
     bgGradientAngle: clamp(raw.bgGradientAngle ?? 135, 0, 360),
-    bgGradientType: raw.bgGradientType ?? "linear",
+    bgGradientType: raw.bgGradientType ?? (isPoster ? "radial" : "linear"),
     bgScale: clamp(raw.bgScale ?? 1.0, 0.5, 3.0),
     bgCropX: clamp(raw.bgCropX ?? 0, -500, 500),
     bgCropY: clamp(raw.bgCropY ?? 0, -500, 500),
@@ -230,32 +263,57 @@ export function resolveThumbnailConfig(
     gradeGrain: clamp(raw.gradeGrain ?? 0, 0, 0.4),
     gradeVignette: clamp(raw.gradeVignette ?? 0, 0, 1.0),
     scrimStyle: raw.scrimStyle ?? "center-radial",
-    dimOpacity: clamp(raw.dimOpacity ?? 0.42, 0, 0.92),
+    dimOpacity: clamp(raw.dimOpacity ?? (isPoster ? 0.12 : 0.42), 0, 0.92),
     blurPx: clamp(raw.blurPx ?? 0, 0, 24),
     positionY: raw.positionY ?? "center",
     offsetX: clamp(raw.offsetX ?? 0, -450, 450),
     offsetY: clamp(raw.offsetY ?? 0, -450, 450),
     align: raw.align ?? "center",
     fontFamily: defaultTitleFont,
-    titleWeight: clamp(raw.titleWeight ?? 800, 400, 900),
+    titleWeight: clamp(raw.titleWeight ?? (isPoster ? 900 : 800), 400, 900),
     subtitleFontFamily: raw.subtitleFontFamily ?? "",
-    subtitleWeight: clamp(raw.subtitleWeight ?? 600, 400, 900),
-    titleSize: clamp(raw.titleSize ?? (isPortrait ? 88 : 66), 24, 180),
+    subtitleWeight: clamp(raw.subtitleWeight ?? (isPoster ? 700 : 600), 400, 900),
+    titleSize: clamp(
+      raw.titleSize ?? (isPoster ? (isPortrait ? 132 : 84) : isPortrait ? 88 : 66),
+      24,
+      180
+    ),
     subtitleSize,
     badgeSize: clamp(raw.badgeSize ?? Math.round(clamp(subtitleSize * 0.78, 18, 42)), 14, 64),
-    lineHeight: clamp(raw.lineHeight ?? 1.24, 0.95, 1.8),
+    lineHeight: clamp(raw.lineHeight ?? (isPoster ? 1.18 : 1.24), 0.95, 1.8),
     letterSpacing: clamp(raw.letterSpacing ?? 0, -4, 16),
     titleRotation: clamp(raw.titleRotation ?? 0, -15, 15),
-    textColor: raw.textColor ?? profile.captions?.pillText ?? "#FAF4E8",
-    subtitleColor: raw.subtitleColor ?? "",
+    textColor: raw.textColor ?? (isPoster ? "#FFD639" : profile.captions?.pillText ?? "#FAF4E8"),
+    subtitleColor: raw.subtitleColor ?? (isPoster ? "#F3D37A" : ""),
     accentColor: accent,
     badgeBgColor: raw.badgeBgColor ?? "",
     badgeTextColor: raw.badgeTextColor ?? "",
     strokeColor: raw.strokeColor ?? profile.captions?.strokeColor ?? "#0C0C0B",
-    strokeWidth: clamp(raw.strokeWidth ?? 4, 0, 18),
-    shadowStrength: clamp(raw.shadowStrength ?? 0.85, 0, 1),
-    titleGlowColor: raw.titleGlowColor ?? accent,
-    titleGlowBlur: clamp(raw.titleGlowBlur ?? 0, 0, 60),
+    strokeWidth: clamp(raw.strokeWidth ?? (isPoster ? 0 : 4), 0, 18),
+    shadowStrength: clamp(raw.shadowStrength ?? (isPoster ? 0.68 : 0.85), 0, 1),
+    titleGlowColor: raw.titleGlowColor ?? (isPoster ? "#FFB820" : accent),
+    titleGlowBlur: clamp(raw.titleGlowBlur ?? (isPoster ? 28 : 0), 0, 60),
+    titleGradientEnabled: raw.titleGradientEnabled ?? isPoster,
+    titleGradientTop: raw.titleGradientTop ?? "#FFE868",
+    titleGradientBottom: raw.titleGradientBottom ?? "#F09B0E",
+    showDivider: raw.showDivider ?? isPoster,
+    dividerColor: raw.dividerColor ?? "#FFD94A",
+    dividerWidthPct: clamp(raw.dividerWidthPct ?? 54, 15, 95),
+    bgAtmosphere: raw.bgAtmosphere ?? isPoster,
+    bgAtmosphereOpacity: clamp(raw.bgAtmosphereOpacity ?? 0.7, 0, 1),
+    cardImageFile: raw.cardImageFile ?? "",
+    cardFrameStyle: raw.cardFrameStyle ?? "torn-paper",
+    cardTapeEnabled: raw.cardTapeEnabled ?? true,
+    cardTapeColor: raw.cardTapeColor ?? "#D6AE91",
+    cardBorderColor: raw.cardBorderColor ?? "#F2EAE0",
+    cardTiltDeg: clamp(raw.cardTiltDeg ?? 1.8, -12, 12),
+    cardWidthPct: clamp(raw.cardWidthPct ?? (isPortrait ? 82 : 44), 30, 94),
+    cardAspect: raw.cardAspect ?? "16:10",
+    cardOffsetY: clamp(raw.cardOffsetY ?? 0, -320, 320),
+    cardImageScale: clamp(raw.cardImageScale ?? 1.0, 0.5, 3.0),
+    cardImageCropX: clamp(raw.cardImageCropX ?? 0, -450, 450),
+    cardImageCropY: clamp(raw.cardImageCropY ?? 0, -450, 450),
+    cardGrayscale: Boolean(raw.cardGrayscale),
     titleBoxEnabled: Boolean(raw.titleBoxEnabled),
     titleBoxColor: raw.titleBoxColor ?? "#0C0D12",
     titleBoxOpacity: clamp(raw.titleBoxOpacity ?? 0.75, 0, 1),
@@ -267,9 +325,13 @@ export function resolveThumbnailConfig(
       ),
     logoScalePct: clamp(
       raw.logoScalePct ??
-        (isPortrait
-          ? logoCfg?.widthPct9x16 ?? profile.cinematic?.topLogoWidthPct9x16 ?? 23
-          : logoCfg?.widthPct16x9 ?? profile.cinematic?.topLogoWidthPct16x9 ?? 12),
+        (isPoster
+          ? isPortrait
+            ? 30
+            : 16
+          : isPortrait
+            ? logoCfg?.widthPct9x16 ?? profile.cinematic?.topLogoWidthPct9x16 ?? 23
+            : logoCfg?.widthPct16x9 ?? profile.cinematic?.topLogoWidthPct16x9 ?? 12),
       6,
       60
     ),
@@ -292,7 +354,8 @@ export function shouldRenderThumbnail(data: RenderContextData, timeSec: number):
       cfg.subtitle ||
       cfg.badgeText ||
       cfg.bgMode !== "frame0" ||
-      cfg.showFrameBorder
+      cfg.showFrameBorder ||
+      cfg.layout === "poster-card"
   );
 }
 
@@ -423,6 +486,388 @@ function resolveThumbnailMediaImage(
   return cached && cached.loaded && !cached.error ? cached.el : null;
 }
 
+function resolveThumbnailCardImage(
+  cfg: ResolvedThumbnailConfig,
+  data: RenderContextData,
+  cache: MediaCache
+): HTMLImageElement | null {
+  if (data.overrideThumbnailCardImage && data.overrideThumbnailCardImage.naturalWidth > 0) {
+    return data.overrideThumbnailCardImage;
+  }
+  const explicitFile = cfg.cardImageFile.trim();
+  const fallbackFile =
+    explicitFile ||
+    data.storyboard.scenes.find((s) => Boolean(s.mediaFile))?.mediaFile ||
+    "";
+  if (!fallbackFile) return null;
+
+  if (isVideoFilename(fallbackFile)) {
+    const preview = data.videoPreviews?.[fallbackFile];
+    if (preview && data.resolveFileUrl && preview.frameCount > 0) {
+      const dur = Math.max(0.1, data.mediaDurations?.[fallbackFile] || preview.duration || 1);
+      const t = ((cfg.bgVideoTimeSec % dur) + dur) % dur;
+      const idx = Math.max(1, Math.min(preview.frameCount, Math.floor(t * preview.fps) + 1));
+      const frameUrl = data.resolveFileUrl(`${preview.dir}/f_${String(idx).padStart(5, "0")}.jpg`);
+      return cache.getVideoCachedFrame(fallbackFile, frameUrl);
+    }
+    return null;
+  }
+  const url = data.resolveVisualUrl(fallbackFile);
+  if (!url) return null;
+  const cached = cache.getImage(url);
+  return cached && cached.loaded && !cached.error ? cached.el : null;
+}
+
+/**
+ * Subtle vertical atmospheric light streaks & glowing dust particles (inspired by cover-sample.jpg).
+ */
+function drawCoverAtmosphere(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  opacity: number
+) {
+  if (opacity <= 0.01) return;
+  ctx.save();
+
+  // Deterministic PRNG so every render/export frame is 100% identical
+  let seed = 42071;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+
+  // 1. Soft vertical light streaks / hairlines
+  const streakCount = 26;
+  for (let i = 0; i < streakCount; i++) {
+    const sx = Math.round(rand() * width);
+    const sy = rand() * height * 0.72;
+    const len = height * (0.14 + rand() * 0.34);
+    const lw = 1 + rand() * 1.4;
+    const a = (0.04 + rand() * 0.11) * opacity;
+    const grad = ctx.createLinearGradient(sx, sy, sx, sy + len);
+    grad.addColorStop(0, "rgba(255, 226, 200, 0)");
+    grad.addColorStop(0.45, `rgba(255, 226, 200, ${a.toFixed(3)})`);
+    grad.addColorStop(1, "rgba(255, 226, 200, 0)");
+    ctx.fillStyle = grad;
+    ctx.fillRect(sx, sy, lw, len);
+  }
+
+  // 2. Pinpoint floating dust / sparkle specks
+  const speckCount = 64;
+  for (let i = 0; i < speckCount; i++) {
+    const px = rand() * width;
+    const py = rand() * height;
+    const r = 0.8 + rand() * 2.2;
+    const a = (0.14 + rand() * 0.42) * opacity;
+    const isWarm = rand() > 0.35;
+    ctx.fillStyle = isWarm
+      ? `rgba(255, 238, 198, ${a.toFixed(3)})`
+      : `rgba(255, 255, 255, ${(a * 0.8).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(px, py, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Luminous tapered horizontal golden divider line.
+ */
+function drawTaperedDivider(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  y: number,
+  lineW: number,
+  color: string
+) {
+  const x0 = cx - lineW / 2;
+  const x1 = cx + lineW / 2;
+  const h = 4;
+  ctx.save();
+  const grad = ctx.createLinearGradient(x0, y, x1, y);
+  grad.addColorStop(0, "rgba(255, 217, 74, 0)");
+  grad.addColorStop(0.22, color);
+  grad.addColorStop(0.5, "#FFF2A6");
+  grad.addColorStop(0.78, color);
+  grad.addColorStop(1, "rgba(255, 217, 74, 0)");
+  ctx.shadowColor = color;
+  ctx.shadowBlur = 16;
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.ellipse(cx, y, lineW / 2, h * 0.65, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+/**
+ * Traces a realistic 4-sided deckle / torn-paper border centered at (0, 0).
+ */
+function traceAllSidesTornPaperPath(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  seed = 7.3
+) {
+  const hw = w / 2;
+  const hh = h / 2;
+  const step = 12;
+  const noise = (t: number, offset: number) => {
+    const n1 = Math.sin(t * 0.19 + seed + offset) * 4.2;
+    const n2 = Math.sin(t * 0.53 + seed * 2.1 + offset * 1.7) * 2.4;
+    const n3 = Math.cos(t * 1.13 + seed * 0.7 + offset * 3.1) * 1.3;
+    return n1 + n2 + n3;
+  };
+
+  ctx.beginPath();
+  // Top edge (left -> right)
+  ctx.moveTo(-hw, -hh + noise(0, 1));
+  for (let x = -hw + step; x < hw; x += step) {
+    ctx.lineTo(x, -hh + noise(x, 1));
+  }
+  ctx.lineTo(hw, -hh + noise(hw, 1));
+
+  // Right edge (top -> bottom)
+  for (let y = -hh + step; y < hh; y += step) {
+    ctx.lineTo(hw + noise(y, 2.3), y);
+  }
+  ctx.lineTo(hw + noise(hh, 2.3), hh);
+
+  // Bottom edge (right -> left)
+  for (let x = hw - step; x > -hw; x -= step) {
+    ctx.lineTo(x, hh + noise(x, 4.1));
+  }
+  ctx.lineTo(-hw, hh + noise(-hw, 4.1));
+
+  // Left edge (bottom -> top)
+  for (let y = hh - step; y > -hh; y -= step) {
+    ctx.lineTo(-hw + noise(y, 5.9), y);
+  }
+  ctx.closePath();
+}
+
+/**
+ * Draws a translucent masking-tape strip at (x, y) rotated by angleDeg.
+ */
+function drawMaskingTapeStrip(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  tapeW: number,
+  tapeH: number,
+  angleDeg: number,
+  tapeColor: string
+) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate((angleDeg * Math.PI) / 180);
+
+  const hw = tapeW / 2;
+  const hh = tapeH / 2;
+
+  ctx.shadowColor = "rgba(0, 0, 0, 0.28)";
+  ctx.shadowBlur = 10;
+  ctx.shadowOffsetY = 3;
+
+  // Slightly uneven torn tape ends
+  ctx.beginPath();
+  ctx.moveTo(-hw + 3, -hh);
+  ctx.lineTo(hw - 2, -hh + 1);
+  ctx.lineTo(hw, -hh * 0.35);
+  ctx.lineTo(hw - 3, hh * 0.25);
+  ctx.lineTo(hw - 1, hh);
+  ctx.lineTo(-hw + 2, hh - 1);
+  ctx.lineTo(-hw, hh * 0.3);
+  ctx.lineTo(-hw + 3, -hh * 0.3);
+  ctx.closePath();
+
+  ctx.fillStyle = hexToRgba(tapeColor, 0.66);
+  ctx.fill();
+
+  // Subtle translucent paper tape highlight
+  ctx.shadowColor = "transparent";
+  const g = ctx.createLinearGradient(0, -hh, 0, hh);
+  g.addColorStop(0, "rgba(255, 250, 240, 0.24)");
+  g.addColorStop(0.5, "rgba(255, 250, 240, 0.04)");
+  g.addColorStop(1, "rgba(60, 42, 24, 0.14)");
+  ctx.fillStyle = g;
+  ctx.fill();
+  ctx.restore();
+}
+
+function aspectRatioValue(aspect: ThumbnailCardAspect): number {
+  if (aspect === "4:3") return 4 / 3;
+  if (aspect === "16:9") return 16 / 9;
+  if (aspect === "1:1") return 1;
+  return 16 / 10;
+}
+
+/**
+ * Draws the signature bottom (or side on 16:9) tilted featured photo card with
+ * torn-paper / polaroid / rounded frame and optional translucent masking tape strips.
+ */
+function drawPosterInsetCard(
+  ctx: CanvasRenderingContext2D,
+  data: RenderContextData,
+  cache: MediaCache,
+  cfg: ResolvedThumbnailConfig,
+  centerX: number,
+  centerY: number,
+  cardW: number,
+  cardH: number
+) {
+  const frameStyle = cfg.cardFrameStyle;
+  const img = resolveThumbnailCardImage(cfg, data, cache);
+
+  ctx.save();
+  ctx.translate(centerX, centerY);
+  ctx.rotate((cfg.cardTiltDeg * Math.PI) / 180);
+
+  // Outer card frame + shadow
+  const isPolaroid = frameStyle === "polaroid";
+  const isTorn = frameStyle === "torn-paper";
+  const isNone = frameStyle === "none";
+  const padSide = isNone ? 0 : Math.round(cardW * (isTorn ? 0.036 : 0.032));
+  const padTop = isNone ? 0 : padSide;
+  const padBottom = isNone ? 0 : isPolaroid ? Math.round(cardH * 0.14) : padSide;
+
+  if (!isNone) {
+    ctx.save();
+    ctx.shadowColor = "rgba(0, 0, 0, 0.58)";
+    ctx.shadowBlur = 42;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 18;
+    ctx.fillStyle = cfg.cardBorderColor || "#F2EAE0";
+    if (isTorn) {
+      traceAllSidesTornPaperPath(ctx, cardW, cardH, 7.3);
+      ctx.fill();
+    } else {
+      const r = frameStyle === "clean-rounded" ? 18 : 6;
+      drawRoundedRectPath(ctx, -cardW / 2, -cardH / 2, cardW, cardH, r);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Soft warm paper gradient sheen across frame
+    ctx.save();
+    if (isTorn) {
+      traceAllSidesTornPaperPath(ctx, cardW, cardH, 7.3);
+    } else {
+      const r = frameStyle === "clean-rounded" ? 18 : 6;
+      drawRoundedRectPath(ctx, -cardW / 2, -cardH / 2, cardW, cardH, r);
+    }
+    const sheen = ctx.createLinearGradient(0, -cardH / 2, 0, cardH / 2);
+    sheen.addColorStop(0, "rgba(255, 255, 255, 0.25)");
+    sheen.addColorStop(0.55, "rgba(255, 250, 240, 0)");
+    sheen.addColorStop(1, "rgba(110, 86, 60, 0.16)");
+    ctx.fillStyle = sheen;
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Inner photo viewport
+  const photoX = -cardW / 2 + padSide;
+  const photoY = -cardH / 2 + padTop;
+  const photoW = Math.max(40, cardW - padSide * 2);
+  const photoH = Math.max(40, cardH - padTop - padBottom);
+
+  ctx.save();
+  if (isNone) {
+    ctx.shadowColor = "rgba(0, 0, 0, 0.56)";
+    ctx.shadowBlur = 38;
+    ctx.shadowOffsetY = 16;
+    drawRoundedRectPath(ctx, photoX, photoY, photoW, photoH, 16);
+    ctx.fillStyle = "#181512";
+    ctx.fill();
+    ctx.shadowColor = "transparent";
+  }
+  drawRoundedRectPath(ctx, photoX, photoY, photoW, photoH, isNone ? 16 : frameStyle === "clean-rounded" ? 10 : 2);
+  ctx.clip();
+
+  if (img && img.naturalWidth > 0) {
+    ctx.fillStyle = "#141210";
+    ctx.fillRect(photoX, photoY, photoW, photoH);
+    const coverScale = Math.max(photoW / img.naturalWidth, photoH / img.naturalHeight) * cfg.cardImageScale;
+    const dw = img.naturalWidth * coverScale;
+    const dh = img.naturalHeight * coverScale;
+    const dx = photoX + (photoW - dw) / 2 + cfg.cardImageCropX;
+    const dy = photoY + (photoH - dh) / 2 + cfg.cardImageCropY;
+    if (cfg.cardGrayscale) {
+      ctx.filter = "grayscale(1) contrast(1.12)";
+    }
+    ctx.drawImage(img, dx, dy, dw, dh);
+    ctx.filter = "none";
+  } else {
+    // Atmospheric archival paper placeholder when no card image is assigned yet
+    const bg = ctx.createRadialGradient(
+      0,
+      0,
+      photoW * 0.08,
+      0,
+      0,
+      Math.max(photoW, photoH) * 0.68
+    );
+    bg.addColorStop(0, "#E7E1D6");
+    bg.addColorStop(1, "#C9C0B3");
+    ctx.fillStyle = bg;
+    ctx.fillRect(photoX, photoY, photoW, photoH);
+
+    // Subtle editorial corner marks
+    ctx.strokeStyle = "rgba(42, 34, 28, 0.22)";
+    ctx.lineWidth = 2;
+    ctx.setLineDash([10, 8]);
+    ctx.strokeRect(photoX + 24, photoY + 24, photoW - 48, photoH - 48);
+    ctx.setLineDash([]);
+
+    ctx.fillStyle = "rgba(42, 34, 28, 0.56)";
+    ctx.font = '700 24px "Tajawal", "Cairo", sans-serif';
+    ctx.textAlign = "center";
+    fillTextCenteredY(ctx, "اختر صورة الغلاف • Select Card Image", 0, 0, 24);
+  }
+
+  // Subtle recessed inner photo edge vignette
+  const vig = ctx.createRadialGradient(
+    photoX + photoW / 2,
+    photoY + photoH / 2,
+    Math.min(photoW, photoH) * 0.34,
+    photoX + photoW / 2,
+    photoY + photoH / 2,
+    Math.max(photoW, photoH) * 0.72
+  );
+  vig.addColorStop(0, "rgba(0, 0, 0, 0)");
+  vig.addColorStop(1, "rgba(20, 14, 10, 0.26)");
+  ctx.fillStyle = vig;
+  ctx.fillRect(photoX, photoY, photoW, photoH);
+  ctx.restore();
+
+  // Translucent masking tape strips across top-left and top-right corners (like cover-sample.jpg)
+  if (cfg.cardTapeEnabled) {
+    const tapeW = Math.round(cardW * 0.145);
+    const tapeH = Math.round(tapeW * 0.38);
+    drawMaskingTapeStrip(
+      ctx,
+      -cardW * 0.37,
+      -cardH * 0.495,
+      tapeW,
+      tapeH,
+      -26,
+      cfg.cardTapeColor || "#D6AE91"
+    );
+    drawMaskingTapeStrip(
+      ctx,
+      cardW * 0.38,
+      -cardH * 0.49,
+      tapeW,
+      tapeH,
+      28,
+      cfg.cardTapeColor || "#D6AE91"
+    );
+  }
+
+  ctx.restore();
+}
+
 function drawScrim(
   ctx: CanvasRenderingContext2D,
   width: number,
@@ -550,13 +995,22 @@ function drawHighlightedLine(
   highlightStyle: ThumbnailHighlightStyle,
   strokeColor: string,
   strokeWidth: number,
-  highlightTokens: Set<string>
+  highlightTokens: Set<string>,
+  textGradient?: { top: string; bottom: string } | null
 ) {
   const isRtl = RTL_RE.test(line);
   const words = line.split(/\s+/).filter(Boolean);
   const hasMatch =
     highlightTokens.size > 0 && words.some((w) => highlightTokens.has(normalizeToken(w)));
   const baselineY = y + getAlphabeticBaselineOffset(ctx, fontSize);
+
+  const makeTitleFill = (): string | CanvasGradient => {
+    if (!textGradient) return textColor;
+    const g = ctx.createLinearGradient(0, y - fontSize * 0.52, 0, y + fontSize * 0.52);
+    g.addColorStop(0, textGradient.top);
+    g.addColorStop(1, textGradient.bottom);
+    return g;
+  };
 
   if (!hasMatch) {
     ctx.direction = isRtl ? "rtl" : "ltr";
@@ -567,7 +1021,7 @@ function drawHighlightedLine(
       ctx.strokeStyle = strokeColor;
       strokeTextOnBaseline(ctx, line, anchorX, baselineY);
     }
-    ctx.fillStyle = textColor;
+    ctx.fillStyle = makeTitleFill();
     fillTextOnBaseline(ctx, line, anchorX, baselineY);
     return;
   }
@@ -581,6 +1035,7 @@ function drawHighlightedLine(
   else if (align === "right") startLeft = anchorX - totalW;
 
   ctx.direction = isRtl ? "rtl" : "ltr";
+  const baseFill = makeTitleFill();
 
   const drawWord = (w: string, wWidth: number, wordCenterX: number, isHi: boolean) => {
     if (isHi && highlightStyle === "marker-pill") {
@@ -628,7 +1083,7 @@ function drawHighlightedLine(
       ? highlightStyle === "marker-pill"
         ? highlightTextColor
         : accentColor
-      : textColor;
+      : baseFill;
     fillTextOnBaseline(ctx, w, wordCenterX, baselineY);
   };
 
@@ -733,9 +1188,12 @@ export function drawThumbnailOverlay(
     }
   }
 
-  // 2. Scrim + Post Grading (Tint, Vignette, Grain)
+  // 2. Scrim + Post Grading (Tint, Vignette, Grain) + Optional Atmospheric Streaks & Sparkles
   drawScrim(ctx, width, height, cfg.scrimStyle, cfg.dimOpacity);
   drawPostGrading(ctx, width, height, cfg);
+  if (cfg.bgAtmosphere) {
+    drawCoverAtmosphere(ctx, width, height, cfg.bgAtmosphereOpacity);
+  }
 
   // 3. Optional Frame Border
   if (cfg.showFrameBorder) {
@@ -773,18 +1231,39 @@ export function drawThumbnailOverlay(
     }
   }
 
-  // 5. Text & Layout Lockup
+  // 5. Text & Layout Lockup (+ Featured Poster Card when layout === "poster-card")
+  const isPosterCard = cfg.layout === "poster-card";
   const hasAnyText = Boolean(cfg.title || cfg.subtitle || cfg.badgeText);
+
+  if (isPosterCard && !hasAnyText) {
+    const aspect = aspectRatioValue(cfg.cardAspect);
+    const cardW = Math.round((width * cfg.cardWidthPct) / 100);
+    const cardH = Math.round(cardW / aspect);
+    drawPosterInsetCard(
+      ctx,
+      data,
+      cache,
+      cfg,
+      width / 2,
+      (isPortrait ? height * 0.68 : height * 0.56) + cfg.cardOffsetY,
+      cardW,
+      cardH
+    );
+    return;
+  }
   if (!hasAnyText) return;
 
   const sidePad = isPortrait ? 88 : 132;
   const isSplit = cfg.layout === "split-card";
+  const isPosterLandscape = isPosterCard && !isPortrait;
   const maxTextW =
-    isSplit && !isPortrait
-      ? width * 0.46 - 80
-      : cfg.layout === "editorial-box" || cfg.layout === "evidence-dossier"
-        ? width - sidePad * 2 - 72
-        : width - sidePad * 2;
+    isPosterLandscape
+      ? width * 0.45 - 56
+      : isSplit && !isPortrait
+        ? width * 0.46 - 80
+        : cfg.layout === "editorial-box" || cfg.layout === "evidence-dossier"
+          ? width - sidePad * 2 - 72
+          : width - sidePad * 2;
 
   const titleFont = buildFont(cfg.fontFamily, cfg.titleWeight, cfg.titleSize);
   const subFontFam = cfg.subtitleFontFamily || cfg.fontFamily;
@@ -818,8 +1297,15 @@ export function drawThumbnailOverlay(
   const badgeW = cfg.badgeText ? Math.min(maxTextW, ctx.measureText(cfg.badgeText).width + badgePadX * 2) : 0;
 
   const gapBadge = badgeH && (titleLines.length || subLines.length) ? Math.round(cfg.titleSize * 0.34) : 0;
-  const gapSub = titleLines.length && subLines.length && !subPinned ? Math.round(cfg.subtitleSize * 0.72) : 0;
-  const totalBlockH = badgeH + gapBadge + titleBlockH + gapSub + (subPinned ? 0 : subBlockH);
+  const dividerSpace = cfg.showDivider && titleLines.length > 0 ? Math.round(cfg.titleSize * 0.3) : 0;
+  const gapSub =
+    titleLines.length && subLines.length && !subPinned
+      ? cfg.showDivider
+        ? Math.round(cfg.subtitleSize * 0.55)
+        : Math.round(cfg.subtitleSize * 0.72)
+      : 0;
+  const totalBlockH =
+    badgeH + gapBadge + titleBlockH + dividerSpace + gapSub + (subPinned ? 0 : subBlockH);
   // True while at least one element still flows inside the stacked lockup
   const hasStackedElements = totalBlockH > 0;
   // Margins used when an element is pinned to a canvas anchor on its own
@@ -828,7 +1314,14 @@ export function drawThumbnailOverlay(
 
   // Vertical anchor Y (center of block)
   let blockCenterY = height * 0.5;
-  if (cfg.layout === "minimal-top") {
+  if (isPosterCard && isPortrait) {
+    // Upper-middle lockup leaving generous lower space for the tilted torn-paper photo card
+    blockCenterY = height * (cfg.showLogo ? 0.415 : 0.34);
+    if (cfg.positionY === "top") blockCenterY = height * (cfg.showLogo ? 0.34 : 0.25);
+    else if (cfg.positionY === "bottom") blockCenterY = height * 0.5;
+  } else if (isPosterLandscape) {
+    blockCenterY = height * (cfg.showLogo ? 0.56 : 0.5);
+  } else if (cfg.layout === "minimal-top") {
     blockCenterY = (cfg.showLogo ? height * 0.28 : height * 0.16) + totalBlockH * 0.45;
   } else if (cfg.layout === "breaking-banner") {
     blockCenterY = height - (isPortrait ? 340 : 185) - totalBlockH * 0.25;
@@ -841,7 +1334,14 @@ export function drawThumbnailOverlay(
 
   const topY = blockCenterY - totalBlockH / 2;
   let anchorX = width / 2 + cfg.offsetX;
-  if (isSplit && !isPortrait) {
+  if (isPosterLandscape) {
+    const isRtl = RTL_RE.test(cfg.title || cfg.subtitle || "");
+    // Place headline on right for Arabic RTL, left for LTR, and tilted photo card opposite
+    const textCenterX = isRtl ? width * 0.72 : width * 0.28;
+    anchorX = textCenterX + cfg.offsetX;
+    if (cfg.align === "right") anchorX = (isRtl ? width - 96 : width * 0.49) + cfg.offsetX;
+    else if (cfg.align === "left") anchorX = (isRtl ? width * 0.51 : 96) + cfg.offsetX;
+  } else if (isSplit && !isPortrait) {
     const isRtl = RTL_RE.test(cfg.title || cfg.subtitle || "");
     const panelW = width * 0.48;
     const panelX = isRtl ? width - panelW : 0;
@@ -1075,6 +1575,11 @@ export function drawThumbnailOverlay(
     const effectiveHlStyle: ThumbnailHighlightStyle =
       isImpact && cfg.highlightStyle === "text-color" ? "marker-pill" : cfg.highlightStyle;
 
+    const titleGradient =
+      !isDossier && cfg.titleGradientEnabled
+        ? { top: cfg.titleGradientTop, bottom: cfg.titleGradientBottom }
+        : null;
+
     ctx.save();
     ctx.font = titleFont;
 
@@ -1103,11 +1608,23 @@ export function drawThumbnailOverlay(
         effectiveHlStyle,
         cfg.strokeColor,
         effectiveStroke,
-        highlightTokens
+        highlightTokens,
+        titleGradient
       );
     }
     ctx.restore();
-    cursorY += titleBlockH + gapSub;
+    cursorY += titleBlockH;
+
+    // Optional tapered luminous golden divider line below title
+    if (cfg.showDivider) {
+      const divCenterX = isPosterLandscape ? (RTL_RE.test(cfg.title || "") ? width * 0.72 : width * 0.28) + cfg.offsetX : width / 2 + cfg.offsetX;
+      const divW = Math.round(((isPosterLandscape ? maxTextW : width) * cfg.dividerWidthPct) / 100);
+      const divY = cursorY + Math.round(dividerSpace * 0.45);
+      drawTaperedDivider(ctx, divCenterX, divY, divW, cfg.dividerColor || cfg.accentColor);
+      cursorY += dividerSpace;
+    }
+
+    cursorY += gapSub;
   }
 
   // Draw Subtitle Lines
@@ -1175,4 +1692,28 @@ export function drawThumbnailOverlay(
   }
 
   ctx.restore();
+
+  // 6. Featured Tilted Photo Card for `poster-card` layout
+  if (isPosterCard) {
+    const aspect = aspectRatioValue(cfg.cardAspect);
+    if (isPortrait) {
+      const cardW = Math.round((width * cfg.cardWidthPct) / 100);
+      const cardH = Math.round(cardW / aspect);
+      const textBottomY = topY + totalBlockH;
+      const minCenterY = textBottomY + cardH / 2 + 54;
+      const idealCenterY = height * 0.745;
+      const maxCenterY = height - cardH / 2 - 64;
+      const cardCenterY =
+        clamp(Math.max(minCenterY, idealCenterY), cardH / 2 + 40, Math.max(cardH / 2 + 40, maxCenterY)) +
+        cfg.cardOffsetY;
+      drawPosterInsetCard(ctx, data, cache, cfg, width / 2, cardCenterY, cardW, cardH);
+    } else {
+      const isRtl = RTL_RE.test(cfg.title || cfg.subtitle || "");
+      const cardW = Math.round((width * clamp(cfg.cardWidthPct, 28, 52)) / 100);
+      const cardH = Math.min(Math.round(height * 0.68), Math.round(cardW / aspect));
+      const cardCenterX = isRtl ? width * 0.27 : width * 0.73;
+      const cardCenterY = height * (cfg.showLogo ? 0.57 : 0.52) + cfg.cardOffsetY;
+      drawPosterInsetCard(ctx, data, cache, cfg, cardCenterX, cardCenterY, cardW, cardH);
+    }
+  }
 }

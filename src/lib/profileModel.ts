@@ -1,6 +1,8 @@
 import type {
   BrandLogoConfig,
   BrandProfile,
+  OutroSocialConfig,
+  PersistentTitleConfig,
   ProfileEvidenceWallConfig,
   ProfileHudConfig,
   ProfileLocaleConfig,
@@ -13,6 +15,117 @@ import type {
 } from "./types";
 
 export const PROFILE_SCHEMA_VERSION = 2;
+
+export const DEFAULT_PERSISTENT_TITLE_CONFIG: Required<PersistentTitleConfig> = {
+  enabled: false,
+  text: "",
+  fontFamily: "",
+  fontWeight: 800,
+  fontSize9x16: 54,
+  fontSize16x9: 40,
+  color: "#FFD639",
+  strokeColor: "#0C0C0B",
+  strokeWidth: 3,
+  shadowOpacity: 0.82,
+  glowColor: "#FFBA24",
+  glowBlur: 12,
+  position: "below-logo",
+  offsetX: 0,
+  offsetY: 0,
+  opacity: 1,
+  showAccentLine: false,
+  accentLineColor: "#FFD639",
+  maxWidthPct: 84
+};
+
+export const DEFAULT_OUTRO_SOCIALS_CONFIG: OutroSocialConfig = {
+  enabled: false,
+  items: [
+    { platform: "youtube" },
+    { platform: "tiktok" },
+    { platform: "instagram" },
+    { platform: "x" },
+    { platform: "telegram" }
+  ],
+  style: "brand-circle",
+  layout: "row",
+  animation: "stagger-pop",
+  sizePx: 58,
+  gapPx: 22,
+  showHandles: true,
+  sharedHandle: "",
+  headerText: "",
+  color: "#FAF4E8",
+  offsetY: 0,
+  delaySec: 1.15
+};
+
+/**
+ * Returns the configurable Cover Sample poster recipe (crimson radial backdrop,
+ * atmospheric streaks & sparkles, luminous golden gradient headline, tapered
+ * golden divider, champagne-gold part subtitle, and tilted torn-paper taped photo card).
+ */
+export function createSamplePosterThumbnailPreset(
+  format: "9x16" | "16x9" = "9x16"
+): Partial<ThumbnailConfig> {
+  const isPortrait = format === "9x16";
+  return {
+    layout: "poster-card",
+    bgMode: "gradient",
+    bgGradientType: "radial",
+    bgGradientStart: "#8A1019",
+    bgGradientEnd: "#3E0409",
+    bgColor: "#5C0910",
+    bgAtmosphere: true,
+    bgAtmosphereOpacity: 0.7,
+    scrimStyle: "center-radial",
+    dimOpacity: 0.12,
+    blurPx: 0,
+    positionY: "center",
+    offsetX: 0,
+    offsetY: 0,
+    align: "center",
+    fontFamily: "Alexandria",
+    titleWeight: 900,
+    subtitleFontFamily: "Alexandria",
+    subtitleWeight: 700,
+    titleSize: isPortrait ? 132 : 84,
+    subtitleSize: isPortrait ? 58 : 38,
+    lineHeight: 1.18,
+    letterSpacing: 0,
+    titleRotation: 0,
+    textColor: "#FFD639",
+    subtitleColor: "#F3D37A",
+    accentColor: "#FFD639",
+    strokeColor: "#3D0509",
+    strokeWidth: 0,
+    shadowStrength: 0.68,
+    titleGlowColor: "#FFB820",
+    titleGlowBlur: 28,
+    titleGradientEnabled: true,
+    titleGradientTop: "#FFE868",
+    titleGradientBottom: "#F09B0E",
+    showDivider: true,
+    dividerColor: "#FFD94A",
+    dividerWidthPct: 54,
+    titleBoxEnabled: false,
+    showLogo: true,
+    logoScalePct: isPortrait ? 30 : 16,
+    showFrameBorder: false,
+    cardFrameStyle: "torn-paper",
+    cardTapeEnabled: true,
+    cardTapeColor: "#D6AE91",
+    cardBorderColor: "#F2EAE0",
+    cardTiltDeg: 1.8,
+    cardWidthPct: isPortrait ? 82 : 44,
+    cardAspect: "16:10",
+    cardOffsetY: 0,
+    cardImageScale: 1,
+    cardImageCropX: 0,
+    cardImageCropY: 0,
+    cardGrayscale: false
+  };
+}
 
 export const DEFAULT_EVIDENCE_WALL_CONFIG: ProfileEvidenceWallConfig = {
   surface: "dark-slate",
@@ -269,6 +382,7 @@ export function normalizeProfile(rawInput: Partial<BrandProfile> | null | undefi
 
   const rawPb = raw.hud?.progressBar;
   const rawTag = raw.hud?.cornerTag;
+  const rawPt = raw.hud?.persistentTitle;
   const hud: ProfileHudConfig = {
     logo,
     progressBar: {
@@ -285,6 +399,13 @@ export function normalizeProfile(rawInput: Partial<BrandProfile> | null | undefi
       position: rawTag?.position ?? "top-right",
       style: rawTag?.style ?? "pill",
       opacity: rawTag?.opacity ?? 0.9
+    },
+    persistentTitle: {
+      ...DEFAULT_PERSISTENT_TITLE_CONFIG,
+      color: color.accentPrimary || DEFAULT_PERSISTENT_TITLE_CONFIG.color,
+      glowColor: color.accentPrimary || DEFAULT_PERSISTENT_TITLE_CONFIG.glowColor,
+      accentLineColor: color.accentPrimary || DEFAULT_PERSISTENT_TITLE_CONFIG.accentLineColor,
+      ...(rawPt || {})
     }
   };
 
@@ -292,6 +413,7 @@ export function normalizeProfile(rawInput: Partial<BrandProfile> | null | undefi
   const rawOutro: Partial<ProfileOutroConfig> = raw.outro || {};
   const inferredOutroMode: ProfileOutroMode =
     rawOutro.mode ?? (legacyMontasiron ? "builtin-montasiron" : "logo-cta");
+  const rawSocials = rawOutro.socials;
   const outro: ProfileOutroConfig = {
     mode: inferredOutroMode,
     autoAppend: rawOutro.autoAppend ?? Boolean(raw.cinematic?.autoAppendOutro),
@@ -303,7 +425,14 @@ export function normalizeProfile(rawInput: Partial<BrandProfile> | null | undefi
     blurPx: rawOutro.blurPx ?? raw.cinematic?.outroBlurPx ?? 4,
     ctaText: rawOutro.ctaText ?? "",
     showHandle: rawOutro.showHandle ?? true,
-    showTagline: rawOutro.showTagline ?? true
+    showTagline: rawOutro.showTagline ?? true,
+    socials: {
+      ...DEFAULT_OUTRO_SOCIALS_CONFIG,
+      ...(rawSocials || {}),
+      items: Array.isArray(rawSocials?.items)
+        ? rawSocials.items.map((it) => ({ ...it }))
+        : DEFAULT_OUTRO_SOCIALS_CONFIG.items.map((it) => ({ ...it }))
+    }
   };
 
   // --- Composable Layer: Motion & Pacing ---

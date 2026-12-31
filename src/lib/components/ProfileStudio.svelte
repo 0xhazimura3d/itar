@@ -36,13 +36,23 @@
   import { editor } from "../editor.svelte";
   import {
     createProfileFromRecipe,
+    createSamplePosterThumbnailPreset,
     DEFAULT_EVIDENCE_WALL_CONFIG,
+    DEFAULT_OUTRO_SOCIALS_CONFIG,
+    DEFAULT_PERSISTENT_TITLE_CONFIG,
     normalizeProfile,
     PROFILE_STARTER_RECIPES,
     type ProfileStarterRecipeId
   } from "../profileModel";
   import { renderFrame, type RenderContextData } from "../renderer/canvasRenderer";
   import { MediaCache } from "../renderer/mediaCache";
+  import {
+    SOCIAL_ANIMATION_OPTIONS,
+    SOCIAL_LAYOUT_OPTIONS,
+    SOCIAL_PLATFORM_MAP,
+    SOCIAL_PLATFORMS,
+    SOCIAL_STYLE_OPTIONS
+  } from "../renderer/socialIcons";
   import { buildTimedWords } from "../srt";
   import type {
     BrandLogoMode,
@@ -55,13 +65,20 @@
     EvidenceWallSurface,
     EvidenceWallThreadMode,
     MotionPreset,
+    OutroSocialConfig,
+    PersistentTitlePosition,
     ProfileCornerTagConfig,
     ProfileMediaFramingMode,
     ProfileOutroMode,
     ProfileScrimStyle,
     SceneType,
+    SocialIconAnimation,
+    SocialIconLayout,
+    SocialIconStyle,
+    SocialPlatformId,
     Storyboard,
     ThumbnailBgMode,
+    ThumbnailCardFrameStyle,
     ThumbnailHighlightStyle,
     ThumbnailLayout,
     ThumbnailScrimStyle,
@@ -195,6 +212,7 @@
 
   const THUMB_LAYOUT_OPTIONS: SelectOption[] = [
     { value: "cinematic", label: "Cinematic Full-Bleed" },
+    { value: "poster-card", label: "Crimson Poster Card (Sample)" },
     { value: "youtube-impact", label: "YouTube Impact Bold" },
     { value: "breaking-banner", label: "Breaking News Banner" },
     { value: "split-card", label: "Editorial Split Card" },
@@ -202,6 +220,21 @@
     { value: "editorial-box", label: "Editorial Framed Card" },
     { value: "magazine-bottom", label: "Magazine Accent Rail" },
     { value: "evidence-dossier", label: "Evidence Paper Strip" }
+  ];
+
+  const PERSISTENT_TITLE_POS_OPTIONS: SelectOption[] = [
+    { value: "below-logo", label: "Below Top Logo" },
+    { value: "top-center", label: "Top Center" },
+    { value: "bottom-center", label: "Bottom Center" },
+    { value: "top-left", label: "Top Left" },
+    { value: "top-right", label: "Top Right" }
+  ];
+
+  const CARD_FRAME_OPTIONS: SelectOption[] = [
+    { value: "torn-paper", label: "Torn Paper (4-Sided)" },
+    { value: "polaroid", label: "Classic Polaroid" },
+    { value: "clean-rounded", label: "Clean Framed Card" },
+    { value: "none", label: "Borderless Rounded" }
   ];
 
   const THUMB_SCRIM_OPTIONS: SelectOption[] = [
@@ -317,6 +350,47 @@
       draft.board.stackDepth = draft.framing.stackDepth;
     }
     dirty = true;
+  }
+
+  function mutateDraftSocials(fn: (s: OutroSocialConfig) => void) {
+    mutateDraft((p) => {
+      if (!p.outro) return;
+      if (!p.outro.socials) {
+        p.outro.socials = {
+          ...DEFAULT_OUTRO_SOCIALS_CONFIG,
+          items: DEFAULT_OUTRO_SOCIALS_CONFIG.items.map((it) => ({ ...it }))
+        };
+      }
+      fn(p.outro.socials);
+    });
+  }
+
+  function toggleDraftSocialPlatform(platform: SocialPlatformId) {
+    mutateDraftSocials((s) => {
+      if (s.items.some((it) => it.platform === platform)) {
+        s.items = s.items.filter((it) => it.platform !== platform);
+      } else {
+        s.items = [...s.items, { platform }];
+      }
+    });
+  }
+
+  function updateDraftSocialHandle(platform: SocialPlatformId, handle: string) {
+    mutateDraftSocials((s) => {
+      s.items = s.items.map((it) => (it.platform === platform ? { ...it, handle } : it));
+    });
+  }
+
+  function mutateDraftPersistentTitle(
+    fn: (pt: NonNullable<NonNullable<BrandProfile["hud"]>["persistentTitle"]>) => void
+  ) {
+    mutateDraft((p) => {
+      if (!p.hud) return;
+      if (!p.hud.persistentTitle) {
+        p.hud.persistentTitle = { ...DEFAULT_PERSISTENT_TITLE_CONFIG };
+      }
+      fn(p.hud.persistentTitle);
+    });
   }
 
   function createNewFromModal() {
@@ -722,7 +796,7 @@
 
     const sampleTime =
       previewMode === "brand-outro"
-        ? 2.2
+        ? 3.0
         : snapProfile.framing?.mode === "evidence-wall"
           ? 2.88
           : 3.4;
@@ -1726,6 +1800,280 @@
                     />
                   {/if}
                 </div>
+
+                <!-- Outro Social Media Icons -->
+                {@const socials = draft.outro.socials ?? DEFAULT_OUTRO_SOCIALS_CONFIG}
+                {@const enabledSocialIds = new Set(socials.items.map((it) => it.platform))}
+                <div class="p-3.5 rounded-xl bg-[#19191b] border border-[#ededed]/[0.1] space-y-3.5 mt-3">
+                  <div class="flex items-center justify-between gap-2">
+                    <div>
+                      <div class="text-xs font-medium text-[#ededed]">Outro Social Media Icons</div>
+                      <p class="text-[11px] text-[#85858b] mt-0.5">
+                        Display animated vector social badges &amp; handles in the brand outro
+                      </p>
+                    </div>
+                    <label class="flex items-center gap-2 cursor-pointer shrink-0">
+                      <input
+                        type="checkbox"
+                        class="accent-[#f0be2e]"
+                        checked={socials.enabled}
+                        onchange={(e) => {
+                          const checked = (e.currentTarget as HTMLInputElement).checked;
+                          mutateDraftSocials((s) => {
+                            s.enabled = checked;
+                          });
+                          if (checked) previewMode = "brand-outro";
+                        }}
+                      />
+                      <span class="text-xs text-[#ededed]">Enabled</span>
+                    </label>
+                  </div>
+
+                  {#if socials.enabled}
+                    <div class="space-y-3 pt-2 border-t border-[#ededed]/[0.08]">
+                      <!-- 16-Platform Picker -->
+                      <div class="space-y-1.5">
+                        <div class="flex items-center justify-between text-[11px] text-[#a1a1a6]">
+                          <span>Select Platforms ({socials.items.length} active)</span>
+                          <div class="flex items-center gap-2">
+                            <button
+                              type="button"
+                              class="text-[11px] text-[#85858b] hover:text-[#ededed] cursor-pointer"
+                              onclick={() =>
+                                mutateDraftSocials((s) => {
+                                  s.items = [
+                                    { platform: "youtube" },
+                                    { platform: "tiktok" },
+                                    { platform: "instagram" },
+                                    { platform: "x" },
+                                    { platform: "telegram" }
+                                  ];
+                                })}
+                            >
+                              Preset 5
+                            </button>
+                            <button
+                              type="button"
+                              class="text-[11px] text-[#85858b] hover:text-[#ededed] cursor-pointer"
+                              onclick={() =>
+                                mutateDraftSocials((s) => {
+                                  s.items = [];
+                                })}
+                            >
+                              Clear
+                            </button>
+                          </div>
+                        </div>
+
+                        <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                          {#each SOCIAL_PLATFORMS as sp (sp.id)}
+                            {@const active = enabledSocialIds.has(sp.id)}
+                            <button
+                              type="button"
+                              class="h-8 px-2 rounded-lg border flex items-center gap-2 text-left transition-colors duration-150 cursor-pointer {active
+                                ? 'bg-[#232325] border-[#f0be2e]/60 text-[#ededed]'
+                                : 'bg-[#141415] border-[#ededed]/[0.08] text-[#85858b] hover:text-[#ededed] hover:border-[#ededed]/[0.18]'}"
+                              onclick={() => toggleDraftSocialPlatform(sp.id)}
+                            >
+                              <svg
+                                viewBox="0 0 24 24"
+                                class="w-3.5 h-3.5 shrink-0 fill-current"
+                                style:color={active
+                                  ? sp.brandColor === "#111113" || sp.brandColor === "#141416"
+                                    ? "#ededed"
+                                    : sp.brandColor
+                                  : undefined}
+                              >
+                                {#each sp.paths as d}
+                                  <path {d} fill-rule={sp.fillRule ?? "nonzero"} />
+                                {/each}
+                              </svg>
+                              <span class="text-[11px] truncate">{sp.label}</span>
+                            </button>
+                          {/each}
+                        </div>
+                      </div>
+
+                      <!-- Style / Layout / Animation -->
+                      <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                        <div class="space-y-1">
+                          <span class="text-[11px] text-[#a1a1a6] block">Icon Style</span>
+                          <Select
+                            size="sm"
+                            value={socials.style}
+                            options={SOCIAL_STYLE_OPTIONS}
+                            onchange={(v) =>
+                              mutateDraftSocials((s) => {
+                                s.style = v as SocialIconStyle;
+                              })}
+                          />
+                        </div>
+                        <div class="space-y-1">
+                          <span class="text-[11px] text-[#a1a1a6] block">Layout</span>
+                          <Select
+                            size="sm"
+                            value={socials.layout}
+                            options={SOCIAL_LAYOUT_OPTIONS}
+                            onchange={(v) =>
+                              mutateDraftSocials((s) => {
+                                s.layout = v as SocialIconLayout;
+                              })}
+                          />
+                        </div>
+                        <div class="space-y-1">
+                          <span class="text-[11px] text-[#a1a1a6] block">Entrance Animation</span>
+                          <Select
+                            size="sm"
+                            value={socials.animation}
+                            options={SOCIAL_ANIMATION_OPTIONS}
+                            onchange={(v) =>
+                              mutateDraftSocials((s) => {
+                                s.animation = v as SocialIconAnimation;
+                              })}
+                          />
+                        </div>
+                      </div>
+
+                      <!-- Header & Shared Handle -->
+                      <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <label class="space-y-1 block">
+                          <span class="text-[11px] text-[#a1a1a6]">Header CTA Above Icons (optional)</span>
+                          <input
+                            type="text"
+                            placeholder="مثال: تابعونا على  or  Follow us on"
+                            class="w-full bg-[#141415] border border-[#ededed]/[0.1] rounded-lg px-2.5 py-1.5 text-xs text-[#ededed] rtl-input outline-none focus:border-[#f0be2e]/60"
+                            value={socials.headerText || ""}
+                            oninput={(e) =>
+                              mutateDraftSocials((s) => {
+                                s.headerText = (e.currentTarget as HTMLInputElement).value;
+                              })}
+                          />
+                        </label>
+                        <label class="space-y-1 block">
+                          <span class="text-[11px] text-[#a1a1a6]">Shared Handle (blank = profile handle)</span>
+                          <input
+                            type="text"
+                            placeholder={draft.handle || "@itar"}
+                            class="w-full bg-[#141415] border border-[#ededed]/[0.1] rounded-lg px-2.5 py-1.5 text-xs text-[#ededed] outline-none focus:border-[#f0be2e]/60"
+                            value={socials.sharedHandle || ""}
+                            oninput={(e) =>
+                              mutateDraftSocials((s) => {
+                                s.sharedHandle = (e.currentTarget as HTMLInputElement).value;
+                              })}
+                          />
+                        </label>
+                      </div>
+
+                      <!-- Sizing, Spacing, Delay & Color -->
+                      <div class="grid grid-cols-2 md:grid-cols-5 gap-3 items-end">
+                        <NumberInput
+                          label="Icon Size"
+                          unit="px"
+                          min={32}
+                          max={96}
+                          step={2}
+                          value={socials.sizePx}
+                          onchange={(v) =>
+                            mutateDraftSocials((s) => {
+                              s.sizePx = v;
+                            })}
+                        />
+                        <NumberInput
+                          label="Spacing"
+                          unit="px"
+                          min={10}
+                          max={52}
+                          step={2}
+                          value={socials.gapPx}
+                          onchange={(v) =>
+                            mutateDraftSocials((s) => {
+                              s.gapPx = v;
+                            })}
+                        />
+                        <NumberInput
+                          label="Offset Y"
+                          unit="px"
+                          min={-300}
+                          max={300}
+                          step={6}
+                          value={socials.offsetY ?? 0}
+                          onchange={(v) =>
+                            mutateDraftSocials((s) => {
+                              s.offsetY = v;
+                            })}
+                        />
+                        <NumberInput
+                          label="Delay"
+                          unit="s"
+                          min={0}
+                          max={4}
+                          step={0.1}
+                          precision={1}
+                          value={socials.delaySec ?? 1.15}
+                          onchange={(v) =>
+                            mutateDraftSocials((s) => {
+                              s.delaySec = v;
+                            })}
+                        />
+                        <label class="space-y-1">
+                          <span class="text-[11px] text-[#a1a1a6] block">Tint Color</span>
+                          <input
+                            type="color"
+                            class="w-full h-7 rounded bg-[#141415] border border-[#ededed]/[0.12] cursor-pointer"
+                            value={(socials.color || "#FAF4E8").startsWith("#") ? socials.color || "#FAF4E8" : "#FAF4E8"}
+                            oninput={(e) =>
+                              mutateDraftSocials((s) => {
+                                s.color = (e.currentTarget as HTMLInputElement).value;
+                              })}
+                          />
+                        </label>
+                      </div>
+
+                      <label class="px-3 py-2 rounded-lg bg-[#141415] border border-[#ededed]/[0.08] flex items-center justify-between cursor-pointer max-w-xs">
+                        <span class="text-xs text-[#ededed]">Show @handle labels</span>
+                        <input
+                          type="checkbox"
+                          class="accent-[#f0be2e]"
+                          checked={socials.showHandles}
+                          onchange={(e) =>
+                            mutateDraftSocials((s) => {
+                              s.showHandles = (e.currentTarget as HTMLInputElement).checked;
+                            })}
+                        />
+                      </label>
+
+                      <!-- Optional per-platform handle overrides -->
+                      {#if socials.items.length > 0 && (socials.style === "pill-handle" || socials.layout !== "row")}
+                        <div class="space-y-1.5 pt-2 border-t border-[#ededed]/[0.06]">
+                          <span class="text-[11px] text-[#a1a1a6] block">
+                            Per-Platform Handle Overrides (optional)
+                          </span>
+                          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            {#each socials.items as item (item.platform)}
+                              {@const sp = SOCIAL_PLATFORM_MAP[item.platform]}
+                              {#if sp}
+                                <div class="flex items-center gap-2 bg-[#141415] border border-[#ededed]/[0.08] rounded-lg px-2 py-1">
+                                  <span class="text-[11px] text-[#a1a1a6] w-20 truncate shrink-0">{sp.label}</span>
+                                  <input
+                                    type="text"
+                                    placeholder={socials.sharedHandle || draft.handle || "@handle"}
+                                    class="flex-1 min-w-0 bg-transparent text-xs text-[#ededed] placeholder:text-[#85858b] outline-none"
+                                    value={item.handle || ""}
+                                    oninput={(e) =>
+                                      updateDraftSocialHandle(
+                                        item.platform,
+                                        (e.currentTarget as HTMLInputElement).value
+                                      )}
+                                  />
+                                </div>
+                              {/if}
+                            {/each}
+                          </div>
+                        </div>
+                      {/if}
+                    </div>
+                  {/if}
+                </div>
               {/if}
             </section>
 
@@ -1893,6 +2241,197 @@
                       })}
                   />
                 </div>
+              {/if}
+            </section>
+
+            <!-- Persistent Video Title -->
+            {@const pt = draft.hud.persistentTitle ?? DEFAULT_PERSISTENT_TITLE_CONFIG}
+            <section class="space-y-3 pt-4 border-t border-[#ededed]/[0.08]">
+              <div class="flex items-center justify-between">
+                <div>
+                  <span class="text-xs font-medium text-[#ededed] block">
+                    Persistent Video Title Overlay
+                  </span>
+                  <span class="text-[11px] text-[#85858b]">
+                    Keeps the episode/cover title visible throughout the video (customizable per episode)
+                  </span>
+                </div>
+                <label class="flex items-center gap-2 cursor-pointer shrink-0">
+                  <input
+                    type="checkbox"
+                    class="accent-[#f0be2e]"
+                    checked={Boolean(pt.enabled)}
+                    onchange={(e) =>
+                      mutateDraftPersistentTitle((t) => {
+                        t.enabled = (e.currentTarget as HTMLInputElement).checked;
+                      })}
+                  />
+                  <span class="text-xs text-[#ededed]">Enabled</span>
+                </label>
+              </div>
+
+              {#if pt.enabled}
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <label class="space-y-1 block">
+                    <span class="text-[11px] text-[#a1a1a6]">Default Text (blank = episode cover title)</span>
+                    <input
+                      type="text"
+                      placeholder="Inherits each episode's series/cover title"
+                      class="w-full bg-[#19191b] border border-[#ededed]/[0.1] rounded-lg px-2.5 py-1.5 text-xs text-[#ededed] rtl-input outline-none focus:border-[#f0be2e]/60"
+                      value={pt.text || ""}
+                      oninput={(e) =>
+                        mutateDraftPersistentTitle((t) => {
+                          t.text = (e.currentTarget as HTMLInputElement).value;
+                        })}
+                    />
+                  </label>
+                  <div class="space-y-1">
+                    <span class="text-[11px] text-[#a1a1a6] block">Title Font</span>
+                    <FontPicker
+                      size="sm"
+                      allowEmpty={true}
+                      emptyLabel="Match Display Font"
+                      value={pt.fontFamily || ""}
+                      families={editor.availableFontFamilies}
+                      onImport={() => pickWorkspaceAsset("fonts")}
+                      onchange={(v) =>
+                        mutateDraftPersistentTitle((t) => {
+                          t.fontFamily = v;
+                        })}
+                    />
+                  </div>
+                </div>
+
+                <div class="grid grid-cols-2 md:grid-cols-4 gap-3 items-end">
+                  <NumberInput
+                    label="9:16 Font Size"
+                    unit="px"
+                    min={18}
+                    max={140}
+                    step={2}
+                    value={pt.fontSize9x16 ?? 54}
+                    onchange={(v) =>
+                      mutateDraftPersistentTitle((t) => {
+                        t.fontSize9x16 = v;
+                      })}
+                  />
+                  <NumberInput
+                    label="16:9 Font Size"
+                    unit="px"
+                    min={16}
+                    max={110}
+                    step={2}
+                    value={pt.fontSize16x9 ?? 40}
+                    onchange={(v) =>
+                      mutateDraftPersistentTitle((t) => {
+                        t.fontSize16x9 = v;
+                      })}
+                  />
+                  <div class="space-y-1">
+                    <span class="text-[11px] text-[#a1a1a6] block">Position</span>
+                    <Select
+                      size="xs"
+                      value={pt.position || "below-logo"}
+                      options={PERSISTENT_TITLE_POS_OPTIONS}
+                      onchange={(v) =>
+                        mutateDraftPersistentTitle((t) => {
+                          t.position = v as PersistentTitlePosition;
+                        })}
+                    />
+                  </div>
+                  <NumberInput
+                    label="Offset Y"
+                    unit="px"
+                    min={-600}
+                    max={600}
+                    step={4}
+                    value={pt.offsetY ?? 0}
+                    onchange={(v) =>
+                      mutateDraftPersistentTitle((t) => {
+                        t.offsetY = v;
+                      })}
+                  />
+                </div>
+
+                <div class="grid grid-cols-2 md:grid-cols-5 gap-3 items-end">
+                  <label class="space-y-1">
+                    <span class="text-[11px] text-[#a1a1a6] block">Title Color</span>
+                    <input
+                      type="color"
+                      class="w-full h-7 rounded bg-[#19191b] border border-[#ededed]/[0.12] cursor-pointer"
+                      value={(pt.color || draft.color.accentPrimary).startsWith("#")
+                        ? pt.color || draft.color.accentPrimary
+                        : "#FFD639"}
+                      oninput={(e) =>
+                        mutateDraftPersistentTitle((t) => {
+                          t.color = (e.currentTarget as HTMLInputElement).value;
+                        })}
+                    />
+                  </label>
+                  <label class="space-y-1">
+                    <span class="text-[11px] text-[#a1a1a6] block">Outline Color</span>
+                    <input
+                      type="color"
+                      class="w-full h-7 rounded bg-[#19191b] border border-[#ededed]/[0.12] cursor-pointer"
+                      value={(pt.strokeColor || "#0C0C0B").startsWith("#")
+                        ? pt.strokeColor || "#0C0C0B"
+                        : "#0C0C0B"}
+                      oninput={(e) =>
+                        mutateDraftPersistentTitle((t) => {
+                          t.strokeColor = (e.currentTarget as HTMLInputElement).value;
+                        })}
+                    />
+                  </label>
+                  <NumberInput
+                    label="Outline"
+                    unit="px"
+                    min={0}
+                    max={14}
+                    step={1}
+                    value={pt.strokeWidth ?? 3}
+                    onchange={(v) =>
+                      mutateDraftPersistentTitle((t) => {
+                        t.strokeWidth = v;
+                      })}
+                  />
+                  <NumberInput
+                    label="Glow"
+                    unit="px"
+                    min={0}
+                    max={48}
+                    step={2}
+                    value={pt.glowBlur ?? 12}
+                    onchange={(v) =>
+                      mutateDraftPersistentTitle((t) => {
+                        t.glowBlur = v;
+                      })}
+                  />
+                  <NumberInput
+                    label="Opacity"
+                    unit="%"
+                    min={10}
+                    max={100}
+                    step={5}
+                    value={Math.round((pt.opacity ?? 1) * 100)}
+                    onchange={(v) =>
+                      mutateDraftPersistentTitle((t) => {
+                        t.opacity = v / 100;
+                      })}
+                  />
+                </div>
+
+                <label class="px-3 py-2 rounded-lg bg-[#19191b] border border-[#ededed]/[0.08] flex items-center justify-between cursor-pointer max-w-xs">
+                  <span class="text-xs text-[#ededed]">Golden Accent Divider Line</span>
+                  <input
+                    type="checkbox"
+                    class="accent-[#f0be2e]"
+                    checked={Boolean(pt.showAccentLine)}
+                    onchange={(e) =>
+                      mutateDraftPersistentTitle((t) => {
+                        t.showAccentLine = (e.currentTarget as HTMLInputElement).checked;
+                      })}
+                  />
+                </label>
               {/if}
             </section>
 
@@ -2511,6 +3050,280 @@
                     </label>
                   {/if}
                 </div>
+
+                <!-- Outro Social Media Icons -->
+                {@const socials = draft.outro.socials ?? DEFAULT_OUTRO_SOCIALS_CONFIG}
+                {@const enabledSocialIds = new Set(socials.items.map((it) => it.platform))}
+                <div class="p-3.5 rounded-xl bg-[#19191b] border border-[#ededed]/[0.1] space-y-3.5 mt-3">
+                  <div class="flex items-center justify-between gap-2">
+                    <div>
+                      <div class="text-xs font-medium text-[#ededed]">Outro Social Media Icons</div>
+                      <p class="text-[11px] text-[#85858b] mt-0.5">
+                        Display animated vector social badges &amp; handles in the brand outro
+                      </p>
+                    </div>
+                    <label class="flex items-center gap-2 cursor-pointer shrink-0">
+                      <input
+                        type="checkbox"
+                        class="accent-[#f0be2e]"
+                        checked={socials.enabled}
+                        onchange={(e) => {
+                          const checked = (e.currentTarget as HTMLInputElement).checked;
+                          mutateDraftSocials((s) => {
+                            s.enabled = checked;
+                          });
+                          if (checked) previewMode = "brand-outro";
+                        }}
+                      />
+                      <span class="text-xs text-[#ededed]">Enabled</span>
+                    </label>
+                  </div>
+
+                  {#if socials.enabled}
+                    <div class="space-y-3 pt-2 border-t border-[#ededed]/[0.08]">
+                      <!-- 16-Platform Picker -->
+                      <div class="space-y-1.5">
+                        <div class="flex items-center justify-between text-[11px] text-[#a1a1a6]">
+                          <span>Select Platforms ({socials.items.length} active)</span>
+                          <div class="flex items-center gap-2">
+                            <button
+                              type="button"
+                              class="text-[11px] text-[#85858b] hover:text-[#ededed] cursor-pointer"
+                              onclick={() =>
+                                mutateDraftSocials((s) => {
+                                  s.items = [
+                                    { platform: "youtube" },
+                                    { platform: "tiktok" },
+                                    { platform: "instagram" },
+                                    { platform: "x" },
+                                    { platform: "telegram" }
+                                  ];
+                                })}
+                            >
+                              Preset 5
+                            </button>
+                            <button
+                              type="button"
+                              class="text-[11px] text-[#85858b] hover:text-[#ededed] cursor-pointer"
+                              onclick={() =>
+                                mutateDraftSocials((s) => {
+                                  s.items = [];
+                                })}
+                            >
+                              Clear
+                            </button>
+                          </div>
+                        </div>
+
+                        <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                          {#each SOCIAL_PLATFORMS as sp (sp.id)}
+                            {@const active = enabledSocialIds.has(sp.id)}
+                            <button
+                              type="button"
+                              class="h-8 px-2 rounded-lg border flex items-center gap-2 text-left transition-colors duration-150 cursor-pointer {active
+                                ? 'bg-[#232325] border-[#f0be2e]/60 text-[#ededed]'
+                                : 'bg-[#141415] border-[#ededed]/[0.08] text-[#85858b] hover:text-[#ededed] hover:border-[#ededed]/[0.18]'}"
+                              onclick={() => toggleDraftSocialPlatform(sp.id)}
+                            >
+                              <svg
+                                viewBox="0 0 24 24"
+                                class="w-3.5 h-3.5 shrink-0 fill-current"
+                                style:color={active
+                                  ? sp.brandColor === "#111113" || sp.brandColor === "#141416"
+                                    ? "#ededed"
+                                    : sp.brandColor
+                                  : undefined}
+                              >
+                                {#each sp.paths as d}
+                                  <path {d} fill-rule={sp.fillRule ?? "nonzero"} />
+                                {/each}
+                              </svg>
+                              <span class="text-[11px] truncate">{sp.label}</span>
+                            </button>
+                          {/each}
+                        </div>
+                      </div>
+
+                      <!-- Style / Layout / Animation -->
+                      <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                        <div class="space-y-1">
+                          <span class="text-[11px] text-[#a1a1a6] block">Icon Style</span>
+                          <Select
+                            size="sm"
+                            value={socials.style}
+                            options={SOCIAL_STYLE_OPTIONS}
+                            onchange={(v) =>
+                              mutateDraftSocials((s) => {
+                                s.style = v as SocialIconStyle;
+                              })}
+                          />
+                        </div>
+                        <div class="space-y-1">
+                          <span class="text-[11px] text-[#a1a1a6] block">Layout</span>
+                          <Select
+                            size="sm"
+                            value={socials.layout}
+                            options={SOCIAL_LAYOUT_OPTIONS}
+                            onchange={(v) =>
+                              mutateDraftSocials((s) => {
+                                s.layout = v as SocialIconLayout;
+                              })}
+                          />
+                        </div>
+                        <div class="space-y-1">
+                          <span class="text-[11px] text-[#a1a1a6] block">Entrance Animation</span>
+                          <Select
+                            size="sm"
+                            value={socials.animation}
+                            options={SOCIAL_ANIMATION_OPTIONS}
+                            onchange={(v) =>
+                              mutateDraftSocials((s) => {
+                                s.animation = v as SocialIconAnimation;
+                              })}
+                          />
+                        </div>
+                      </div>
+
+                      <!-- Header & Shared Handle -->
+                      <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <label class="space-y-1 block">
+                          <span class="text-[11px] text-[#a1a1a6]">Header CTA Above Icons (optional)</span>
+                          <input
+                            type="text"
+                            placeholder="مثال: تابعونا على  or  Follow us on"
+                            class="w-full bg-[#141415] border border-[#ededed]/[0.1] rounded-lg px-2.5 py-1.5 text-xs text-[#ededed] rtl-input outline-none focus:border-[#f0be2e]/60"
+                            value={socials.headerText || ""}
+                            oninput={(e) =>
+                              mutateDraftSocials((s) => {
+                                s.headerText = (e.currentTarget as HTMLInputElement).value;
+                              })}
+                          />
+                        </label>
+                        <label class="space-y-1 block">
+                          <span class="text-[11px] text-[#a1a1a6]">Shared Handle (blank = profile handle)</span>
+                          <input
+                            type="text"
+                            placeholder={draft.handle || "@itar"}
+                            class="w-full bg-[#141415] border border-[#ededed]/[0.1] rounded-lg px-2.5 py-1.5 text-xs text-[#ededed] outline-none focus:border-[#f0be2e]/60"
+                            value={socials.sharedHandle || ""}
+                            oninput={(e) =>
+                              mutateDraftSocials((s) => {
+                                s.sharedHandle = (e.currentTarget as HTMLInputElement).value;
+                              })}
+                          />
+                        </label>
+                      </div>
+
+                      <!-- Sizing, Spacing, Delay & Color -->
+                      <div class="grid grid-cols-2 md:grid-cols-5 gap-3 items-end">
+                        <NumberInput
+                          label="Icon Size"
+                          unit="px"
+                          min={32}
+                          max={96}
+                          step={2}
+                          value={socials.sizePx}
+                          onchange={(v) =>
+                            mutateDraftSocials((s) => {
+                              s.sizePx = v;
+                            })}
+                        />
+                        <NumberInput
+                          label="Spacing"
+                          unit="px"
+                          min={10}
+                          max={52}
+                          step={2}
+                          value={socials.gapPx}
+                          onchange={(v) =>
+                            mutateDraftSocials((s) => {
+                              s.gapPx = v;
+                            })}
+                        />
+                        <NumberInput
+                          label="Offset Y"
+                          unit="px"
+                          min={-300}
+                          max={300}
+                          step={6}
+                          value={socials.offsetY ?? 0}
+                          onchange={(v) =>
+                            mutateDraftSocials((s) => {
+                              s.offsetY = v;
+                            })}
+                        />
+                        <NumberInput
+                          label="Delay"
+                          unit="s"
+                          min={0}
+                          max={4}
+                          step={0.1}
+                          precision={1}
+                          value={socials.delaySec ?? 1.15}
+                          onchange={(v) =>
+                            mutateDraftSocials((s) => {
+                              s.delaySec = v;
+                            })}
+                        />
+                        <label class="space-y-1">
+                          <span class="text-[11px] text-[#a1a1a6] block">Tint Color</span>
+                          <input
+                            type="color"
+                            class="w-full h-7 rounded bg-[#141415] border border-[#ededed]/[0.12] cursor-pointer"
+                            value={(socials.color || "#FAF4E8").startsWith("#") ? socials.color || "#FAF4E8" : "#FAF4E8"}
+                            oninput={(e) =>
+                              mutateDraftSocials((s) => {
+                                s.color = (e.currentTarget as HTMLInputElement).value;
+                              })}
+                          />
+                        </label>
+                      </div>
+
+                      <label class="px-3 py-2 rounded-lg bg-[#141415] border border-[#ededed]/[0.08] flex items-center justify-between cursor-pointer max-w-xs">
+                        <span class="text-xs text-[#ededed]">Show @handle labels</span>
+                        <input
+                          type="checkbox"
+                          class="accent-[#f0be2e]"
+                          checked={socials.showHandles}
+                          onchange={(e) =>
+                            mutateDraftSocials((s) => {
+                              s.showHandles = (e.currentTarget as HTMLInputElement).checked;
+                            })}
+                        />
+                      </label>
+
+                      <!-- Optional per-platform handle overrides -->
+                      {#if socials.items.length > 0 && (socials.style === "pill-handle" || socials.layout !== "row")}
+                        <div class="space-y-1.5 pt-2 border-t border-[#ededed]/[0.06]">
+                          <span class="text-[11px] text-[#a1a1a6] block">
+                            Per-Platform Handle Overrides (optional)
+                          </span>
+                          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            {#each socials.items as item (item.platform)}
+                              {@const sp = SOCIAL_PLATFORM_MAP[item.platform]}
+                              {#if sp}
+                                <div class="flex items-center gap-2 bg-[#141415] border border-[#ededed]/[0.08] rounded-lg px-2 py-1">
+                                  <span class="text-[11px] text-[#a1a1a6] w-20 truncate shrink-0">{sp.label}</span>
+                                  <input
+                                    type="text"
+                                    placeholder={socials.sharedHandle || draft.handle || "@handle"}
+                                    class="flex-1 min-w-0 bg-transparent text-xs text-[#ededed] placeholder:text-[#85858b] outline-none"
+                                    value={item.handle || ""}
+                                    oninput={(e) =>
+                                      updateDraftSocialHandle(
+                                        item.platform,
+                                        (e.currentTarget as HTMLInputElement).value
+                                      )}
+                                  />
+                                </div>
+                              {/if}
+                            {/each}
+                          </div>
+                        </div>
+                      {/if}
+                    </div>
+                  {/if}
+                </div>
               {/if}
             </section>
 
@@ -2541,7 +3354,7 @@
           {:else if activeTab === "thumbnail"}
             {@const td = draft.thumbnailDefaults ?? {}}
             <section class="space-y-4">
-              <div class="flex items-center justify-between">
+              <div class="flex items-center justify-between gap-3">
                 <div>
                   <div class="text-xs font-medium text-[#ededed]">
                     Channel Default Thumbnail Recipe
@@ -2550,6 +3363,19 @@
                     Every project using this profile automatically inherits these cover defaults (customizable per episode).
                   </p>
                 </div>
+                <button
+                  type="button"
+                  class="h-8 px-3 rounded-lg bg-[#232325] hover:bg-[#2b2b2e] border border-[#f0be2e]/40 text-[#f0be2e] text-xs font-medium cursor-pointer shrink-0 transition-colors duration-150"
+                  onclick={() =>
+                    mutateDraft((p) => {
+                      p.thumbnailDefaults = {
+                        ...(p.thumbnailDefaults || {}),
+                        ...createSamplePosterThumbnailPreset(previewFormat)
+                      };
+                    })}
+                >
+                  Apply Crimson Poster Preset
+                </button>
               </div>
 
               <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -2754,6 +3580,68 @@
                       })}
                   />
                 </label>
+                <label class="px-3 py-2 rounded-lg bg-[#19191b] border border-[#ededed]/[0.08] flex items-center justify-between cursor-pointer">
+                  <span class="text-[#ededed]">Golden Title Gradient</span>
+                  <input
+                    type="checkbox"
+                    class="accent-[#f0be2e]"
+                    checked={Boolean(td.titleGradientEnabled ?? td.layout === "poster-card")}
+                    onchange={(e) =>
+                      mutateDraft((p) => {
+                        p.thumbnailDefaults = {
+                          ...(p.thumbnailDefaults || {}),
+                          titleGradientEnabled: (e.currentTarget as HTMLInputElement).checked
+                        };
+                      })}
+                  />
+                </label>
+                <label class="px-3 py-2 rounded-lg bg-[#19191b] border border-[#ededed]/[0.08] flex items-center justify-between cursor-pointer">
+                  <span class="text-[#ededed]">Golden Divider Line</span>
+                  <input
+                    type="checkbox"
+                    class="accent-[#f0be2e]"
+                    checked={Boolean(td.showDivider ?? td.layout === "poster-card")}
+                    onchange={(e) =>
+                      mutateDraft((p) => {
+                        p.thumbnailDefaults = {
+                          ...(p.thumbnailDefaults || {}),
+                          showDivider: (e.currentTarget as HTMLInputElement).checked
+                        };
+                      })}
+                  />
+                </label>
+                <label class="px-3 py-2 rounded-lg bg-[#19191b] border border-[#ededed]/[0.08] flex items-center justify-between cursor-pointer">
+                  <span class="text-[#ededed]">Light Streaks &amp; Dust FX</span>
+                  <input
+                    type="checkbox"
+                    class="accent-[#f0be2e]"
+                    checked={Boolean(td.bgAtmosphere ?? td.layout === "poster-card")}
+                    onchange={(e) =>
+                      mutateDraft((p) => {
+                        p.thumbnailDefaults = {
+                          ...(p.thumbnailDefaults || {}),
+                          bgAtmosphere: (e.currentTarget as HTMLInputElement).checked
+                        };
+                      })}
+                  />
+                </label>
+                {#if td.layout === "poster-card"}
+                  <div class="space-y-1">
+                    <span class="text-[11px] text-[#a1a1a6] block">Poster Card Frame</span>
+                    <Select
+                      size="xs"
+                      value={td.cardFrameStyle || "torn-paper"}
+                      options={CARD_FRAME_OPTIONS}
+                      onchange={(v) =>
+                        mutateDraft((p) => {
+                          p.thumbnailDefaults = {
+                            ...(p.thumbnailDefaults || {}),
+                            cardFrameStyle: v as ThumbnailCardFrameStyle
+                          };
+                        })}
+                    />
+                  </div>
+                {/if}
               </div>
             </section>
 
